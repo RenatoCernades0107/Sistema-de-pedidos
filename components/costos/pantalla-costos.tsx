@@ -29,19 +29,19 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { leerNumero } from "@/components/compras/editor-compra";
-import { DialogoCostear } from "./dialogo-costear";
 import { GastosMes } from "./gastos-mes";
 import { GraficoCostos } from "./grafico-costos";
+import { ListaOrdenesCosteo } from "./lista-ordenes-costeo";
 
 const REDONDEO_TEXTO: Record<Redondeo, string> = { centimo: "al céntimo", decimo: "a S/ 0.10", sol: "al sol" };
 const pct = (n: number | null) => (n === null ? "—" : `${n.toFixed(1)}%`);
 const fx = (n: number | null) => (n === null ? "—" : `× ${n.toFixed(2)}`);
 
-type Vista = "planchas" | "grafico" | "operar" | "factores";
+type Vista = "ordenes" | "planchas" | "grafico" | "operar" | "factores";
 
 /**
  * Costos y precios de las planchas, en dos costeos:
- *   1er costo: la compra puesta en el almacén (botón Costear → la orden → sus gastos).
+ *   1er costo: la compra puesta en el almacén (Órdenes de compra → Calcular costo → sus gastos).
  *   2do costo: el 1ro más los gastos de operar del mes (pestaña Gastos de operar).
  *   Precio:    2do costo × factor, más IGV.
  */
@@ -56,9 +56,7 @@ export function PantallaCostos({
   /** AAAA-MM-DD en Lima. */
   hoy: string;
 }) {
-  const [vista, setVista] = useState<Vista>("planchas");
-  const [costeando, setCosteando] = useState(false);
-  const porCostear = compras.filter((c) => c.estado !== "liquidada").length;
+  const [vista, setVista] = useState<Vista>("ordenes");
   return (
     <div className="px-4 py-5 md:px-6 md:py-6">
       <header className="mb-4 flex flex-wrap items-end gap-3">
@@ -68,22 +66,21 @@ export function PantallaCostos({
             1er costo: la compra puesta en el almacén. 2do costo: más los gastos de operar. Precio: 2do costo × factor.
           </p>
         </div>
-        <Button className="gap-1.5" onClick={() => setCosteando(true)}>
-          <Calculator className="size-4" />
-          Costear
-          {porCostear > 0 && <span className="bg-primary-foreground/20 tnum rounded-full px-1.5 text-xs">{porCostear}</span>}
-        </Button>
       </header>
       {datos.errorOdoo && (
         <p className="border-st-en_proceso/30 bg-st-en_proceso-soft/40 mb-4 rounded-xl border px-4 py-3 text-sm">Sin precios de Odoo: {datos.errorOdoo}</p>
       )}
       <Tabs value={vista} onValueChange={(v) => setVista(v as Vista)}>
         <TabsList className="mb-4">
+          <TabsTrigger value="ordenes">Órdenes de compra</TabsTrigger>
           <TabsTrigger value="planchas">Planchas</TabsTrigger>
           <TabsTrigger value="grafico">Gráfico</TabsTrigger>
           <TabsTrigger value="operar">Gastos de operar</TabsTrigger>
           <TabsTrigger value="factores">Factores y tarifas</TabsTrigger>
         </TabsList>
+        <TabsContent value="ordenes">
+          <ListaOrdenesCosteo compras={compras} />
+        </TabsContent>
         <TabsContent value="planchas">
           <TablaCostos datos={datos} />
         </TabsContent>
@@ -97,7 +94,6 @@ export function PantallaCostos({
           <EditorFactores config={datos.config} materiales={datos.materiales} />
         </TabsContent>
       </Tabs>
-      {costeando && <DialogoCostear compras={compras} alCerrar={() => setCosteando(false)} />}
     </div>
   );
 }

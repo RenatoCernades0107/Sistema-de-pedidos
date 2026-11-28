@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { exigirCostos } from "@/lib/sesion";
-import { cargarCompra } from "@/lib/compras-servidor";
+import { cargarCompra, gastosAnteriores } from "@/lib/compras-servidor";
 import { TIPOS_COMPRA } from "@/lib/compras";
 import { cargarConfigCostos } from "@/lib/costos-servidor";
 import { diaMesTexto, montoEn } from "@/lib/formato";
@@ -18,6 +18,7 @@ export default async function Page({ params }: PageProps<"/costos-precios/costea
   const { codigo } = await params;
   const [compra, config] = await Promise.all([cargarCompra(decodeURIComponent(codigo)), cargarConfigCostos()]);
   if (!compra) notFound();
+  const anteriores = await gastosAnteriores(compra);
   return (
     <div className="px-4 py-5 md:px-6 md:py-6">
       <CabeceraFormulario
@@ -44,7 +45,7 @@ export default async function Page({ params }: PageProps<"/costos-precios/costea
         className="max-w-5xl"
       />
       <div className="flex max-w-5xl flex-col gap-4">
-        <CosteoCompra key={`${compra.estado}-${compra.gastos.length}`} compra={compra} tarifas={config.tarifasManoObra} />
+        <CosteoCompra key={`${compra.estado}-${compra.gastos.length}`} compra={compra} tarifas={config.tarifasManoObra} anteriores={anteriores} />
       </div>
     </div>
   );

@@ -372,3 +372,41 @@ export function creadaEnRango(creadoEn: string, desde: string, hasta: string): b
   if (!dia) return false;
   return (!desde || dia >= desde) && (!hasta || dia <= hasta);
 }
+
+/* ── Gastos de la compra anterior (para copiarlos al costear) ─────────────── */
+
+/** Una compra ya costeada, con sus gastos, candidata a "la anterior". */
+export interface CompraConGastos {
+  id: string;
+  codigo: string;
+  odooOrden: string | null;
+  proveedorId: number | null;
+  gastos: GastoCompra[];
+}
+
+/** Los gastos de la compra anterior, por concepto, y de cuál compra salen. */
+export interface GastosAnteriores {
+  /** El código visible de la compra (la orden de Odoo si hay). */
+  compra: string;
+  /** Si es del mismo proveedor o solo del mismo tipo. */
+  mismoProveedor: boolean;
+  porConcepto: Partial<Record<ConceptoGasto, GastoCompra[]>>;
+}
+
+/**
+ * La compra de referencia para "el costo anterior": la más reciente del mismo
+ * proveedor y, si no hay, la más reciente del mismo tipo. `candidatas` ya viene
+ * del mismo tipo, costeadas y de la más nueva a la más vieja.
+ */
+export function elegirGastosAnteriores(
+  candidatas: CompraConGastos[],
+  actual: { id: string; proveedorId: number | null },
+): GastosAnteriores | null {
+  const otras = candidatas.filter((c) => c.id !== actual.id && c.gastos.length > 0);
+  const delProveedor = actual.proveedorId === null ? undefined : otras.find((c) => c.proveedorId === actual.proveedorId);
+  const elegida = delProveedor ?? otras[0];
+  if (!elegida) return null;
+  const porConcepto: Partial<Record<ConceptoGasto, GastoCompra[]>> = {};
+  for (const g of elegida.gastos) (porConcepto[g.concepto] ??= []).push(g);
+  return { compra: codigoVisible(elegida), mismoProveedor: !!delProveedor, porConcepto };
+}

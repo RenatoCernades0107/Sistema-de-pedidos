@@ -2,9 +2,16 @@
 
 import { Fragment, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Lock, Plus, Receipt, Trash2, Unlock } from "lucide-react";
+import { Copy, Lock, Plus, Trash2, Unlock } from "lucide-react";
 import * as acciones from "@/app/(app)/costos-precios/acciones";
-import { gastoParaCosteo, sePuedenCargarGastos, sePuedeLiquidar, type CompraDetalle, type GastoCompra } from "@/lib/compras";
+import {
+  gastoParaCosteo,
+  sePuedenCargarGastos,
+  sePuedeLiquidar,
+  type CompraDetalle,
+  type GastoCompra,
+  type GastosAnteriores,
+} from "@/lib/compras";
 import {
   CONCEPTOS_GASTO,
   GRUPOS_GASTO,
@@ -14,20 +21,25 @@ import {
   liquidar,
   montoManoObra,
   type ConceptoGasto,
+  type GrupoGasto,
   type Moneda,
   type Reparto,
   type TipoManoObra,
 } from "@/lib/costeo";
 import { money, montoEn } from "@/lib/formato";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Campo, Opciones } from "@/components/ui/campo";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Seccion } from "@/components/ui/seccion";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { leerNumero } from "@/components/compras/editor-compra";
 
 interface FilaGasto {
   clave: number;
+  /** Marcado: entra en la compra. Sin marcar: la fila está, pero no se guarda. */
+  activo: boolean;
   concepto: ConceptoGasto;
   descripcion: string;
   moneda: Moneda;
@@ -46,6 +58,7 @@ let siguiente = 1;
 
 const deGasto = (g: GastoCompra): FilaGasto => ({
   clave: siguiente++,
+  activo: true,
   concepto: g.concepto,
   descripcion: g.descripcion ?? "",
   moneda: g.moneda,
@@ -59,8 +72,9 @@ const deGasto = (g: GastoCompra): FilaGasto => ({
   fechaPago: g.fechaPago ?? "",
 });
 
-const nuevo = (concepto: ConceptoGasto, tarifas: Record<TipoManoObra, number>): FilaGasto => ({
+const nuevo = (concepto: ConceptoGasto, tarifas: Record<TipoManoObra, number>, activo = false): FilaGasto => ({
   clave: siguiente++,
+  activo,
   concepto,
   descripcion: "",
   moneda: CONCEPTOS_GASTO[concepto].moneda,
@@ -73,6 +87,28 @@ const nuevo = (concepto: ConceptoGasto, tarifas: Record<TipoManoObra, number>): 
   documento: "",
   fechaPago: "",
 });
+
+/** Lo que se copia del gasto anterior a la fila (el documento y la fecha no: son de esa compra). */
+const copiaDe = (g: GastoCompra): Partial<FilaGasto> =>
+  g.concepto === "mano_obra"
+    ? { tipoManoObra: g.tipoManoObra ?? "descarga", personas: txt(g.personas), horas: txt(g.horas), tarifa: txt(g.tarifa), reparto: g.reparto }
+    : { moneda: g.moneda, monto: txt(g.monto), reparto: g.reparto, descripcion: g.descripcion ?? "" };
+
+/** Los conceptos que se repiten en varias líneas (varias cuadrillas, varios gastos sueltos). */
+const REPETIBLES: ConceptoGasto[] = ["mano_obra", "otro", "transporte"];
+
+/**
+ * Todas las filas del formulario: los gastos ya guardados (marcados) y una fila
+ * sin marcar por cada concepto que la compra ofrece y todavía no tiene.
+ */
+function filasIniciales(compra: CompraDetalle, tarifas: Record<TipoManoObra, number>): FilaGasto[] {
+  const guardadas = compra.gastos.map(deGasto);
+  const conceptos = [...new Set([...conceptosDe(compra.tipo, compra.incoterm), ...guardadas.map((f) => f.concepto)])];
+  return conceptos.flatMap((c) => {
+    const deEste = guardadas.filter((f) => f.concepto === c);
+    return deEste.length ? deEste : [nuevo(c, tarifas)];
+  });
+}
 
 /** La fila como la entiende el cálculo (lo que no se entiende, en cero). */
 function aGasto(f: FilaGasto): GastoCompra {
@@ -95,34 +131,54 @@ function aGasto(f: FilaGasto): GastoCompra {
   };
 }
 
-const DAM: ConceptoGasto[] = ["ad_valorem", "ipm", "igv", "percepcion_igv"];
+const textoAnterior = (g: GastoCompra) =>
+  g.concepto === "mano_obra"
+    ? `${g.personas ?? 0} × ${g.horas ?? 0} h × ${money(g.tarifa ?? 0)} = ${money(g.monto)}`
+    : montoEn(g.monto, g.moneda);
 
 /**
  * Los gastos de la compra y, debajo, la liquidación en vivo: cuánto cuesta cada
- * plancha puesta en nuestro almacén. Cada gasto se reparte según lo que lo genera
- * (por valor o por kilos) y el IGV, el IPM y la percepción no suben el costo.
+ * plancha puesta en nuestro almacén. Todos los gastos que la compra puede tener
+ * (según sea importación o nacional) ya están en la lista: se marcan los que hubo.
+ * Cada gasto se reparte según lo que lo genera (por valor o por kilos) y el IGV,
+ * el IPM y la percepción no suben el costo.
  */
-export function CosteoCompra({ compra, tarifas }: { compra: CompraDetalle; tarifas: Record<TipoManoObra, number> }) {
+export function CosteoCompra({
+  compra,
+  tarifas,
+  anteriores,
+}: {
+  compra: CompraDetalle;
+  tarifas: Record<TipoManoObra, number>;
+  /** Los gastos de la compra anterior, para mostrarlos al lado y copiarlos. */
+  anteriores?: GastosAnteriores | null;
+}) {
   const editable = sePuedenCargarGastos(compra.estado);
-  const [filas, setFilas] = useState<FilaGasto[]>(() => compra.gastos.map(deGasto));
+  const [filas, setFilas] = useState<FilaGasto[]>(() => filasIniciales(compra, tarifas));
   const [tcGastos, setTcGastos] = useState(txt(compra.tcGastos));
-  const [elegido, setElegido] = useState<ConceptoGasto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sucio, setSucio] = useState(false);
   const [pendiente, iniciar] = useTransition();
 
-  const disponibles = conceptosDe(compra.tipo, compra.incoterm);
   const cambiar = (clave: number, c: Partial<FilaGasto>) => {
     setFilas((fs) => fs.map((f) => (f.clave === clave ? { ...f, ...c } : f)));
     setSucio(true);
     setError(null);
   };
-  const agregar = (conceptos: ConceptoGasto[]) => {
-    setFilas((fs) => [...fs, ...conceptos.map((c) => nuevo(c, tarifas))]);
+  const otraLinea = (despuesDe: FilaGasto) => {
+    setFilas((fs) => {
+      const i = fs.findIndex((f) => f.clave === despuesDe.clave);
+      return [...fs.slice(0, i + 1), nuevo(despuesDe.concepto, tarifas, true), ...fs.slice(i + 1)];
+    });
+    setSucio(true);
+  };
+  const quitar = (clave: number) => {
+    setFilas((fs) => fs.filter((x) => x.clave !== clave));
     setSucio(true);
   };
 
-  const gastos = filas.map(aGasto);
+  const marcadas = filas.filter((f) => f.activo);
+  const gastos = marcadas.map(aGasto);
   const tc = leerNumero(tcGastos);
   const liq = useMemo(
     () =>
@@ -138,13 +194,13 @@ export function CosteoCompra({ compra, tarifas }: { compra: CompraDetalle; tarif
   const porKiloAntes = liq.kilos > 0 && compra.lineas.every((l) => l.kilos) ? liq.costoTotalPen / liq.kilos : null;
 
   const guardar = (yLiquidar: boolean) => {
-    for (const f of filas) {
+    for (const f of marcadas) {
       const g = aGasto(f);
       if (f.concepto === "mano_obra" && (g.horas === null || g.personas === null || g.tarifa === null)) {
         return setError("La mano de obra lleva personas, horas y tarifa.");
       }
       if (f.concepto !== "mano_obra" && leerNumero(f.monto) === null) {
-        return setError(`Escribe el monto de ${CONCEPTOS_GASTO[f.concepto].etiqueta}.`);
+        return setError(`Escribe el monto de ${CONCEPTOS_GASTO[f.concepto].etiqueta}, o desmárcalo.`);
       }
     }
     iniciar(async () => {
@@ -165,9 +221,17 @@ export function CosteoCompra({ compra, tarifas }: { compra: CompraDetalle; tarif
       toast.success("Costeo reabierto", { description: "Corrige los gastos y vuelve a cerrarlo." });
     });
 
+  const grupos = (Object.keys(GRUPOS_GASTO) as GrupoGasto[])
+    .map((g) => ({ grupo: g, filas: filas.filter((f) => CONCEPTOS_GASTO[f.concepto].grupo === g) }))
+    .filter((g) => g.filas.length > 0);
+
   return (
     <>
-      <Seccion n={1} titulo="Gastos de la compra" nota={editable ? "Se pueden ir cargando mientras llegan" : "Costeo cerrado"}>
+      <Seccion
+        n={1}
+        titulo="Gastos de la compra"
+        nota={editable ? `Marca los que hubo · ${marcadas.length} marcado${marcadas.length === 1 ? "" : "s"}` : "Costeo cerrado"}
+      >
         <div className="flex flex-wrap items-end gap-3">
           <Campo label="TC gastos (S/ por US$)" className="w-44" ayuda="Para los gastos en dólares">
             <Input
@@ -181,166 +245,177 @@ export function CosteoCompra({ compra, tarifas }: { compra: CompraDetalle; tarif
               className="tnum"
             />
           </Campo>
-          {editable && (
-            <div className="ml-auto flex flex-wrap items-end gap-2">
-              {compra.tipo === "importacion" && (
-                <Button variant="outline" className="gap-1.5" onClick={() => agregar(DAM.filter((c) => !filas.some((f) => f.concepto === c)))}>
-                  <Receipt className="size-4" />
-                  Agregar DAM
-                </Button>
-              )}
-              <Select value={elegido} onValueChange={(v) => setElegido(v as ConceptoGasto)}>
-                <SelectTrigger aria-label="Concepto del gasto" className="w-60">
-                  <SelectValue>{elegido ? CONCEPTOS_GASTO[elegido].etiqueta : "Elige un gasto"}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(GRUPOS_GASTO).map(([grupo, titulo]) => {
-                    const deGrupo = disponibles.filter((c) => CONCEPTOS_GASTO[c].grupo === grupo);
-                    if (deGrupo.length === 0) return null;
-                    return (
-                      <SelectGroup key={grupo}>
-                        <SelectLabel>{titulo}</SelectLabel>
-                        {deGrupo.map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {CONCEPTOS_GASTO[c].etiqueta}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-              <Button
-                className="gap-1.5"
-                disabled={!elegido}
-                onClick={() => {
-                  if (elegido) agregar([elegido]);
-                  setElegido(null);
-                }}
-              >
-                <Plus className="size-4" />
-                Agregar
-              </Button>
-            </div>
+          {anteriores && (
+            <p className="text-muted-foreground ml-auto max-w-sm text-xs">
+              En pequeño, lo que se gastó en <span className="font-medium">{anteriores.compra}</span>
+              {anteriores.mismoProveedor ? ", la compra anterior del mismo proveedor" : ", la última compra del mismo tipo"}. Con{" "}
+              <Copy className="inline size-3" aria-hidden /> se copia.
+            </p>
           )}
         </div>
 
-        {filas.length === 0 ? (
-          <p className="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-sm">
-            Sin gastos todavía.{" "}
-            {compra.tipo === "importacion"
-              ? "Agrega el flete, la DAM, el agente de aduanas, el almacén, el tráiler y la mano de obra a medida que se pagan."
-              : "Si recogimos nosotros, agrega el transporte, la mano de obra y el combustible."}
-          </p>
-        ) : (
-          <ul className="divide-y rounded-xl border" aria-label="Gastos">
-            {filas.map((f) => {
-              const def = CONCEPTOS_GASTO[f.concepto];
-              const mo = f.concepto === "mano_obra";
-              const g = aGasto(f);
-              return (
-                <li key={f.clave} className="flex flex-col gap-2 px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium">{def.etiqueta}</p>
-                    {def.ayuda && <p className="text-muted-foreground text-xs">{def.ayuda}</p>}
-                    {f.reparto === "no_costo" && (
-                      <span className="text-2xs bg-muted text-muted-foreground rounded-full px-2 py-0.5">Crédito fiscal</span>
-                    )}
-                    {editable && (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-muted-foreground ml-auto"
-                        aria-label={`Quitar ${def.etiqueta}`}
-                        onClick={() => {
-                          setFilas((fs) => fs.filter((x) => x.clave !== f.clave));
-                          setSucio(true);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
-                    {mo ? (
-                      <>
-                        <Campo grupo label="Tipo" className="col-span-2">
-                          <Select
-                            value={f.tipoManoObra}
-                            onValueChange={(v) => {
-                              const t = v as TipoManoObra;
-                              cambiar(f.clave, { tipoManoObra: t, tarifa: f.tarifa || txt(tarifas[t] || null) });
-                            }}
+        <div className="flex flex-col gap-3">
+          {grupos.map(({ grupo, filas: deGrupo }) => (
+            <div key={grupo} className="rounded-xl border">
+              <p className="bg-muted/40 text-muted-foreground rounded-t-xl border-b px-3 py-1.5 text-xs font-medium">{GRUPOS_GASTO[grupo]}</p>
+              <ul className="divide-y" aria-label={GRUPOS_GASTO[grupo]}>
+                {deGrupo.map((f) => {
+                  const def = CONCEPTOS_GASTO[f.concepto];
+                  const mo = f.concepto === "mano_obra";
+                  const g = aGasto(f);
+                  const delConcepto = filas.filter((x) => x.concepto === f.concepto);
+                  const indice = delConcepto.findIndex((x) => x.clave === f.clave);
+                  const lineasAnteriores = anteriores?.porConcepto[f.concepto] ?? [];
+                  // La línea anterior que corresponde a esta (la 2da con la 2da), o la primera.
+                  const anterior = lineasAnteriores[indice] ?? (indice === 0 ? lineasAnteriores[0] : undefined);
+                  const deshabilitado = !editable || !f.activo;
+                  return (
+                    <li key={f.clave} className={cn("flex flex-col gap-2 px-3 py-2.5", !f.activo && "bg-muted/10")}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex cursor-pointer items-center gap-2">
+                          <Checkbox
+                            checked={f.activo}
+                            onCheckedChange={(v) => cambiar(f.clave, { activo: v === true })}
                             disabled={!editable}
-                          >
-                            <SelectTrigger aria-label="Tipo de mano de obra" className="w-full">
-                              <SelectValue>{TIPOS_MANO_OBRA[f.tipoManoObra]}</SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {Object.entries(TIPOS_MANO_OBRA).map(([v, l]) => (
-                                <SelectItem key={v} value={v}>
-                                  {l}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </Campo>
-                        <Campo label="Personas">
-                          <Input inputMode="numeric" value={f.personas} onChange={(e) => cambiar(f.clave, { personas: e.target.value })} disabled={!editable} className="tnum" />
-                        </Campo>
-                        <Campo label="Horas c/u">
-                          <Input inputMode="decimal" value={f.horas} onChange={(e) => cambiar(f.clave, { horas: e.target.value })} disabled={!editable} className="tnum" />
-                        </Campo>
-                        <Campo label="Tarifa S/ por hora">
-                          <Input inputMode="decimal" value={f.tarifa} onChange={(e) => cambiar(f.clave, { tarifa: e.target.value })} disabled={!editable} className="tnum" />
-                        </Campo>
-                        <div className="flex flex-col justify-end pb-2 text-sm">
-                          <span className="text-muted-foreground text-xs">Total</span>
-                          <span className="tnum font-medium">{money(g.monto)}</span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <Campo grupo label="Moneda">
-                          <Opciones
-                            valores={[f.moneda]}
-                            onToggle={(v) => editable && cambiar(f.clave, { moneda: v as Moneda })}
-                            opciones={[{ valor: "PEN", label: "S/" }, { valor: "USD", label: "US$" }]}
+                            aria-label={`Incluir ${def.etiqueta}`}
                           />
-                        </Campo>
-                        <Campo label="Monto">
-                          <Input inputMode="decimal" value={f.monto} onChange={(e) => cambiar(f.clave, { monto: e.target.value })} disabled={!editable} className="tnum" />
-                        </Campo>
-                        <Campo label="Descripción" className="col-span-2">
-                          <Input value={f.descripcion} onChange={(e) => cambiar(f.clave, { descripcion: e.target.value })} disabled={!editable} maxLength={120} />
-                        </Campo>
-                      </>
-                    )}
-                    {!mo && (
-                      <Campo label="Documento">
-                        <Input value={f.documento} onChange={(e) => cambiar(f.clave, { documento: e.target.value })} disabled={!editable} maxLength={60} placeholder="Factura" />
-                      </Campo>
-                    )}
-                    <Campo grupo label="Se reparte" className={mo ? "col-span-2 md:col-span-6" : undefined}>
-                      <Select value={f.reparto} onValueChange={(v) => cambiar(f.clave, { reparto: v as Reparto })} disabled={!editable}>
-                        <SelectTrigger aria-label="Cómo se reparte" className="w-full">
-                          <SelectValue>{REPARTOS[f.reparto]}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Object.entries(REPARTOS).map(([v, l]) => (
-                            <SelectItem key={v} value={v}>
-                              {l}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Campo>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                          <span className={cn("text-sm font-medium", !f.activo && "text-muted-foreground")}>
+                            {def.etiqueta}
+                            {delConcepto.length > 1 && <span className="text-muted-foreground font-normal"> · {indice + 1}</span>}
+                          </span>
+                        </label>
+                        {def.ayuda && <p className="text-muted-foreground text-xs">{def.ayuda}</p>}
+                        {f.reparto === "no_costo" && (
+                          <span className="text-2xs bg-muted text-muted-foreground rounded-full px-2 py-0.5">Crédito fiscal</span>
+                        )}
+                        <span className="ml-auto flex items-center gap-1">
+                          {anterior && (
+                            <span className="text-muted-foreground flex items-center gap-1 text-xs">
+                              <span className="tnum">Anterior: {textoAnterior(anterior)}</span>
+                              {lineasAnteriores.length > 1 && <span>({lineasAnteriores.length} líneas)</span>}
+                              {editable && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Copiar el monto anterior de ${def.etiqueta}`}
+                                  title="Copiar el monto anterior"
+                                  onClick={() => cambiar(f.clave, { ...copiaDe(anterior), activo: true })}
+                                >
+                                  <Copy className="size-3.5" />
+                                </Button>
+                              )}
+                            </span>
+                          )}
+                          {editable && REPETIBLES.includes(f.concepto) && indice === delConcepto.length - 1 && (
+                            <Button variant="ghost" size="sm" className="text-muted-foreground h-7 gap-1 px-2 text-xs" onClick={() => otraLinea(f)}>
+                              <Plus className="size-3.5" />
+                              Otra línea
+                            </Button>
+                          )}
+                          {editable && delConcepto.length > 1 && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground"
+                              aria-label={`Quitar esta línea de ${def.etiqueta}`}
+                              onClick={() => quitar(f.clave)}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          )}
+                        </span>
+                      </div>
+                      {f.activo && (
+                        <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+                          {mo ? (
+                            <>
+                              <Campo grupo label="Tipo" className="col-span-2">
+                                <Select
+                                  value={f.tipoManoObra}
+                                  onValueChange={(v) => {
+                                    const t = v as TipoManoObra;
+                                    cambiar(f.clave, { tipoManoObra: t, tarifa: f.tarifa || txt(tarifas[t] || null) });
+                                  }}
+                                  disabled={deshabilitado}
+                                >
+                                  <SelectTrigger aria-label="Tipo de mano de obra" className="w-full">
+                                    <SelectValue>{TIPOS_MANO_OBRA[f.tipoManoObra]}</SelectValue>
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {Object.entries(TIPOS_MANO_OBRA).map(([v, l]) => (
+                                      <SelectItem key={v} value={v}>
+                                        {l}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </Campo>
+                              <Campo label="Personas">
+                                <Input inputMode="numeric" value={f.personas} onChange={(e) => cambiar(f.clave, { personas: e.target.value })} disabled={deshabilitado} className="tnum" />
+                              </Campo>
+                              <Campo label="Horas c/u">
+                                <Input inputMode="decimal" value={f.horas} onChange={(e) => cambiar(f.clave, { horas: e.target.value })} disabled={deshabilitado} className="tnum" />
+                              </Campo>
+                              <Campo label="Tarifa S/ por hora">
+                                <Input inputMode="decimal" value={f.tarifa} onChange={(e) => cambiar(f.clave, { tarifa: e.target.value })} disabled={deshabilitado} className="tnum" />
+                              </Campo>
+                              <div className="flex flex-col justify-end pb-2 text-sm">
+                                <span className="text-muted-foreground text-xs">Total</span>
+                                <span className="tnum font-medium">{money(g.monto)}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <Campo grupo label="Moneda">
+                                <Opciones
+                                  valores={[f.moneda]}
+                                  onToggle={(v) => !deshabilitado && cambiar(f.clave, { moneda: v as Moneda })}
+                                  opciones={[{ valor: "PEN", label: "S/" }, { valor: "USD", label: "US$" }]}
+                                />
+                              </Campo>
+                              <Campo label="Monto">
+                                <Input
+                                  inputMode="decimal"
+                                  value={f.monto}
+                                  onChange={(e) => cambiar(f.clave, { monto: e.target.value })}
+                                  disabled={deshabilitado}
+                                  className="tnum"
+                                  aria-label={`Monto de ${def.etiqueta}`}
+                                />
+                              </Campo>
+                              <Campo label="Descripción" className="col-span-2">
+                                <Input value={f.descripcion} onChange={(e) => cambiar(f.clave, { descripcion: e.target.value })} disabled={deshabilitado} maxLength={120} />
+                              </Campo>
+                            </>
+                          )}
+                          {!mo && (
+                            <Campo label="Documento">
+                              <Input value={f.documento} onChange={(e) => cambiar(f.clave, { documento: e.target.value })} disabled={deshabilitado} maxLength={60} placeholder="Factura" />
+                            </Campo>
+                          )}
+                          <Campo grupo label="Se reparte" className={mo ? "col-span-2 md:col-span-6" : undefined}>
+                            <Select value={f.reparto} onValueChange={(v) => cambiar(f.clave, { reparto: v as Reparto })} disabled={deshabilitado}>
+                              <SelectTrigger aria-label="Cómo se reparte" className="w-full">
+                                <SelectValue>{REPARTOS[f.reparto]}</SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {Object.entries(REPARTOS).map(([v, l]) => (
+                                  <SelectItem key={v} value={v}>
+                                    {l}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </Campo>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
         {error && (
           <p className="text-destructive text-sm" role="alert">
             {error}

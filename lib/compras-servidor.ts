@@ -12,6 +12,7 @@ import { cargarAlmacenes, odooDeAlmacenId } from "./almacenes-servidor";
 import {
   ESTADOS_COMPRA,
   desgloseUnitario,
+  elegirGastosAnteriores,
   estadoPorRecepcion,
   gastoParaCosteo,
   sePuedeCorregir,
@@ -25,6 +26,8 @@ import {
   type CompraResumen,
   type CondicionPago,
   type EstadoCompra,
+  type GastoCompra,
+  type GastosAnteriores,
   type GastosDeCompra,
   type NuevaCompra,
   type NuevaRecepcion,
@@ -188,6 +191,68 @@ export const cargarCompra = cache(async (codigo: string): Promise<CompraDetalle 
   if (!f) return null;
   return armarDetalle(f);
 });
+
+type FilaGasto = {
+  concepto: string;
+  descripcion: string | null;
+  moneda: string;
+  monto: number | string;
+  reparto: string;
+  tipo_mano_obra: string | null;
+  personas: number | string | null;
+  horas: number | string | null;
+  tarifa: number | string | null;
+  fecha_pago: string | null;
+  documento: string | null;
+  creado_en: string;
+};
+
+const deFilaGasto = (g: FilaGasto): GastoCompra => ({
+  concepto: g.concepto as ConceptoGasto,
+  descripcion: g.descripcion,
+  moneda: g.moneda as Moneda,
+  monto: Number(g.monto),
+  reparto: g.reparto as Reparto,
+  tipoManoObra: g.tipo_mano_obra as TipoManoObra | null,
+  personas: num(g.personas),
+  horas: num(g.horas),
+  tarifa: num(g.tarifa),
+  fechaPago: g.fecha_pago,
+  documento: g.documento,
+});
+
+/**
+ * Los gastos de la última compra costeada del mismo proveedor y tipo (o, si no
+ * hay, del mismo tipo), para mostrarlos al lado de cada gasto y poder copiarlos.
+ */
+export async function gastosAnteriores(compra: Pick<CompraDetalle, "id" | "tipo" | "proveedorId">): Promise<GastosAnteriores | null> {
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase
+    .from("compras")
+    .select(
+      `id, codigo, odoo_orden_nombre, proveedor_odoo_id,
+       compras_gastos ( concepto, descripcion, moneda, monto, reparto, tipo_mano_obra, personas, horas, tarifa, fecha_pago, documento, creado_en )`,
+    )
+    .eq("tipo", compra.tipo)
+    .eq("estado", "liquidada")
+    .neq("id", compra.id)
+    .order("liquidada_en", { ascending: false, nullsFirst: false })
+    .limit(60);
+  if (error) {
+    console.error("[costeo] no se pudieron leer los gastos anteriores:", error.message);
+    return null;
+  }
+  return elegirGastosAnteriores(
+    (data ?? []).map((c) => ({
+      id: c.id,
+      codigo: c.codigo,
+      odooOrden: c.odoo_orden_nombre,
+      proveedorId: c.proveedor_odoo_id,
+      gastos: [...((c.compras_gastos ?? []) as FilaGasto[])].sort((a, b) => a.creado_en.localeCompare(b.creado_en)).map(deFilaGasto),
+    })),
+    { id: compra.id, proveedorId: compra.proveedorId },
+  );
+}
 
 /** Las compras confirmadas a las que les falta llegar algo: lo que Almacén puede recibir. */
 export async function comprasPorRecibir(): Promise<CompraDetalle[]> {
