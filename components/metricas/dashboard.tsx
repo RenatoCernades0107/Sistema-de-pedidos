@@ -12,6 +12,8 @@ import { PestanaVentas } from "./ventas";
 import { PestanaCobranza } from "./cobranza";
 import { PestanaCumplimiento } from "./cumplimiento";
 import { PestanaClientes } from "./clientes";
+import { PestanaProductos } from "./productos";
+import type { DatosRotacion } from "@/lib/rotacion-servidor";
 
 const PESTANAS = {
   resumen: "Resumen",
@@ -19,6 +21,7 @@ const PESTANAS = {
   cobranza: "Cobranza",
   cumplimiento: "Cumplimiento",
   clientes: "Clientes y equipo",
+  productos: "Productos",
 } as const;
 
 type Pestana = keyof typeof PESTANAS;
@@ -39,8 +42,12 @@ const textoRango = (desde: string, hasta: string) =>
  * recarga o un enlace compartido abran lo mismo. Se escriben con `replaceState`,
  * que Next sincroniza con `useSearchParams` sin ir al servidor: cambiar de período
  * es solo volver a calcular.
+ *
+ * "Productos" es aparte: no usa los pedidos ni el período de arriba (mide meses de
+ * movimientos de Odoo guardados en `rotacion_mensual`), así que tiene sus propios
+ * filtros y el selector de período se esconde.
  */
-export function DashboardMetricas() {
+export function DashboardMetricas({ rotacion }: { rotacion: DatosRotacion | null }) {
   const { pedidos } = useStore();
   const params = useSearchParams();
   const hoy = hoyEnLima();
@@ -74,11 +81,13 @@ export function DashboardMetricas() {
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight">Métricas</h1>
           <p className="text-muted-foreground mt-0.5 text-sm">
-            {textoRango(periodo.desde, periodo.hasta)} · comparado con {periodo.nombreAnterior}
+            {pestana === "productos"
+              ? "Rotación de planchas y accesorios, según los movimientos de Odoo"
+              : `${textoRango(periodo.desde, periodo.hasta)} · comparado con ${periodo.nombreAnterior}`}
           </p>
         </div>
         <div className="flex-1" />
-        <SelectorPeriodo
+        {pestana !== "productos" && <SelectorPeriodo
           periodo={periodo}
           hoy={hoy}
           onCambiar={({ p, desde, hasta }) =>
@@ -88,7 +97,7 @@ export function DashboardMetricas() {
               hasta: p === "rango" ? hasta : undefined,
             })
           }
-        />
+        />}
       </header>
 
       <Tabs
@@ -96,7 +105,7 @@ export function DashboardMetricas() {
         onValueChange={(v) => actualizar({ v: v === "resumen" ? undefined : String(v) })}
         className="gap-4"
       >
-        {/* En el celular las cinco pestañas no caben: la fila se desplaza. */}
+        {/* En el celular las seis pestañas no caben: la fila se desplaza. */}
         <div className="-mx-4 overflow-x-auto px-4 md:-mx-6 md:px-6">
           <TabsList>
             {(Object.keys(PESTANAS) as Pestana[]).map((p) => (
@@ -121,6 +130,9 @@ export function DashboardMetricas() {
         </TabsContent>
         <TabsContent value="clientes">
           <PestanaClientes {...props} />
+        </TabsContent>
+        <TabsContent value="productos">
+          <PestanaProductos datos={rotacion} hoy={hoy} />
         </TabsContent>
       </Tabs>
     </div>
