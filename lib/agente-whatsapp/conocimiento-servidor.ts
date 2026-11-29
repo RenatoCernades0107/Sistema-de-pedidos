@@ -16,6 +16,7 @@
 import { crearEmbeddings, transmitirChat, ErrorLlm, pdfComoArchivo, type ParteLlm } from "@/lib/llm/inferhub";
 import { paginasDePdf, type PaginaPdf } from "@/lib/pdf-texto";
 import { clienteServidor } from "@/lib/supabase-servidor";
+import { cargarConfigModelos } from "@/lib/llm/modelos-servidor";
 import { agenteConfigurado, DIMENSIONES_EMBEDDING, modelosDeEmbeddings, perfilDelAgente } from "./config";
 import type { ArchivoEnviable, FragmentoEncontrado } from "./herramientas";
 import { paginasDeTranscripcion, trocearPaginas, trocearTexto, type Fragmento } from "./trocear";
@@ -151,7 +152,7 @@ async function pedirTexto(sistema: string, partes: ParteLlm[]): Promise<string> 
   for await (const e of transmitirChat({
     sistema,
     mensajes: [{ rol: "usuario", contenido: partes }],
-    perfil: perfilDelAgente(),
+    perfil: perfilDelAgente(await cargarConfigModelos().then((m) => m.whatsapp).catch(() => undefined)),
   })) {
     if (e.tipo === "texto") texto += e.delta;
   }

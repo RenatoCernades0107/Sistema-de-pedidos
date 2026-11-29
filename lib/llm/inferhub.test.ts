@@ -123,7 +123,7 @@ describe("lo que se envía", () => {
     expect(cabeceras.Authorization).toBe("Bearer clave-secreta-123");
 
     const enviado = JSON.parse(init?.body as string);
-    expect(enviado.model).toBe("ag/claude-opus-5-5");
+    expect(enviado.model).toBe("ag/claude-opus-4-6-thinking");
     expect(enviado.stream).toBe(true);
     expect(enviado.messages).toEqual([
       { role: "system", content: "Eres un asistente." },
@@ -568,7 +568,7 @@ describe("modelo de respaldo", () => {
 
     const eventos = await todos(PETICION);
     expect(fetchFalso).toHaveBeenCalledTimes(2);
-    expect(modeloDe(0)).toBe("ag/claude-opus-5-5");
+    expect(modeloDe(0)).toBe("ag/claude-opus-4-6-thinking");
     expect(modeloDe(1)).toBe("otro/modelo");
     expect(textoDe(eventos)).toBe("Hola");
   });
@@ -625,14 +625,14 @@ describe("modelo de respaldo", () => {
     expect(fetchFalso).toHaveBeenCalledTimes(2);
   });
 
-  it("sin INFERHUB_MODELOS_RESPALDO usa ag/claude-sonnet-5-5", async () => {
+  it("sin INFERHUB_MODELOS_RESPALDO usa deepseek", async () => {
     delete process.env.INFERHUB_MODELOS_RESPALDO;
     fetchFalso
       .mockResolvedValueOnce(respuestaSse([sse({ error: { message: SATURADO } })]))
       .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Ok" }, "stop"))]));
 
     expect(textoDe(await todos(PETICION))).toBe("Ok");
-    expect(modeloDe(1)).toBe("ag/claude-sonnet-5-5");
+    expect(modeloDe(1)).toBe("mv/deepseek-v4-1-flash-1017");
   });
 
   it("con INFERHUB_REINTENTOS repite el mismo modelo tras una pausa", async () => {
@@ -646,8 +646,8 @@ describe("modelo de respaldo", () => {
       const promesa = todos(PETICION);
       await vi.runAllTimersAsync();
       expect(textoDe(await promesa)).toBe("Ya");
-      expect(modeloDe(0)).toBe("ag/claude-opus-5-5");
-      expect(modeloDe(1)).toBe("ag/claude-opus-5-5");
+      expect(modeloDe(0)).toBe("ag/claude-opus-4-6-thinking");
+      expect(modeloDe(1)).toBe("ag/claude-opus-4-6-thinking");
     } finally {
       vi.useRealTimers();
     }

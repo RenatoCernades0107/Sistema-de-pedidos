@@ -23,7 +23,7 @@
  * │     con los bloques firmados en `delta.thinking_blocks`, como lo hacen   │
  * │     las pasarelas tipo LiteLLM/OpenRouter con modelos de Anthropic.      │
  * │ Si el modelo está saturado se pasa a INFERHUB_MODELOS_RESPALDO (por      │
- * │ defecto `ag/claude-sonnet-5-5`, también SIN VERIFICAR en la pasarela).   │
+ * │ defecto deepseek y mistral, también SIN VERIFICAR en la pasarela).     │
  * │ Si alguna no se cumple, lo que hay que tocar es `cuerpoDePeticion` y     │
  * │ `transmitirChat`; los tipos exportados no cambian.                       │
  * └──────────────────────────────────────────────────────────────────────────┘
@@ -32,7 +32,7 @@
  */
 
 const BASE_POR_DEFECTO = "https://inferhub.dev/v1";
-const MODELO_POR_DEFECTO = "ag/claude-opus-5-5";
+const MODELO_POR_DEFECTO = "ag/claude-opus-4-6-thinking";
 
 /* ── La interfaz ───────────────────────────────────────────────────────────── */
 
@@ -478,11 +478,11 @@ function reintentosPorModelo(): number {
 }
 
 /** El respaldo si `INFERHUB_MODELOS_RESPALDO` no está definida. */
-const MODELOS_RESPALDO_POR_DEFECTO = ["ag/claude-sonnet-5-5"];
+const MODELOS_RESPALDO_POR_DEFECTO = ["mv/deepseek-v4-1-flash-1017", "mv/mistral-medium-3-5"];
 
 /**
  * `INFERHUB_MODELOS_RESPALDO`: modelos separados por coma a los que pasar, en
- * orden, si el principal está saturado. Sin definir = `ag/claude-sonnet-5-5`;
+ * orden, si el principal está saturado. Sin definir = deepseek y luego mistral;
  * definida y vacía = ninguno.
  */
 function modelosDeRespaldo(): string[] {

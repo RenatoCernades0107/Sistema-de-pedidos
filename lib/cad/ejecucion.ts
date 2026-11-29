@@ -26,6 +26,7 @@
 
 import { cargarCatalogoPlanchas, cargarConfigCortes } from "@/lib/cortes-servidor";
 import { productosPorCodigo } from "@/lib/odoo/catalogos";
+import { perfilDeDiseno } from "@/lib/llm/modelos-servidor";
 import type { Json } from "@/lib/supabase-tipos";
 import {
   agregarMensaje,
@@ -647,6 +648,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
       const llamadas: (LlamadaLlm & { argumentosInvalidos?: string })[] = [];
 
       for await (const evento of transmitirChat({
+        perfil: await perfilDeDiseno(),
         sistema: base.sistema,
         mensajes,
         herramientas: base.herramientas,
