@@ -517,6 +517,28 @@ function esperar(ms: number, senal?: AbortSignal): Promise<void> {
 }
 
 /** Una sola petición a un modelo, sin reintentos. */
+const SIN_IMAGENES = /does not accept image|image input|no admite im[aá]genes/i;
+
+const esImagen = (p: ParteLlm) => p.tipo === "imagen";
+
+function tieneImagenes(peticion: PeticionChat): boolean {
+  return peticion.mensajes.some((m) => m.rol === "usuario" && Array.isArray(m.contenido) && m.contenido.some(esImagen));
+}
+
+/** Las mismas conversaciones con cada imagen cambiada por una nota de texto. */
+function sinImagenes(mensajes: MensajeLlm[]): MensajeLlm[] {
+  return mensajes.map((m) =>
+    m.rol === "usuario" && Array.isArray(m.contenido)
+      ? {
+          ...m,
+          contenido: m.contenido.map((p): ParteLlm =>
+            esImagen(p) ? { tipo: "texto", texto: "[Imagen adjunta: este modelo no puede verla.]" } : p,
+          ),
+        }
+      : m,
+  );
+}
+
 async function* unIntento(
   peticion: PeticionChat,
   base: string,
@@ -542,9 +564,16 @@ async function* unIntento(
   }
 
   if (!respuesta.ok) {
+    const detalle = await detalleDeError(respuesta);
+    // Un modelo de respaldo sin visión (deepseek, mistral…): se repite con las
+    // imágenes cambiadas por un aviso de texto, mejor eso que fallar.
+    if (respuesta.status === 400 && SIN_IMAGENES.test(detalle) && tieneImagenes(peticion)) {
+      yield* unIntento({ ...peticion, mensajes: sinImagenes(peticion.mensajes) }, base, clave, modelo);
+      return;
+    }
     throw new ErrorLlm(
       "http",
-      mensajeHttp(respuesta.status, await detalleDeError(respuesta)),
+      mensajeHttp(respuesta.status, detalle),
       respuesta.status,
       ESTADOS_PASAJEROS.has(respuesta.status),
     );
