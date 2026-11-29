@@ -152,7 +152,11 @@ export type Database = {
           estado: string
           id: string
           motivo_atencion: string | null
+          pendiente_desde: string | null
           phone_number_id: string | null
+          responder_en: string | null
+          responder_token: string | null
+          respondiendo_desde: string | null
           telefono: string | null
           titulo: string
         }
@@ -168,7 +172,11 @@ export type Database = {
           estado?: string
           id?: string
           motivo_atencion?: string | null
+          pendiente_desde?: string | null
           phone_number_id?: string | null
+          responder_en?: string | null
+          responder_token?: string | null
+          respondiendo_desde?: string | null
           telefono?: string | null
           titulo?: string
         }
@@ -184,7 +192,11 @@ export type Database = {
           estado?: string
           id?: string
           motivo_atencion?: string | null
+          pendiente_desde?: string | null
           phone_number_id?: string | null
+          responder_en?: string | null
+          responder_token?: string | null
+          respondiendo_desde?: string | null
           telefono?: string | null
           titulo?: string
         }
@@ -4154,6 +4166,7 @@ export type Database = {
           p_conversacion: string
           p_derivado: boolean
           p_motivo: string | null
+          p_token?: string
           p_traza: Json | null
         }
         Returns: boolean
@@ -4161,6 +4174,22 @@ export type Database = {
       wa_historial: {
         Args: { p_clave: string; p_conversacion: string }
         Returns: { adjuntos: Json | null; contenido: string; creado_en: string; rol: string }[]
+      }
+      wa_liberar_respuesta: {
+        Args: { p_clave: string; p_conversacion: string }
+        Returns: undefined
+      }
+      wa_pendientes: {
+        Args: { p_clave: string }
+        Returns: { anuncio: Json | null; conversacion_id: string; phone_number_id: string | null; telefono: string | null; token: string | null }[]
+      }
+      wa_programar_respuesta: {
+        Args: { p_clave: string; p_conversacion: string; p_espera_seg: number; p_tope_seg?: number }
+        Returns: string | null
+      }
+      wa_tomar_respuesta: {
+        Args: { p_clave: string; p_conversacion: string; p_token: string }
+        Returns: string
       }
       wa_pedir_atencion: {
         Args: { p_clave: string; p_conversacion: string; p_motivo: string }
