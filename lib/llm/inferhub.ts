@@ -460,9 +460,12 @@ const ESTADOS_PASAJEROS = new Set([408, 429, 500, 502, 503, 504, 529]);
 /**
  * Lo que dicen las pasarelas cuando no hay capacidad en ese momento (llega como
  * error dentro del flujo, con estado 200). Ej.: "1156 of 1157 providers for
- * this model are out of quota or cooling down … retry shortly".
+ * this model are out of quota or cooling down … retry shortly". También cuando
+ * se le cae el proveedor de detrás a la pasarela: "upstream stream failed",
+ * "upstream connect error", tiempos agotados, conexión reiniciada.
  */
-const SATURACION = /quota|cooling down|concurrency|rate.?limit|overloaded|capacity|too many requests|retry|unavailable|try again/i;
+const SATURACION =
+  /quota|cooling down|concurrency|rate.?limit|overloaded|capacity|too many requests|retry|unavailable|try again|upstream|stream (failed|error|interrupted|closed)|timed? ?out|connection (reset|refused|closed|error)|bad gateway|internal server error/i;
 
 /**
  * `INFERHUB_REINTENTOS`: cuántas veces repetir con el mismo modelo antes de pasar

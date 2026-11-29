@@ -573,6 +573,16 @@ describe("modelo de respaldo", () => {
     expect(textoDe(eventos)).toBe("Hola");
   });
 
+  it("si la pasarela pierde el flujo de arriba (upstream stream failed), pasa al de respaldo", async () => {
+    vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
+    fetchFalso
+      .mockResolvedValueOnce(respuestaSse([sse({ error: { message: "upstream stream failed" } })]))
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Hola" }, "stop"), "[DONE]")]));
+
+    expect(textoDe(await todos(PETICION))).toBe("Hola");
+    expect(modeloDe(1)).toBe("otro/modelo");
+  });
+
   it("un 503 también pasa al de respaldo", async () => {
     vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
     fetchFalso
