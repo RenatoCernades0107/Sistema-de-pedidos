@@ -21,7 +21,7 @@ import type { DatosRotacion } from "@/lib/rotacion-servidor";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -108,18 +108,21 @@ function FiltroMultiple({
         }
       />
       <DropdownMenuContent align="start" className="max-h-80 min-w-48 overflow-y-auto">
-        <DropdownMenuLabel>{etiqueta}</DropdownMenuLabel>
-        {opciones.length === 0 && <p className="text-muted-foreground px-2 py-1.5 text-xs">Sin opciones.</p>}
-        {opciones.map((o) => (
-          <DropdownMenuCheckboxItem
-            key={o.valor}
-            checked={elegidas.includes(o.valor)}
-            closeOnClick={false}
-            onCheckedChange={(marcada) => alCambiar(marcada ? [...elegidas, o.valor] : elegidas.filter((x) => x !== o.valor))}
-          >
-            {o.texto}
-          </DropdownMenuCheckboxItem>
-        ))}
+        {/* Base UI exige el label dentro de un grupo; suelto revienta al abrir el menú. */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{etiqueta}</DropdownMenuLabel>
+          {opciones.length === 0 && <p className="text-muted-foreground px-2 py-1.5 text-xs">Sin opciones.</p>}
+          {opciones.map((o) => (
+            <DropdownMenuCheckboxItem
+              key={o.valor}
+              checked={elegidas.includes(o.valor)}
+              closeOnClick={false}
+              onCheckedChange={(marcada) => alCambiar(marcada ? [...elegidas, o.valor] : elegidas.filter((x) => x !== o.valor))}
+            >
+              {o.texto}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuGroup>
         {n > 0 && (
           <>
             <DropdownMenuSeparator />
