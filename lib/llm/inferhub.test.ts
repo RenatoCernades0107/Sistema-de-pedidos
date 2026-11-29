@@ -726,3 +726,21 @@ describe("leerEmbeddings", () => {
     expect(() => leerEmbeddings(null, 1, 3)).toThrow();
   });
 });
+
+describe("modelo sin visión", () => {
+  it("repite con las imágenes cambiadas por texto si el modelo no las admite", async () => {
+    fetchFalso
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "model 'mv/x' does not accept image input" } }), { status: 400 }))
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Ok" }, "stop"), "[DONE]")]));
+
+    const eventos = await todos({
+      ...PETICION,
+      mensajes: [{ rol: "usuario", contenido: [{ tipo: "texto", texto: "mira" }, { tipo: "imagen", url: "data:image/png;base64,AA" }] }],
+    });
+    expect(eventos.flatMap((e) => (e.tipo === "texto" ? [e.delta] : [])).join("")).toBe("Ok");
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    const segundo = String(fetchFalso.mock.calls[1][1]?.body);
+    expect(segundo).not.toContain("image_url");
+    expect(segundo).toContain("no puede verla");
+  });
+});
