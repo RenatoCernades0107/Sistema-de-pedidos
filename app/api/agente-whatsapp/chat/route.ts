@@ -22,6 +22,7 @@ import type { Json } from "@/lib/supabase-tipos";
 import { deAdjuntos, esquemaAdjuntos, rutaDeDiseno, rutasAReenviar } from "@/lib/cad/adjuntos";
 import { AdjuntoNoDisponible, partesDeAdjuntos } from "@/lib/cad/adjuntos-servidor";
 import { AGENTE_NO_CONFIGURADO, agenteConfigurado, perfilDelAgente } from "@/lib/agente-whatsapp/config";
+import { cargarConfigModelos } from "@/lib/llm/modelos-servidor";
 import { cargarAjustesAgente, contextoDelServidor, notaDePrecios } from "@/lib/agente-whatsapp/contexto-servidor";
 import { agenteResponde, leerEstado, siguienteEstado, type EstadoConversacion } from "@/lib/agente-whatsapp/estado";
 import { responderMensaje } from "@/lib/agente-whatsapp/motor";
@@ -124,7 +125,7 @@ export async function POST(request: Request) {
         anuncio: leerAnuncio(prueba.anuncio),
         ajustes,
         contexto: contextoDelServidor(),
-        perfil: perfilDelAgente(),
+        perfil: perfilDelAgente((await cargarConfigModelos()).whatsapp),
         notaPrecios: nota,
         partesDe: (a) => partes.get(a.ruta),
         senal: request.signal,

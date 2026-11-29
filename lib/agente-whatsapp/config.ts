@@ -10,9 +10,10 @@
  */
 
 import type { PerfilLlm } from "@/lib/llm/inferhub";
+import type { ModelosAsistente } from "@/lib/llm/modelos-config";
 
 const MODELO_POR_DEFECTO = "ag/gemini-3.8-flash-high";
-const RESPALDO_POR_DEFECTO = "cc/claude-haiku-5-5";
+const RESPALDO_POR_DEFECTO = ["ag/claude-sonnet-4-6", "mv/mistral-medium-3-5"];
 const EMBEDDINGS_POR_DEFECTO = "oai/gpt-6-luna";
 const EMBEDDINGS_RESPALDO_POR_DEFECTO = "oai/gpt-5.6-luna";
 
@@ -41,12 +42,16 @@ export function agenteConfigurado(): boolean {
   return clave() !== "";
 }
 
-/** La clave y los modelos de chat del agente. */
-export function perfilDelAgente(): PerfilLlm {
+/**
+ * La clave y los modelos de chat del agente. `elegidos` son los de /configuracion
+ * (pestaña Modelos de IA): con el principal vacío valen los del servidor.
+ */
+export function perfilDelAgente(elegidos?: ModelosAsistente): PerfilLlm {
+  if (elegidos?.modelo) return { clave: clave(), modelo: elegidos.modelo, respaldo: elegidos.respaldo };
   return {
     clave: clave(),
     modelo: process.env.AGENTE_WA_MODELO?.trim() || MODELO_POR_DEFECTO,
-    respaldo: lista(process.env.AGENTE_WA_MODELOS_RESPALDO, [RESPALDO_POR_DEFECTO]),
+    respaldo: lista(process.env.AGENTE_WA_MODELOS_RESPALDO, RESPALDO_POR_DEFECTO),
   };
 }
 

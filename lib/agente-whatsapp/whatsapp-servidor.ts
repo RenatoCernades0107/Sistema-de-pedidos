@@ -26,6 +26,7 @@ import type { Json } from "@/lib/supabase-tipos";
 import { leerAjustesAgente } from "./ajustes";
 import { clienteWhatsApp, enviarRespuesta } from "./canal";
 import { agenteConfigurado, perfilDelAgente } from "./config";
+import { leerConfigModelos } from "@/lib/llm/modelos-config";
 import { fragmentosDeFilas, vectorDeConsulta } from "./conocimiento-servidor";
 import { unaVez } from "./contexto-servidor";
 import type { ArchivoEnviable, ContextoHerramientas } from "./herramientas";
@@ -50,6 +51,7 @@ const log = (...args: unknown[]) => console.error("[whatsapp]", ...args);
 interface DatosWa {
   empresa: unknown;
   ajustes: unknown;
+  modelos?: unknown;
   lista_precios: unknown;
   cuentas: { banco: string; tipo: string; moneda: string; numero: string; cci: string | null }[];
   archivos: { id: string; nombre: string; tipo: string; mime: string; descripcion: string; ruta: string }[];
@@ -220,7 +222,7 @@ async function responder(
       anuncio: leerAnuncio(c.anuncio),
       ajustes: leerAjustesAgente(d.ajustes),
       contexto,
-      perfil: perfilDelAgente(),
+      perfil: perfilDelAgente(leerConfigModelos(d.modelos).whatsapp),
       notaPrecios: leerConfigListaPrecios(d.lista_precios).notaPie,
       partesDe: (a) => partes.get(a.ruta),
     });

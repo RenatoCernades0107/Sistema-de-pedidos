@@ -21,6 +21,7 @@ import { esquemaConfigTerminados } from "@/lib/terminados/config";
 import { CLAVE_CONFIG_COTIZACIONES, esquemaConfigCotizaciones } from "@/lib/cotizaciones-config";
 import { CLAVE_CONFIG_LISTA_PRECIOS, esquemaConfigListaPrecios } from "@/lib/lista-precios-config";
 import { CLAVE_CONFIG_EMPRESA, esquemaConfigEmpresa } from "@/lib/empresa-config";
+import { CLAVE_CONFIG_MODELOS, esquemaConfigModelos } from "@/lib/llm/modelos-config";
 import { productosPorCodigo } from "@/lib/odoo/catalogos";
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "@/lib/odoo/rpc";
 import type { Json } from "@/lib/supabase-tipos";
@@ -491,6 +492,22 @@ export async function guardarConfigListaPrecios(entrada: unknown): Promise<Resul
 }
 
 /** La dirección, la referencia, el mapa, el horario y el teléfono de la empresa. */
+/** Los modelos de IA del chat de diseños y del agente de WhatsApp. Principal vacío = los del servidor. */
+export async function guardarConfigModelos(entrada: unknown): Promise<Resultado> {
+  await exigirAdmin();
+  const datos = esquemaConfigModelos.safeParse(entrada);
+  if (!datos.success) return fallo(datos.error.issues[0]?.message ?? "Los datos no son válidos.");
+
+  const supabase = await clienteServidor();
+  const { error } = await supabase
+    .from("configuracion")
+    .upsert({ clave: CLAVE_CONFIG_MODELOS, valor: datos.data as unknown as Json }, { onConflict: "clave" });
+  if (error) return fallo(mensajeDeError(error));
+
+  refresh();
+  return { ok: true };
+}
+
 export async function guardarConfigEmpresa(entrada: unknown): Promise<Resultado> {
   await exigirAdmin();
   const datos = esquemaConfigEmpresa.safeParse(entrada);
