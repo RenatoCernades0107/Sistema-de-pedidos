@@ -7,6 +7,7 @@ import { actualizarRotacion } from "@/app/(app)/metricas/acciones";
 import { espesorTexto } from "@/lib/cortes/catalogo";
 import { moneyEntero, numero } from "@/lib/formato";
 import {
+  CONCENTRACION_ALTA,
   CORTE_A,
   CORTE_B,
   MESES_SIN_MOVIMIENTO,
@@ -32,7 +33,7 @@ const porMedida = (a: string, b: string) => a.localeCompare(b, "es", { numeric: 
 const PERIODOS_MESES = { "1": "Este mes", "3": "Últimos 3 meses", "6": "Últimos 6 meses", "12": "Últimos 12 meses" } as const;
 const COBERTURAS = { "1": "1 mes", "2": "2 meses", "3": "3 meses" } as const;
 
-type Orden = "producto" | "stock" | "salidas" | "rotacion" | "dias" | "valor" | "abc" | "reponer";
+type Orden = "producto" | "stock" | "salidas" | "mediana" | "promedio" | "rotacion" | "dias" | "valor" | "abc" | "reponer";
 
 const DEC = new Intl.NumberFormat("es-PE", { maximumFractionDigits: 1 });
 const veces = (n: number | null) => (n === null ? "—" : `${DEC.format(n)}×`);
@@ -42,12 +43,30 @@ const clave: Record<Orden, (p: IndicadoresProducto) => number | string | null> =
   producto: (p) => p.nombre,
   stock: (p) => p.stockActual,
   salidas: (p) => p.salidas,
+  mediana: (p) => p.medianaMensual,
+  promedio: (p) => p.ritmoMensual,
   rotacion: (p) => p.rotacionAnual,
   dias: (p) => p.diasDeInventario,
   valor: (p) => p.valorStock,
   abc: (p) => p.abc,
   reponer: (p) => p.reponer,
 };
+
+const TEXTO_REGULARIDAD = {
+  concentrada: {
+    etiqueta: "Concentrado en una venta",
+    ayuda: (p: IndicadoresProducto) =>
+      `Una sola salida de ${numero(p.mayorSalida)} fue el ${Math.round((p.concentracion ?? 0) * 100)} % de lo que salió. Revisa si se va a repetir antes de reponer.`,
+  },
+  esporadica: {
+    etiqueta: "Esporádico",
+    ayuda: (p: IndicadoresProducto) => `Salió en ${p.mesesConSalida} de ${p.mesesDelPeriodo} meses.`,
+  },
+  irregular: {
+    etiqueta: "Irregular",
+    ayuda: () => "Sale seguido, pero lo que sale cada mes varía mucho.",
+  },
+} as const;
 
 const hace = (iso: string) =>
   new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
@@ -145,8 +164,34 @@ function Guia({ periodo }: { periodo: string }) {
       ),
     },
     {
+      titulo: "Mediana, promedio y concentración",
+      texto: (
+        <>
+          <strong>Prom./mes</strong> es lo que salió ÷ los meses del período. <strong>Mediana/mes</strong> es lo que salió en un mes típico: una venta mayorista grande sube el
+          promedio pero casi no mueve la mediana, así que si son muy distintos, el producto tiene un pico. <strong>Concentración</strong> es qué parte de lo que salió fue
+          una sola salida a un cliente; desde {Math.round(CONCENTRACION_ALTA * 100)} % la etiqueta dice «Concentrado en una venta». Se calcula con los meses completos
+          (el mes en curso está a medias).
+        </>
+      ),
+    },
+    {
+      titulo: "Regularidad",
+      texto: (
+        <>
+          <strong>Concentrado en una venta</strong>: una salida pesa la mayor parte. <strong>Esporádico</strong>: salió en menos de la mitad de los meses.{" "}
+          <strong>Irregular</strong>: sale seguido pero muy desparejo. Sin etiqueta: sale parejo. El total, la rotación y el ABC cuentan todo lo que salió; la
+          regularidad te dice cuánto de eso se puede esperar que se repita.
+        </>
+      ),
+    },
+    {
       titulo: "Días de inventario",
-      texto: <>Stock de hoy ÷ lo que sale por día en el período: cuántos días alcanzaría lo que hay si el ritmo no cambia. «—» si no salió nada.</>,
+      texto: (
+        <>
+          Stock de hoy ÷ lo que sale por día, con el ritmo de la <strong>mediana mensual</strong> (no del promedio, para que una venta grande no lo achique): cuántos
+          días alcanzaría lo que hay si el ritmo no cambia. «—» si no hay un ritmo recurrente (no salió nada, o fue una sola venta).
+        </>
+      ),
     },
     {
       titulo: "Valor en stock",
@@ -179,8 +224,8 @@ function Guia({ periodo }: { periodo: string }) {
       titulo: "Reponer",
       texto: (
         <>
-          Lo que sale por mes en el período × los meses de cobertura elegidos − lo que hay hoy. Es una sugerencia, no un pedido: no considera lo que ya viene en
-          camino. Un producto sin movimiento no se repone.
+          Lo que sale en un mes típico (la mediana mensual) × los meses de cobertura elegidos − lo que hay hoy. Si la mediana es 0 pero hubo salidas, se usa el promedio
+          sin la mayor salida. Es una sugerencia, no un pedido: no considera lo que ya viene en camino. Un producto sin movimiento no se repone.
         </>
       ),
     },
@@ -223,6 +268,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
   const [formatos, setFormatos] = useState<string[]>([]);
   const [guiaAbierta, setGuiaAbierta] = useState(true);
   const [soloSinMovimiento, setSoloSinMovimiento] = useState(false);
+  const [soloConcentrados, setSoloConcentrados] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [orden, setOrden] = useState<{ por: Orden; asc: boolean }>({ por: "valor", asc: false });
   const [pendiente, iniciar] = useTransition();
@@ -251,7 +297,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
   }, [calculo]);
 
   const hayFiltroDePlancha = materiales.length + colores.length + espesores.length + formatos.length > 0;
-  const hayFiltros = hayFiltroDePlancha || tipo !== "todos" || soloSinMovimiento || busqueda.trim() !== "";
+  const hayFiltros = hayFiltroDePlancha || tipo !== "todos" || soloSinMovimiento || soloConcentrados || busqueda.trim() !== "";
 
   function quitarFiltros() {
     setMateriales([]);
@@ -260,6 +306,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
     setFormatos([]);
     setTipo("todos");
     setSoloSinMovimiento(false);
+    setSoloConcentrados(false);
     setBusqueda("");
   }
 
@@ -284,7 +331,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
   const resumenFiltrado = useMemo(() => resumir(filtrados, diasDelPeriodo(hoy, Number(meses))), [filtrados, hoy, meses]);
 
   const visibles = useMemo(() => {
-    const filas = filtrados.filter((p) => !soloSinMovimiento || p.sinMovimiento);
+    const filas = filtrados.filter((p) => (!soloSinMovimiento || p.sinMovimiento) && (!soloConcentrados || p.regularidad === "concentrada"));
     const k = clave[orden.por];
     return [...filas].sort((a, b) => {
       const x = k(a);
@@ -295,7 +342,10 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
       const c = typeof x === "string" ? x.localeCompare(String(y), "es") : x - (y as number);
       return orden.asc ? c : -c;
     });
-  }, [filtrados, soloSinMovimiento, orden]);
+  }, [filtrados, soloSinMovimiento, soloConcentrados, orden]);
+
+  // Meses guardados antes de existir el detalle de ventas: la concentración no se puede calcular.
+  const faltaDetalle = filtrados.some((p) => p.ventas > 0 && p.concentracion === null);
 
   function actualizar(completo: boolean) {
     iniciar(async () => {
@@ -406,6 +456,12 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
         {guiaAbierta && <Guia periodo={PERIODOS_MESES[meses]} />}
       </div>
 
+      {faltaDetalle && (
+        <p className="bg-st-observado-soft text-st-observado rounded-lg px-3 py-2 text-xs">
+          Algunos productos todavía no tienen el detalle de sus ventas (cuántas salidas y la mayor). Pulsa «Recargar 12 meses» una vez para calcular su concentración.
+        </p>
+      )}
+
       <Seccion
         titulo="Productos"
         descripcion="Pasa el mouse sobre las salidas para ver el desglose. Toca un encabezado para ordenar."
@@ -455,6 +511,14 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
           >
             Solo sin movimiento
           </Button>
+          <Button
+            size="sm"
+            variant={soloConcentrados ? "default" : "outline"}
+            aria-pressed={soloConcentrados}
+            onClick={() => setSoloConcentrados((s) => !s)}
+          >
+            Solo concentrados en una venta
+          </Button>
           {hayFiltros && (
             <Button size="sm" variant="ghost" onClick={quitarFiltros}>
               <X />
@@ -472,6 +536,8 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
                 {encabezado("producto", "Producto", false)}
                 {encabezado("stock", "Stock")}
                 {encabezado("salidas", "Salidas")}
+                {encabezado("mediana", "Mediana/mes")}
+                {encabezado("promedio", "Prom./mes")}
                 {encabezado("rotacion", "Rotación anual")}
                 {encabezado("dias", "Días de inventario")}
                 {encabezado("valor", "Valor en stock")}
@@ -497,6 +563,11 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
                           {p.mesesSinSalida === null ? "Nunca salió" : `Sin salidas hace ${p.mesesSinSalida} ${p.mesesSinSalida === 1 ? "mes" : "meses"}`}
                         </Badge>
                       )}
+                      {(p.regularidad === "concentrada" || p.regularidad === "esporadica" || p.regularidad === "irregular") && (
+                        <Badge variant="outline" title={TEXTO_REGULARIDAD[p.regularidad].ayuda(p)}>
+                          {TEXTO_REGULARIDAD[p.regularidad].etiqueta}
+                        </Badge>
+                      )}
                       {p.material && <span className="truncate">· {[p.material, p.color, p.espesorMm === undefined ? null : espesorTexto(p.espesorMm)].filter(Boolean).join(" · ")}</span>}
                     </p>
                   </TableCell>
@@ -504,6 +575,13 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
                   <TableCell className="tnum text-right" title={`Ventas ${numero(p.ventas)} · producción ${numero(p.produccion)} · ajustes ${numero(p.ajustes)}`}>
                     {numero(p.salidas)}
                   </TableCell>
+                  <TableCell
+                    className="tnum text-right"
+                    title={`Salió en ${p.mesesConSalida} de ${p.mesesDelPeriodo} meses${p.concentracion === null ? "" : `. ${p.salidasN} ${p.salidasN === 1 ? "salida" : "salidas"} a clientes; la mayor fue de ${numero(p.mayorSalida)} (${Math.round(p.concentracion * 100)} % de lo que salió)`}.`}
+                  >
+                    {p.salidas > 0 ? numero(p.medianaMensual) : "—"}
+                  </TableCell>
+                  <TableCell className="tnum text-muted-foreground text-right">{p.salidas > 0 ? numero(Math.round(p.ritmoMensual * 10) / 10) : "—"}</TableCell>
                   <TableCell className="tnum text-right">{veces(p.rotacionAnual)}</TableCell>
                   <TableCell className="tnum text-right">{p.diasDeInventario === null ? "—" : numero(Math.round(p.diasDeInventario))}</TableCell>
                   <TableCell className="tnum text-right">{p.valorStock === null ? "—" : moneyEntero(p.valorStock)}</TableCell>

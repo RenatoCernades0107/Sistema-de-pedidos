@@ -96,7 +96,7 @@ describe("sincronizarRotacion", () => {
     const meses = tablas.rotacion_mensual.filter((x) => x.codigo === "F7E024");
     expect(meses).toHaveLength(12);
     const actual = meses.find((m) => m.mes === primerDiaDeMes(hoy()))!;
-    expect(actual).toMatchObject({ ventas: 3, stock_fin: p.stock_actual });
+    expect(actual).toMatchObject({ ventas: 3, ventas_n: 1, ventas_max: 3, stock_fin: p.stock_actual });
     // El mes anterior cerró con lo de hoy más lo que se vendió después.
     const anterior = meses.find((m) => m.mes === sumarMeses(primerDiaDeMes(hoy()), -1))!;
     expect(anterior.stock_fin).toBe((p.stock_actual as number) + 3);
@@ -108,12 +108,14 @@ describe("sincronizarRotacion", () => {
     const mesViejo = sumarMeses(primerDiaDeMes(hoy()), -6);
     const viejo = tablas.rotacion_mensual.find((x) => x.codigo === "F7E024" && x.mes === mesViejo)!;
     viejo.ventas = 7; // algo que ya estaba guardado
+    viejo.ventas_n = 4;
+    viejo.ventas_max = 3;
 
     await vender(20, 2);
     const r = await sincronizarRotacion(baseFalsa(tablas), {});
     expect(r).toMatchObject({ ok: true, completo: false, meses: 2 });
     const sigue = tablas.rotacion_mensual.find((x) => x.codigo === "F7E024" && x.mes === mesViejo)!;
-    expect(sigue.ventas).toBe(7);
+    expect(sigue).toMatchObject({ ventas: 7, ventas_n: 4, ventas_max: 3 }); // el detalle viejo no se pisa
     expect(tablas.rotacion_mensual.find((x) => x.codigo === "F7E024" && x.mes === primerDiaDeMes(hoy()))!.ventas).toBe(2);
     // El cierre de ese mes es el de hoy más lo vendido DESPUÉS (no lo suyo): se rehízo.
     expect(sigue.stock_fin).toBe((tablas.rotacion_productos.find((x) => x.codigo === "F7E024")!.stock_actual as number) + 2);

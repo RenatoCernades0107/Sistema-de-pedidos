@@ -389,7 +389,10 @@ El proceso de compras (nacional e importación, con sus costos) está en
   transferencias entre almacenes no cuentan. La primera vez trae 12 meses; después solo recalcula los últimos
   2, para recoger reembolsos tardíos. Lo refresca el cron diario `/api/cron/rotacion` (`vercel.json`; pide
   `CRON_SECRET` y `SUPABASE_SERVICE_ROLE_KEY`) o el botón *Actualizar desde Odoo* (con la sesión de
-  Administración). La aritmética está en `lib/rotacion.ts`.
+  Administración). La aritmética está en `lib/rotacion.ts`. Además del total, cada mes guarda cuántas salidas
+  a clientes hubo y la mayor (migración `20261231000100`): con eso la vista muestra mediana y promedio mensual,
+  concentración en una venta y una etiqueta de regularidad, y **Reponer** y **Días de inventario** usan la
+  mediana para que una venta mayorista no los infle.
 - **Sobrantes** (pestaña del almacén; `/sobrantes` lleva ahí): los pedazos de plancha que vuelven a
   un almacén. En Odoo cada uno es un lote del producto *Sobrante* de su material (`SOB-<código de la
   plancha más chica del grupo>`, almacenable y con lotes), con una unidad en stock **en la ubicación

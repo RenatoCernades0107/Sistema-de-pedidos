@@ -125,7 +125,7 @@ export async function sincronizarRotacion(supabase: Cliente, opciones: { complet
 
     // Los meses de antes de la ventana se conservan tal cual; los de la ventana se rehacen.
     const guardados = await todas((d, h) =>
-      supabase.from("rotacion_mensual").select("codigo, mes, ventas, produccion, ajustes, compras").lt("mes", desdeMes).order("codigo").order("mes").range(d, h),
+      supabase.from("rotacion_mensual").select("codigo, mes, ventas, produccion, ajustes, compras, ventas_n, ventas_max").lt("mes", desdeMes).order("codigo").order("mes").range(d, h),
     );
     const previos = new Map<string, (typeof guardados)[number][]>();
     for (const f of guardados) previos.set(f.codigo, [...(previos.get(f.codigo) ?? []), f]);
@@ -134,13 +134,16 @@ export async function sincronizarRotacion(supabase: Cliente, opciones: { complet
     const filasMes = filasProducto.flatMap((p) => {
       const flujo = resumen.get(p.odoo_producto_id);
       const nuevas = mesesVentana.map((mes) => ({ mes, ...(flujo?.get(mes) ?? flujoVacio()) }));
-      return reconstruirStock([...(previos.get(p.codigo) ?? []), ...nuevas], p.stock_actual, mesActual).map((f) => ({
+      const antes = (previos.get(p.codigo) ?? []).map((f) => ({ ...f, ventasN: f.ventas_n, ventasMax: f.ventas_max }));
+      return reconstruirStock([...antes, ...nuevas], p.stock_actual, mesActual).map((f) => ({
         codigo: p.codigo,
         mes: f.mes,
         ventas: f.ventas,
         produccion: f.produccion,
         ajustes: f.ajustes,
         compras: f.compras,
+        ventas_n: f.ventasN,
+        ventas_max: f.ventasMax,
         stock_fin: f.stockFin,
         calculado_en: ahora,
       }));
@@ -179,6 +182,8 @@ export async function cargarRotacion(): Promise<DatosRotacion> {
       produccion: f.produccion,
       ajustes: f.ajustes,
       compras: f.compras,
+      ventasN: f.ventas_n,
+      ventasMax: f.ventas_max,
       stockFin: f.stock_fin,
     });
   }
