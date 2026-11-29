@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { ArrowDown, ArrowUp, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { actualizarRotacion } from "@/app/(app)/metricas/acciones";
+import { espesorTexto } from "@/lib/cortes/catalogo";
 import { moneyEntero, numero } from "@/lib/formato";
 import {
   CORTE_A,
@@ -19,10 +20,14 @@ import type { DatosRotacion } from "@/lib/rotacion-servidor";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FilaKpis, Kpi, Seccion, Vacio } from "./piezas";
+
+/** Una medida de plancha, de menor a mayor: "122×183" antes que "122×244". */
+const porMedida = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true });
 
 const PERIODOS_MESES = { "1": "Este mes", "3": "Últimos 3 meses", "6": "Últimos 6 meses", "12": "Últimos 12 meses" } as const;
 const COBERTURAS = { "1": "1 mes", "2": "2 meses", "3": "3 meses" } as const;
@@ -57,6 +62,152 @@ function EtiquetaAbc({ abc }: { abc: ClaseAbc | null }) {
 }
 
 /**
+ * Un filtro de varios valores a la vez: se marcan los que se quieren ver y no
+ * se cierra al marcar, para elegir varios de corrido. Sin nada marcado no filtra.
+ */
+function FiltroMultiple({
+  etiqueta,
+  opciones,
+  elegidas,
+  alCambiar,
+}: {
+  etiqueta: string;
+  opciones: { valor: string; texto: string }[];
+  elegidas: string[];
+  alCambiar: (v: string[]) => void;
+}) {
+  const n = elegidas.length;
+  const resumen = n === 0 ? "todos" : n === 1 ? (opciones.find((o) => o.valor === elegidas[0])?.texto ?? elegidas[0]) : `${n} elegidos`;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="outline" size="default" aria-label={`Filtrar por ${etiqueta.toLowerCase()}`} className={cn(n > 0 && "border-primary/50")}>
+            {etiqueta}: {resumen}
+            <ChevronDown className="text-muted-foreground" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="start" className="max-h-80 min-w-48 overflow-y-auto">
+        <DropdownMenuLabel>{etiqueta}</DropdownMenuLabel>
+        {opciones.length === 0 && <p className="text-muted-foreground px-2 py-1.5 text-xs">Sin opciones.</p>}
+        {opciones.map((o) => (
+          <DropdownMenuCheckboxItem
+            key={o.valor}
+            checked={elegidas.includes(o.valor)}
+            closeOnClick={false}
+            onCheckedChange={(marcada) => alCambiar(marcada ? [...elegidas, o.valor] : elegidas.filter((x) => x !== o.valor))}
+          >
+            {o.texto}
+          </DropdownMenuCheckboxItem>
+        ))}
+        {n > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <button type="button" className="text-muted-foreground hover:text-foreground w-full px-2 py-1.5 text-left text-xs" onClick={() => alCambiar([])}>
+              Quitar {etiqueta.toLowerCase()}
+            </button>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Las tarjetas que explican cada número: qué es, de dónde sale y cómo se lee. */
+function Guia({ periodo }: { periodo: string }) {
+  const tarjetas: { titulo: string; texto: React.ReactNode }[] = [
+    {
+      titulo: "De dónde salen los datos",
+      texto: (
+        <>
+          De Odoo, pero no en vivo: la app guarda un resumen de movimientos por producto y mes y lo rehace desde Odoo cada madrugada o cuando pulsas
+          «Actualizar». Solo entran las planchas y los accesorios del Almacén. La hora de arriba es la de la última actualización.
+        </>
+      ),
+    },
+    {
+      titulo: "Salidas",
+      texto: (
+        <>
+          Todo lo que sacó stock de la empresa en el período elegido ({periodo.toLowerCase()}): ventas, consumo de producción y bajas o ajustes negativos, menos lo
+          que los clientes devolvieron. Mover stock entre almacenes no cuenta. Pasa el mouse sobre una cifra para ver el desglose.
+        </>
+      ),
+    },
+    {
+      titulo: "Rotación anual",
+      texto: (
+        <>
+          Salidas ÷ stock promedio del período, llevado a un año para poder comparar períodos distintos. «10×» quiere decir que el stock se renovó unas 10 veces
+          al año: más alto, más sano. El stock promedio sale de lo que había al abrir y cerrar cada mes.
+        </>
+      ),
+    },
+    {
+      titulo: "Días de inventario",
+      texto: <>Stock de hoy ÷ lo que sale por día en el período: cuántos días alcanzaría lo que hay si el ritmo no cambia. «—» si no salió nada.</>,
+    },
+    {
+      titulo: "Valor en stock",
+      texto: (
+        <>
+          Stock de hoy × costo del producto en Odoo (<em>standard_price</em>). Un costo en 0 se trata como «sin costo»: el producto no suma al valor ni entra al ABC.
+          Corrígelo en Odoo y actualiza.
+        </>
+      ),
+    },
+    {
+      titulo: "ABC",
+      texto: (
+        <>
+          Ordena los productos por el valor de lo que salió (salidas × costo). A: los que juntos hacen el {Math.round(CORTE_A * 100)} %. B: hasta el{" "}
+          {Math.round(CORTE_B * 100)} %. C: el resto. Sin salidas o sin costo, no se clasifica.
+        </>
+      ),
+    },
+    {
+      titulo: "Sin movimiento",
+      texto: (
+        <>
+          Hay stock y la <strong>última salida fue hace {MESES_SIN_MOVIMIENTO} meses o más</strong> (o nunca salió). Mira los últimos {MESES_SIN_MOVIMIENTO} meses aunque
+          el período elegido sea más largo: por eso un producto puede mostrar salidas y estar «sin movimiento» (salió antes, ya no). La etiqueta dice hace cuánto fue.
+        </>
+      ),
+    },
+    {
+      titulo: "Reponer",
+      texto: (
+        <>
+          Lo que sale por mes en el período × los meses de cobertura elegidos − lo que hay hoy. Es una sugerencia, no un pedido: no considera lo que ya viene en
+          camino. Un producto sin movimiento no se repone.
+        </>
+      ),
+    },
+    {
+      titulo: "Actualizar y Recargar 12 meses",
+      texto: (
+        <>
+          <strong>Actualizar</strong> trae de Odoo solo los últimos 2 meses (rápido): sirve para ver lo de hoy y recoger reembolsos recientes.{" "}
+          <strong>Recargar 12 meses</strong> rehace todo el año desde cero (más lento): úsalo si corrigiste algo antiguo en Odoo, como una devolución vieja, o si
+          sospechas que el histórico no cuadra. Los meses cerrados no cambian solos.
+        </>
+      ),
+    },
+  ];
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {tarjetas.map((t) => (
+        <div key={t.titulo} className="bg-card rounded-xl border p-3.5">
+          <p className="mb-1 text-sm font-medium">{t.titulo}</p>
+          <p className="text-muted-foreground text-xs leading-relaxed">{t.texto}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Rotación de inventario de las planchas y los accesorios: cuánto se mueve cada
  * uno, cuántos días alcanza lo que hay, cuánta plata está parada y qué conviene
  * reponer. Sale del histórico guardado (`rotacion_mensual`), no de Odoo en vivo;
@@ -66,6 +217,11 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
   const [meses, setMeses] = useState<keyof typeof PERIODOS_MESES>("3");
   const [cobertura, setCobertura] = useState<keyof typeof COBERTURAS>("2");
   const [tipo, setTipo] = useState<"todos" | "plancha" | "accesorio">("todos");
+  const [materiales, setMateriales] = useState<string[]>([]);
+  const [colores, setColores] = useState<string[]>([]);
+  const [espesores, setEspesores] = useState<string[]>([]);
+  const [formatos, setFormatos] = useState<string[]>([]);
+  const [guiaAbierta, setGuiaAbierta] = useState(true);
   const [soloSinMovimiento, setSoloSinMovimiento] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [orden, setOrden] = useState<{ por: Orden; asc: boolean }>({ por: "valor", asc: false });
@@ -81,17 +237,56 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
     return { filas, resumen: resumir(filas, diasDelPeriodo(hoy, Number(meses))) };
   }, [datos, meses, cobertura, hoy]);
 
-  const visibles = useMemo(() => {
+  // Las opciones de cada filtro son las que existen entre las planchas.
+  const opciones = useMemo(() => {
+    const planchas = (calculo?.filas ?? []).filter((p) => p.material);
+    const unicos = (campo: (p: IndicadoresProducto) => string | undefined) => [...new Set(planchas.flatMap((p) => campo(p) ?? []))];
+    const texto = (v: string) => ({ valor: v, texto: v });
+    return {
+      materiales: unicos((p) => p.material).sort((a, b) => a.localeCompare(b, "es")).map(texto),
+      colores: unicos((p) => p.color).sort((a, b) => a.localeCompare(b, "es")).map(texto),
+      espesores: [...new Set(planchas.flatMap((p) => p.espesorMm ?? []))].sort((a, b) => a - b).map((mm) => ({ valor: String(mm), texto: espesorTexto(mm) })),
+      formatos: unicos((p) => p.formato).sort(porMedida).map((f) => ({ valor: f, texto: `${f} cm` })),
+    };
+  }, [calculo]);
+
+  const hayFiltroDePlancha = materiales.length + colores.length + espesores.length + formatos.length > 0;
+  const hayFiltros = hayFiltroDePlancha || tipo !== "todos" || soloSinMovimiento || busqueda.trim() !== "";
+
+  function quitarFiltros() {
+    setMateriales([]);
+    setColores([]);
+    setEspesores([]);
+    setFormatos([]);
+    setTipo("todos");
+    setSoloSinMovimiento(false);
+    setBusqueda("");
+  }
+
+  // Los filtros de varias opciones: dentro de uno, "o"; entre filtros, "y". Un
+  // accesorio no tiene material, color, espesor ni formato, así que con uno puesto no sale.
+  const filtrados = useMemo(() => {
     if (!calculo) return [];
     const q = busqueda.trim().toLowerCase();
-    const filas = calculo.filas.filter(
+    const cumple = (elegidas: string[], valor: string | undefined) => elegidas.length === 0 || (valor !== undefined && elegidas.includes(valor));
+    return calculo.filas.filter(
       (p) =>
         (tipo === "todos" || p.tipo === tipo) &&
-        (!soloSinMovimiento || p.sinMovimiento) &&
+        cumple(materiales, p.material) &&
+        cumple(colores, p.color) &&
+        cumple(espesores, p.espesorMm === undefined ? undefined : String(p.espesorMm)) &&
+        cumple(formatos, p.formato) &&
         (!q || p.nombre.toLowerCase().includes(q) || p.codigo.toLowerCase().includes(q)),
     );
+  }, [calculo, tipo, materiales, colores, espesores, formatos, busqueda]);
+
+  // Los totales de arriba siguen a los filtros: "¿cuánto tengo parado en acrílico de 3 mm?".
+  const resumenFiltrado = useMemo(() => resumir(filtrados, diasDelPeriodo(hoy, Number(meses))), [filtrados, hoy, meses]);
+
+  const visibles = useMemo(() => {
+    const filas = filtrados.filter((p) => !soloSinMovimiento || p.sinMovimiento);
     const k = clave[orden.por];
-    return filas.sort((a, b) => {
+    return [...filas].sort((a, b) => {
       const x = k(a);
       const y = k(b);
       if (x === null && y === null) return 0;
@@ -100,7 +295,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
       const c = typeof x === "string" ? x.localeCompare(String(y), "es") : x - (y as number);
       return orden.asc ? c : -c;
     });
-  }, [calculo, tipo, soloSinMovimiento, busqueda, orden]);
+  }, [filtrados, soloSinMovimiento, orden]);
 
   function actualizar(completo: boolean) {
     iniciar(async () => {
@@ -118,7 +313,13 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
         <RefreshCw className={cn(pendiente && "animate-spin")} />
         {pendiente ? "Actualizando…" : "Actualizar desde Odoo"}
       </Button>
-      <Button size="sm" variant="ghost" disabled={pendiente} onClick={() => actualizar(true)}>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={pendiente}
+        onClick={() => actualizar(true)}
+        title="Rehace desde Odoo todo el histórico de 12 meses, no solo los últimos 2. Úsalo si corregiste algo antiguo en Odoo."
+      >
         Recargar 12 meses
       </Button>
     </div>
@@ -135,7 +336,8 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
     );
   }
 
-  const { filas, resumen } = calculo!;
+  const filas = calculo!.filas;
+  const resumen = resumenFiltrado;
   const encabezado = (por: Orden, texto: string, derecha = true) => (
     <TableHead
       className={cn(derecha && "text-right")}
@@ -175,7 +377,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
       </div>
 
       <FilaKpis className="lg:grid-cols-4 xl:grid-cols-4">
-        <Kpi etiqueta="Valor en stock" valor={moneyEntero(resumen.valorStock)} detalle={`${filas.length} productos`} />
+        <Kpi etiqueta="Valor en stock" valor={moneyEntero(resumen.valorStock)} detalle={`${filtrados.length} ${filtrados.length === 1 ? "producto" : "productos"}${hayFiltros ? ` de ${filas.length}` : ""}`} />
         <Kpi
           etiqueta="Rotación anual"
           valor={veces(resumen.rotacionAnual)}
@@ -190,20 +392,23 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
         <Kpi
           etiqueta="Sin costo en Odoo"
           valor={String(resumen.productosSinCosto)}
-          detalle="no entran en los valores"
+          detalle="costo en 0 o sin cargar: no suman al valor"
           alerta={resumen.productosSinCosto > 0}
         />
       </FilaKpis>
 
+      <div className="flex flex-col gap-3">
+        <Button size="sm" variant="ghost" className="self-start" aria-expanded={guiaAbierta} onClick={() => setGuiaAbierta((a) => !a)}>
+          <CircleHelp />
+          ¿De dónde sale cada número?
+          <ChevronDown className={cn("transition-transform", guiaAbierta && "rotate-180")} />
+        </Button>
+        {guiaAbierta && <Guia periodo={PERIODOS_MESES[meses]} />}
+      </div>
+
       <Seccion
         titulo="Productos"
-        descripcion={
-          <>
-            Salida = ventas + producción + bajas y ajustes, menos devoluciones. Rotación = salidas ÷ stock promedio, llevada a un año.
-            ABC por valor de lo que salió: A el {Math.round(CORTE_A * 100)} %, B hasta el {Math.round(CORTE_B * 100)} %, C el resto.
-            «Sin movimiento»: hay stock y no sale hace {MESES_SIN_MOVIMIENTO} meses o más.
-          </>
-        }
+        descripcion="Pasa el mouse sobre las salidas para ver el desglose. Toca un encabezado para ordenar."
       >
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -238,6 +443,10 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
               ))}
             </SelectContent>
           </Select>
+          <FiltroMultiple etiqueta="Material" opciones={opciones.materiales} elegidas={materiales} alCambiar={setMateriales} />
+          <FiltroMultiple etiqueta="Color" opciones={opciones.colores} elegidas={colores} alCambiar={setColores} />
+          <FiltroMultiple etiqueta="Espesor" opciones={opciones.espesores} elegidas={espesores} alCambiar={setEspesores} />
+          <FiltroMultiple etiqueta="Formato" opciones={opciones.formatos} elegidas={formatos} alCambiar={setFormatos} />
           <Button
             size="sm"
             variant={soloSinMovimiento ? "default" : "outline"}
@@ -246,6 +455,12 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
           >
             Solo sin movimiento
           </Button>
+          {hayFiltros && (
+            <Button size="sm" variant="ghost" onClick={quitarFiltros}>
+              <X />
+              Quitar filtros
+            </Button>
+          )}
         </div>
 
         {visibles.length === 0 ? (
@@ -274,10 +489,15 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
                     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       {p.codigo}
                       {p.sinMovimiento && (
-                        <Badge variant="outline" className="text-st-observado">
-                          Sin movimiento
+                        <Badge
+                          variant="outline"
+                          className="text-st-observado"
+                          title={`Hay stock y no sale hace ${MESES_SIN_MOVIMIENTO} meses o más. Las salidas de la tabla son del período elegido, de antes.`}
+                        >
+                          {p.mesesSinSalida === null ? "Nunca salió" : `Sin salidas hace ${p.mesesSinSalida} ${p.mesesSinSalida === 1 ? "mes" : "meses"}`}
                         </Badge>
                       )}
+                      {p.material && <span className="truncate">· {[p.material, p.color, p.espesorMm === undefined ? null : espesorTexto(p.espesorMm)].filter(Boolean).join(" · ")}</span>}
                     </p>
                   </TableCell>
                   <TableCell className="tnum text-right">{numero(p.stockActual)}</TableCell>

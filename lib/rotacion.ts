@@ -154,8 +154,18 @@ export interface ProductoRotacion {
   nombre: string;
   tipo: "plancha" | "accesorio";
   unidad: string | null;
+  /** `standard_price` de Odoo. Null o 0: no está cargado. */
   costo: number | null;
   stockActual: number;
+  /**
+   * Lo que dice el catálogo del almacén de una plancha, para filtrar. Un accesorio
+   * no lo tiene: no es de un material, color ni espesor.
+   */
+  material?: string;
+  color?: string;
+  espesorMm?: number;
+  /** "122×183". */
+  formato?: string;
 }
 
 export type ClaseAbc = "A" | "B" | "C";
@@ -239,14 +249,19 @@ export function calcularIndicadores(
     ];
     const stockPromedio = puntos.length ? redondear(puntos.reduce((t, x) => t + x, 0) / puntos.length) : p.stockActual;
 
+    // Un costo de 0 en Odoo es un costo que nadie cargó: no vale ni como valor ni para el ABC.
+    const costo = p.costo !== null && p.costo > 0 ? p.costo : null;
     const rotacion = stockPromedio > 0 ? salidas / stockPromedio : null;
     const ritmoDiario = salidas / diasPeriodo;
     const ultima = [...filas].reverse().find((f) => salidasDelMes(f) > 0);
     const mesesSinSalida = ultima ? mesesEntre(ultima.mes, mesActual).length - 1 : null;
     const ritmoMensual = ritmoDiario * 30.4375;
 
+    const sinMovimiento = p.stockActual > 0 && (mesesSinSalida === null || mesesSinSalida >= MESES_SIN_MOVIMIENTO);
+
     return {
       ...p,
+      costo,
       salidas,
       ventas,
       produccion,
@@ -256,13 +271,14 @@ export function calcularIndicadores(
       rotacion,
       rotacionAnual: rotacion === null ? null : (rotacion * 365) / diasPeriodo,
       diasDeInventario: salidas > 0 ? p.stockActual / ritmoDiario : null,
-      valorStock: p.costo === null ? null : redondear(p.stockActual * p.costo),
-      valorSalidas: salidas * (p.costo ?? 0),
+      valorStock: costo === null ? null : redondear(p.stockActual * costo),
+      valorSalidas: salidas * (costo ?? 0),
       abc: null as ClaseAbc | null,
       mesesSinSalida,
-      sinMovimiento: p.stockActual > 0 && (mesesSinSalida === null || mesesSinSalida >= MESES_SIN_MOVIMIENTO),
+      sinMovimiento,
       ritmoMensual,
-      reponer: Math.max(0, Math.ceil(ritmoMensual * cobertura - p.stockActual)),
+      // Lo que dejó de salir no se repone: el ritmo del período ya no es el de hoy.
+      reponer: sinMovimiento ? 0 : Math.max(0, Math.ceil(ritmoMensual * cobertura - p.stockActual)),
     };
   });
 

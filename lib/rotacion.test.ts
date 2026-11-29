@@ -134,6 +134,35 @@ describe("calcularIndicadores", () => {
     expect(p.abc).toBeNull();
   });
 
+  it("salió antes pero ya no: tiene salidas en el período, queda sin movimiento y no se repone", () => {
+    const [p] = calcularIndicadores(
+      [producto("P", { stockActual: 0.5 })],
+      mensual([fila("2026-03-01", 20, { ventas: 51.5 }), fila("2026-04-01", 5), fila("2026-05-01", 3), fila("2026-06-01", 1), fila("2026-07-01", 0.5), fila("2026-08-01", 0.5), fila("2026-09-01", 0.5), fila("2026-10-01", 0.5), fila("2026-11-01", 0.5)]),
+      { meses: 12, cobertura: 2, hoy },
+    );
+    expect(p.salidas).toBe(51.5);
+    expect(p.mesesSinSalida).toBe(8);
+    expect(p.sinMovimiento).toBe(true);
+    expect(p.reponer).toBe(0);
+  });
+
+  it("un costo en 0 es un costo sin cargar: sin valor, sin ABC y cuenta como sin costo", () => {
+    const filas = calcularIndicadores(
+      [producto("P", { stockActual: 5, costo: 0 }), producto("Q", { stockActual: 5, costo: 2 })],
+      new Map([
+        ["P", [fila("2026-11-01", 5, { ventas: 10 })]],
+        ["Q", [fila("2026-11-01", 5, { ventas: 10 })]],
+      ]),
+      { meses: 1, cobertura: 1, hoy },
+    );
+    const [p, q] = filas;
+    expect(p.costo).toBeNull();
+    expect(p.valorStock).toBeNull();
+    expect(p.abc).toBeNull();
+    expect(q.abc).toBe("A");
+    expect(resumir(filas, 30).productosSinCosto).toBe(1);
+  });
+
   it("un producto sin stock nunca está 'sin movimiento' ni tiene rotación", () => {
     const [p] = calcularIndicadores([producto("P", { stockActual: 0 })], new Map(), { meses: 3, cobertura: 1, hoy });
     expect(p.rotacion).toBeNull();

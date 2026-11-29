@@ -17,6 +17,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoy } from "./fecha";
+import { cargarCatalogoPlanchas } from "./cortes-servidor";
+import { colorDe, medidaDe } from "./cortes/catalogo";
 import { productosPorCodigo } from "./odoo/catalogos";
 import { costosPorId } from "./odoo/productos";
 import { movimientosExternos, stockTotalPorId } from "./odoo/rotacion";
@@ -180,6 +182,17 @@ export async function cargarRotacion(): Promise<DatosRotacion> {
       stockFin: f.stock_fin,
     });
   }
+  // Material, color, espesor y formato salen del catálogo de planchas, por el código de Odoo.
+  const atributos = new Map<string, Pick<ProductoRotacion, "material" | "color" | "espesorMm" | "formato">>();
+  try {
+    for (const g of await cargarCatalogoPlanchas()) {
+      for (const f of g.formatos) {
+        atributos.set(f.codigo, { material: g.material, color: colorDe(g), espesorMm: g.espesorMm, formato: medidaDe(f) });
+      }
+    }
+  } catch {
+    // Sin catálogo la vista funciona igual, solo sin esos filtros.
+  }
   return {
     productos: productos.map((p) => ({
       codigo: p.codigo,
@@ -188,6 +201,7 @@ export async function cargarRotacion(): Promise<DatosRotacion> {
       unidad: p.unidad,
       costo: p.costo,
       stockActual: p.stock_actual,
+      ...atributos.get(p.codigo),
     })),
     mensual: porProducto,
     actualizadoEn: productos.reduce<string | null>((m, p) => (!m || p.actualizado_en > m ? p.actualizado_en : m), null),
