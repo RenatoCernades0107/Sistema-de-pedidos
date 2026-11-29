@@ -3,18 +3,19 @@
 /**
  * La mitad izquierda de `/disenos`: la conversación con el asistente.
  *
- * El asistente contesta en streaming por `app/api/disenos/chat`. Cuando genera
- * un diseño llega un evento `diseno` y se le pasa al contexto compartido con
- * `guardar: false` —la ruta ya guardó la versión—, que es lo que mueve el visor
- * y la pestaña Parámetros.
+ * El asistente trabaja en segundo plano (`use-chat-agente.ts`): mandar un
+ * mensaje arranca un turno en el servidor y aquí se miran sus eventos, aunque se
+ * cierre la pestaña y se vuelva. Cuando genera un diseño llega un evento
+ * `diseno` y se le pasa al contexto compartido con `guardar: false` —el
+ * servidor ya guardó la versión—, que es lo que mueve el visor y la pestaña
+ * Parámetros. Si pregunta algo, sus opciones van en lugar del cuadro de texto.
  *
  * Los archivos adjuntos (imágenes y PDF) se suben primero, del navegador a
  * Storage (`adjuntos-navegador.ts`), y al asistente le llega su lista.
  *
- * La conversación guardada se lee al abrir, con una Server Action. Lo que se
- * ve mientras tanto es estado de aquí: el servidor guarda el turno al cerrarlo,
- * y si falla sin haber dicho nada no guarda nada, así que ese turno también se
- * quita de la pantalla y se puede reintentar.
+ * La conversación guardada se lee al abrir, con una Server Action. El servidor
+ * guarda el turno al cerrarlo, y si falla sin haber dicho nada no guarda nada,
+ * así que ese turno también se quita de la pantalla y se puede reintentar.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -31,8 +32,11 @@ import {
 } from "./adjuntos-navegador";
 import { useDiseno } from "./diseno-contexto";
 import { ChatCompositor } from "./chat-compositor";
-import { ChatMensajes, type MensajeChat } from "./chat-mensajes";
-import { leerEventos } from "./chat-sse";
+import { ChatMensajes } from "./chat-mensajes";
+import type { EventoChat } from "./chat-sse";
+import { PreguntaAgenteTarjeta } from "./pregunta-agente";
+import { AvisoEjecucion } from "./aviso-ejecucion";
+import { useChatAgente } from "./use-chat-agente";
 
 const SUGERENCIAS: { texto: string; icono: LucideIcon }[] = [
   { texto: "Una caja de 20 × 15 × 10 cm en acrílico de 3 mm con tapa", icono: Box },
@@ -40,13 +44,6 @@ const SUGERENCIAS: { texto: string; icono: LucideIcon }[] = [
   { texto: "Un alzador de 30 × 20 × 15 cm en acrílico de 5 mm", icono: Layers },
   { texto: "¿Qué productos puedes diseñar?", icono: HelpCircle },
 ];
-
-const ERROR_RED = "No se pudo hablar con el asistente. Revisa tu conexión e intenta de nuevo.";
-
-type Fase = "cargando" | "lista" | "sin_historial";
-
-/** Cómo terminó un turno: `devuelto` si se detuvo sin dejar nada y lo escrito vuelve al compositor. */
-type FinTurno = "listo" | "devuelto";
 
 export function PanelChat(props: {
   disenoId: string;
@@ -73,17 +70,7 @@ export function PanelChat(props: {
     mostrarMaterialRef.current = mostrarMaterial;
   }, [mostrarMaterial]);
 
-  const [mensajes, setMensajes] = useState<MensajeChat[]>([]);
-  const [fase, setFase] = useState<Fase>("cargando");
   const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** El mensaje del turno que falló sin dejar nada, para "Reintentar". */
-  const [pendiente, setPendiente] = useState<{
-    mensaje: string;
-    referencias: ReferenciaCara[];
-    adjuntos: AdjuntoCad[];
-  } | null>(null);
   /** Los archivos elegidos para el próximo mensaje. */
   const [adjuntos, setAdjuntos] = useState<AdjuntoLocal[]>([]);
   const [subiendo, setSubiendo] = useState(false);
@@ -105,9 +92,6 @@ export function PanelChat(props: {
       if (sale) liberarVistaPrevia(sale);
       return todos.filter((a) => a.id !== id);
     });
-  /** Falta la clave del modelo: no es algo que se arregle reintentando. */
-  const [sinConfigurar, setSinConfigurar] = useState<string | null>(null);
-
   const cuadro = useRef<HTMLTextAreaElement>(null);
 
   /*
@@ -155,7 +139,6 @@ export function PanelChat(props: {
     }
   };
 
-  const enCurso = useRef<AbortController | null>(null);
   // `aplicar` puede cambiar de identidad entre renders; el turno en marcha usa la vigente.
   const aplicarRef = useRef(aplicar);
   useEffect(() => {
@@ -172,176 +155,29 @@ export function PanelChat(props: {
     vistaPreviaRef.current = vistaPrevia;
   }, [vistaPrevia]);
 
-  // La conversación guardada. Si no se puede leer se sigue igual: se puede
-  // escribir, solo que sin ver lo anterior.
-  useEffect(() => {
-    let vigente = true;
-    cargarMensajes(disenoId)
-      .then((guardados) => {
-        if (!vigente) return;
-        // Si ya se escribió algo mientras cargaba, lo guardado va delante.
-        setMensajes((actuales) => [
-          ...guardados.map(
-            (m): MensajeChat => ({
-              id: m.id,
-              rol: m.rol,
-              contenido: m.contenido,
-              actividad: m.herramientas.map((h) => ({ ...h, estado: "fin" as const })),
-              referencias: m.referencias,
-              adjuntos: m.adjuntos,
-            }),
-          ),
-          ...actuales,
-        ]);
-        setFase("lista");
-      })
-      .catch(() => {
-        if (vigente) setFase("sin_historial");
-      });
-    return () => {
-      vigente = false;
-    };
-  }, [disenoId]);
+  const alEvento = useCallback((evento: EventoChat, historico: boolean) => {
+    if (evento.tipo === "nombre") {
+      onNombreRef.current?.(evento.nombre);
+      return;
+    }
+    if (evento.tipo !== "diseno") return;
+    // Lo de antes de abrir ya está en el diseño que se cargó: no se vuelve a aplicar.
+    if (historico) return;
+    // El servidor ya guardó la versión: aquí solo se muestra. Si la herramienta eligió
+    // material, las pestañas Planchas y Costo lo muestran ya. Y se anota la versión nueva
+    // (la guardó el asistente de quien chatea: no es un cambio ajeno).
+    void revisarAjenosRef.current();
+    if (vistaPreviaRef.current !== null) return;
+    if (evento.material || evento.materiales) mostrarMaterialRef.current(evento.material ?? null, evento.materiales);
+    void aplicarRef.current(evento.plantilla, evento.parametros, { guardar: false });
+  }, []);
 
-  // Al salir de la pantalla se corta la respuesta: el servidor guarda lo que hubiera.
-  useEffect(() => () => enCurso.current?.abort(), []);
-
-  const enviar = useCallback(
-    async (mensaje: string, referencias: ReferenciaCara[] = [], subidos: AdjuntoCad[] = []): Promise<FinTurno> => {
-      const limpio = mensaje.trim();
-      if ((!limpio && subidos.length === 0) || enCurso.current) return "listo";
-
-      const control = new AbortController();
-      enCurso.current = control;
-      const idUsuario = crypto.randomUUID();
-      const idRespuesta = crypto.randomUUID();
-
-      setError(null);
-      setPendiente(null);
-      setEnviando(true);
-      setMensajes((m) => [
-        ...m,
-        { id: idUsuario, rol: "usuario", contenido: limpio, actividad: [], referencias, adjuntos: subidos },
-        { id: idRespuesta, rol: "asistente", contenido: "", actividad: [] },
-      ]);
-
-      const cambiar = (cambio: (m: MensajeChat) => MensajeChat) =>
-        setMensajes((todos) => todos.map((m) => (m.id === idRespuesta ? cambio(m) : m)));
-
-      // Si el turno dejó algo en pantalla. Lo mismo que mira el servidor para guardar.
-      let produjo = false;
-      let fallo: string | null = null;
-
-      try {
-        const res = await fetch("/api/disenos/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            disenoId,
-            mensaje: limpio,
-            ...(referencias.length ? { referencias } : {}),
-            ...(subidos.length ? { adjuntos: subidos } : {}),
-          }),
-          signal: control.signal,
-        });
-
-        if (!res.ok || !res.body) {
-          const cuerpo = (await res.json().catch(() => ({}))) as { error?: string; codigo?: string };
-          fallo = cuerpo.error ?? "El asistente no respondió. Intenta de nuevo.";
-          if (cuerpo.codigo === "llm_no_configurado") setSinConfigurar(fallo);
-        } else {
-          for await (const evento of leerEventos(res.body)) {
-            switch (evento.tipo) {
-              case "razonamiento":
-                // Solo pensar no cuenta como "produjo": no se guarda en el servidor.
-                cambiar((m) => ({ ...m, razonamiento: (m.razonamiento ?? "") + evento.delta, pensando: true }));
-                break;
-              case "texto":
-                produjo = true;
-                cambiar((m) => ({ ...m, contenido: m.contenido + evento.delta, pensando: false }));
-                break;
-              case "herramienta":
-                produjo = true;
-                if (evento.estado === "inicio") {
-                  cambiar((m) => ({
-                    ...m,
-                    pensando: false,
-                    actividad: [...m.actividad, { nombre: evento.nombre, estado: "inicio", ok: true, resumen: "" }],
-                  }));
-                } else {
-                  // Cierra la más antigua de ese nombre que siga abierta.
-                  cambiar((m) => {
-                    const i = m.actividad.findIndex((a) => a.nombre === evento.nombre && a.estado === "inicio");
-                    if (i === -1) return m;
-                    const actividad = [...m.actividad];
-                    actividad[i] = {
-                      nombre: evento.nombre,
-                      estado: "fin",
-                      ok: evento.ok,
-                      resumen: evento.resumen ?? "",
-                    };
-                    return { ...m, actividad };
-                  });
-                }
-                break;
-              case "diseno":
-                // La ruta ya guardó la versión: aquí solo se muestra.
-                // Si la herramienta eligió material, las pestañas Planchas y Costo lo muestran ya.
-                // Y se anota la versión nueva (la guardó quien chatea: no es un cambio ajeno).
-                void revisarAjenosRef.current();
-                if (vistaPreviaRef.current !== null) break;
-                if (evento.material || evento.materiales) {
-                  mostrarMaterialRef.current(evento.material ?? null, evento.materiales);
-                }
-                void aplicarRef.current(evento.plantilla, evento.parametros, { guardar: false });
-                break;
-              case "nombre":
-                onNombreRef.current?.(evento.nombre);
-                break;
-              case "error":
-                fallo = evento.mensaje;
-                break;
-              case "fin":
-                break;
-            }
-          }
-        }
-      } catch {
-        // Detenido a mano no es un error; lo demás es la red.
-        if (!control.signal.aborted) fallo = ERROR_RED;
-      }
-
-      const detenido = control.signal.aborted;
-      let fin: FinTurno = "listo";
-
-      // Sin texto ni herramientas el turno no se guardó: se quita aunque haya pensado.
-      if (produjo) {
-        // Lo que quedó a medias se deja, con sus herramientas cerradas.
-        cambiar((m) => ({
-          ...m,
-          pensando: false,
-          actividad: m.actividad.map((a) =>
-            a.estado === "inicio" ? { ...a, estado: "fin", ok: false, resumen: "Interrumpido" } : a,
-          ),
-        }));
-      } else {
-        // El servidor no guardó nada de este turno: tampoco se queda aquí.
-        setMensajes((todos) => todos.filter((m) => m.id !== idUsuario && m.id !== idRespuesta));
-        if (detenido) {
-          setTexto((actual) => actual || limpio);
-          // Las caras vuelven al compositor, salvo que ya se hayan señalado otras.
-          if (referencias.length) setCarasReferidas(referencias);
-          fin = "devuelto";
-        } else if (fallo) setPendiente({ mensaje: limpio, referencias, adjuntos: subidos });
-      }
-
-      if (fallo && !detenido) setError(fallo);
-      enCurso.current = null;
-      setEnviando(false);
-      return fin;
-    },
-    [disenoId, setCarasReferidas],
-  );
+  const chat = useChatAgente({
+    destino: { disenoId },
+    cargarHistorial: useCallback(() => cargarMensajes(disenoId), [disenoId]),
+    alEvento,
+  });
+  const { mensajes, fase, enviando, error, pendiente, sinConfigurar, enviar } = chat;
 
   const enviarTexto = async () => {
     if ((!texto.trim() && adjuntos.length === 0) || enviando || subiendo) return;
@@ -375,12 +211,13 @@ export function PanelChat(props: {
     }
 
     const fin = await enviar(mensaje, referencias, subidos);
-    // Detenido sin respuesta: los archivos vuelven al compositor con el texto.
-    if (fin === "devuelto" && locales.length) setAdjuntos((actuales) => [...locales, ...actuales]);
-    else locales.forEach(liberarVistaPrevia);
+    // Detenido sin respuesta (o sin empezar): el texto, las caras y los archivos vuelven al compositor.
+    if (fin === "devuelto") {
+      setTexto((actual) => actual || mensaje);
+      if (referencias.length) setCarasReferidas(referencias);
+      if (locales.length) setAdjuntos((actuales) => [...locales, ...actuales]);
+    } else locales.forEach(liberarVistaPrevia);
   };
-
-  const detener = () => enCurso.current?.abort();
 
   const vacio = mensajes.length === 0 && !error;
 
@@ -447,11 +284,20 @@ export function PanelChat(props: {
         />
       )}
 
+      <AvisoEjecucion estado={chat.estado} />
+      {chat.pregunta ? (
+        <PreguntaAgenteTarjeta
+          pregunta={chat.pregunta}
+          onResponder={(r) => void chat.responder(r)}
+          onDetener={chat.detener}
+          enviando={chat.respondiendo}
+        />
+      ) : (
       <ChatCompositor
         texto={texto}
         onTexto={alEscribir}
         onEnviar={() => void enviarTexto()}
-        onDetener={detener}
+        onDetener={chat.detener}
         enviando={enviando || subiendo}
         subiendo={subiendo}
         adjuntos={adjuntos}
@@ -461,6 +307,7 @@ export function PanelChat(props: {
         caras={carasReferidas}
         textareaRef={cuadro}
       />
+      )}
     </section>
   );
 }

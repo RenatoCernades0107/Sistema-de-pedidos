@@ -85,20 +85,16 @@ test("una importación se liquida y su costo llega a Costos y precios", async ({
   await dialogo.getByRole("button", { name: "Recibir", exact: true }).click();
   await expect(dialogo).toBeHidden();
 
-  // 4. Costear: en Costos y precios se busca la orden y se cargan sus gastos:
-  //    flete (por kilos) e IGV de la DAM (crédito fiscal, no es costo).
+  // 4. Costear: en Costos y precios (pestaña Órdenes de compra) se busca la orden
+  //    y se marcan sus gastos: flete (por kilos) e IGV de la DAM (crédito fiscal).
   await page.goto("/costos-precios");
-  await page.getByRole("button", { name: /Costear/ }).click();
-  const buscador = page.getByRole("dialog", { name: "Costear una compra" });
-  await buscador.getByLabel("Buscar compra").fill(codigo);
-  await buscador.getByRole("link", { name: new RegExp(codigo) }).click();
+  await page.getByLabel("Buscar orden de compra").fill(codigo);
+  await page.getByRole("row").filter({ hasText: codigo }).getByText("Calcular costo").click();
   await page.waitForURL(new RegExp(`/costos-precios/costear/${codigo}$`));
-  await elegir(page, page.locator("main"), "Concepto del gasto", "Transporte marítimo");
-  await page.getByRole("button", { name: "Agregar", exact: true }).click();
-  const gastos = page.getByRole("list", { name: "Gastos" });
-  await gastos.getByRole("listitem").filter({ hasText: "Transporte marítimo" }).getByLabel("Monto").fill("50");
-  await page.getByRole("button", { name: "Agregar DAM" }).click();
-  await gastos.getByRole("listitem").filter({ hasText: "Imp. General a las Ventas" }).getByLabel("Monto").fill("72");
+  await page.getByRole("checkbox", { name: "Incluir Transporte marítimo" }).click();
+  await page.getByLabel("Monto de Transporte marítimo").fill("50");
+  await page.getByRole("checkbox", { name: "Incluir IGV" }).click();
+  await page.getByLabel("Monto de IGV").fill("72");
 
   // 400 US$ × 3.75 = S/ 1,500 de mercadería + 50 US$ × 3.75 = S/ 187.50 de flete → S/ 168.75 por plancha.
   const liquidacion = page.getByRole("table").filter({ hasText: "Costo c/u" });
@@ -108,6 +104,7 @@ test("una importación se liquida y su costo llega a Costos y precios", async ({
 
   // 5. En la tabla: el 1er costo, y un precio nuevo que va a Odoo.
   await page.goto("/costos-precios");
+  await page.getByRole("tab", { name: "Planchas" }).click();
   await page.getByLabel("Filtrar planchas").fill("F9.5E015");
   const fila = page.getByRole("row").filter({ hasText: "F9.5E015" });
   await expect(fila).toContainText("S/ 168.75");

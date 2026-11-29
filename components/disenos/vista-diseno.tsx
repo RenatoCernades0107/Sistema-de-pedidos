@@ -107,13 +107,11 @@ export function VistaDiseno({
 }) {
   // El nombre puede llegar por el chat (el automático del primer mensaje).
   const [nombre, setNombre] = useState(nombreDiseno ?? "");
-  const { plantilla, plantillas, resultado, vistaPrevia, alAbrirHistorial } = useDiseno();
+  const { plantillas, resultado, vistaPrevia, alAbrirHistorial } = useDiseno();
   const resumen = useResumenDiseno();
   const pideHistorial = conHistorial && (abrirHistorial || verVersion !== null);
-  // Sin modelo todavía, se arranca eligiéndolo; con uno, conversando (o en el historial, si lo pide la URL).
-  const [pestana, setPestana] = useState<PestanaDiseno>(
-    pideHistorial ? "historial" : plantilla === null && plantillas.length > 0 ? "modelo" : "chat",
-  );
+  // Siempre se arranca conversando (o en el historial, si lo pide la URL): el agente elige el modelo.
+  const [pestana, setPestana] = useState<PestanaDiseno>(pideHistorial ? "historial" : "chat");
   // Un aviso abierto con el diseño ya en pantalla cambia la URL, no monta de nuevo.
   const [pedidoAntes, setPedidoAntes] = useState(pideHistorial);
   if (pideHistorial !== pedidoAntes) {

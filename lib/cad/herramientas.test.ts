@@ -730,10 +730,11 @@ function depsLibre(parcial: Partial<DependenciasLibre> = {}) {
 
 describe("diseño libre", () => {
   it("sin diseño libre activo no se ofrecen sus herramientas y no se ejecutan", async () => {
-    expect(herramientasDisponibles(false)).toBe(HERRAMIENTAS_CAD);
+    expect(herramientasDisponibles(false).map((h) => h.nombre)).toEqual([...NOMBRES_HERRAMIENTA, "preguntar_usuario"]);
     expect(herramientasDisponibles(true).map((h) => h.nombre)).toEqual([
       ...NOMBRES_HERRAMIENTA,
       ...NOMBRES_HERRAMIENTA_LIBRE,
+      "preguntar_usuario",
     ]);
     expect(HERRAMIENTAS_LIBRE.map((h) => h.nombre).sort()).toEqual([...NOMBRES_HERRAMIENTA_LIBRE].sort());
     const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias());
