@@ -380,7 +380,7 @@ El proceso de compras (nacional e importación, con sus costos) está en
   ajuste, transferencia, baja, ajuste de conteo, venta o producción de un pedido (con enlace), o lo
   que alguien hizo directo en Odoo— y el saldo calculado hacia atrás desde el stock de hoy
   (`lib/kardex.ts`, `lib/kardex-servidor.ts`).
-- **Rotación de inventario** (`/metricas`, pestaña *Productos*; migración `20261229000100`): por cada
+- **Rotación de inventario** (`/metricas`, pestaña *Productos*; migración `20261230000100`): por cada
   plancha y accesorio del almacén, rotación anual, días de inventario, valor en stock (a `standard_price`),
   ABC, «sin movimiento» (con stock y 3 meses sin salir) y cuánto reponer. Odoo no se consulta al abrir la
   vista: `lib/rotacion-servidor.ts` guarda un resumen por producto y mes (`rotacion_mensual`: ventas netas
