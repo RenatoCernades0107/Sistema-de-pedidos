@@ -8,8 +8,8 @@
  * pide, se revalida con Zod —el navegador no es de fiar— y un UPDATE que no toca
  * filas se dice. Fallan lanzando: quien llama las envuelve en su `try`.
  *
- * Hablar con el asistente NO está aquí: va por `app/api/disenos/chat`, porque la
- * respuesta llega en streaming y una Server Action no transmite.
+ * Hablar con el asistente NO está aquí: va por `app/api/disenos/chat`, que
+ * arranca el turno en segundo plano (`lib/cad/ejecucion.ts`).
  */
 
 import { z } from "zod";
@@ -23,6 +23,7 @@ import {
   guardarVersionDiseno,
   listarDisenos,
   listarMensajes,
+  listarMensajesProyecto,
   listarVersiones,
   nombrarVersion,
   obtenerDiseno,
@@ -213,6 +214,12 @@ export async function eliminarDiseno(disenoId: string): Promise<void> {
 export async function cargarMensajes(disenoId: string): Promise<MensajeCad[]> {
   await exigirCad();
   return listarMensajes(validar(esquemaId, disenoId));
+}
+
+/** La conversación con el agente de un proyecto, para pintarla al abrirlo. */
+export async function cargarMensajesProyecto(proyectoId: string): Promise<MensajeCad[]> {
+  await exigirCad();
+  return listarMensajesProyecto(validar(esquemaId, proyectoId));
 }
 
 /**

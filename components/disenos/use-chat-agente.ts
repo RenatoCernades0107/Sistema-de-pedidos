@@ -52,6 +52,8 @@ export function useChatAgente(opciones: {
   cargarHistorial: () => Promise<MensajeGuardado[]>;
   /** Un evento que no es del texto (el diseño nuevo, el nombre). `historico`: ya había pasado al abrir. */
   alEvento?: (evento: EventoChat, historico: boolean) => void;
+  /** Terminó de mirarse un turno. */
+  alTerminar?: () => void;
 }) {
   const clave = "disenoId" in opciones.destino ? `d:${opciones.destino.disenoId}` : `p:${opciones.destino.proyectoId}`;
   const opcionesRef = useRef(opciones);
@@ -180,6 +182,7 @@ export function useChatAgente(opciones: {
       enCurso.current = null;
       setEnviando(false);
       if (r.cortado) return;
+      opcionesRef.current.alTerminar?.();
       if (r.fallo) setError(r.fallo);
       if (r.produjo) {
         await recargar().catch(() => {});
@@ -348,5 +351,9 @@ export function useChatAgente(opciones: {
     enviar,
     detener,
     responder,
+    /** Vuelve a leer la conversación guardada (si no hay un turno en pantalla). */
+    recargar: useCallback(async () => {
+      if (!enCurso.current) await recargar().catch(() => {});
+    }, [recargar]),
   };
 }

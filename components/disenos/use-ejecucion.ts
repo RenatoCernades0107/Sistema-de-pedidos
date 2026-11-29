@@ -113,10 +113,19 @@ export async function observarEjecucion(
  * La última ejecución de cada diseño, al día (para el panel de un proyecto). Si
  * alguna quedó pausada o sin señales, la retoma.
  */
-export function useEjecucionesDeDisenos(disenoIds: string[]): Record<string, EjecucionResumen> {
+export function useEjecucionesDeDisenos(
+  disenoIds: string[],
+  /** Algún asistente terminó (pasó de vivo a listo, con error o detenido). */
+  alTerminar?: () => void,
+): Record<string, EjecucionResumen> {
   const [porDiseno, setPorDiseno] = useState<Record<string, EjecucionResumen>>({});
   const clave = [...disenoIds].sort().join(",");
   const retomadas = useRef(new Map<string, number>());
+  const alTerminarRef = useRef(alTerminar);
+  useEffect(() => {
+    alTerminarRef.current = alTerminar;
+  }, [alTerminar]);
+  const antes = useRef<Record<string, EjecucionResumen["estado"]>>({});
 
   useEffect(() => {
     const ids = clave ? clave.split(",") : [];
@@ -136,6 +145,13 @@ export function useEjecucionesDeDisenos(disenoIds: string[]): Record<string, Eje
           const nuevo: Record<string, EjecucionResumen> = {};
           for (const f of data) if (f.diseno_id && !nuevo[f.diseno_id]) nuevo[f.diseno_id] = deEjecucion(f);
           setPorDiseno(nuevo);
+          let termino = false;
+          for (const [disenoId, e] of Object.entries(nuevo)) {
+            const previo = antes.current[disenoId];
+            if (previo && esActiva(previo) && !esActiva(e.estado)) termino = true;
+            antes.current[disenoId] = e.estado;
+          }
+          if (termino) alTerminarRef.current?.();
           for (const e of Object.values(nuevo)) {
             if (hayQueRetomar(e) && Date.now() - (retomadas.current.get(e.id) ?? 0) > 30_000) {
               retomadas.current.set(e.id, Date.now());
