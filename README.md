@@ -426,3 +426,16 @@ El proceso de compras (nacional e importación, con sus costos) está en
   sin él). La entrega de la venta los saca por lote; al terminar el pedido quedan consumidos y, si
   el pedido se anula, vuelven a estar disponibles. `pedido_id` dice de qué corte nació un sobrante;
   `reserva_pedido_id`, quién lo tiene reservado o lo consumió.
+
+## Agente de WhatsApp: mensajes partidos
+
+Cuando el cliente escribe en varios mensajes ("Buen día" / "Policarbonato de 4mm" / "El precio"), el agente decide con una llamada corta si le falta otro mensaje (`lib/agente-whatsapp/completitud.ts`). Si falta, espera `AGENTE_WA_ESPERA_SEGUNDOS` (40 por defecto) dentro de `after()`; si no, responde ya. Cada mensaje nuevo invalida la espera del anterior, así que una ráfaga se responde **una sola vez**.
+
+Red de seguridad: si la función que esperaba se corta (deploy, timeout), un cron de la base (`despachar-whatsapp-pendientes`, cada minuto) llama a `/api/whatsapp/pendientes`. Hay que cargar **una sola vez** sus secretos en Vault (SQL editor de Supabase); hasta entonces el cron no hace nada y deja un warning:
+
+```sql
+select vault.create_secret('https://<tu-dominio>/api/whatsapp/pendientes', 'url_whatsapp_pendientes');
+select vault.create_secret('<el mismo valor que AGENTE_WA_SECRETO>',        'clave_whatsapp_pendientes');
+```
+
+Prueba SQL: `npx supabase db query --linked -f supabase/tests/agente_whatsapp_agrupar.sql`.

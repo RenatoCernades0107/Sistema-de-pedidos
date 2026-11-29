@@ -5,11 +5,16 @@
  *
  * Por cada conversación del lote:
  *   1. Guarda los mensajes (los repetidos, por wamid, se saltan).
- *   2. Si llegó algo nuevo del cliente y la conversación es del agente, lo hace
- *      responder con el mismo motor que el área de pruebas.
- *   3. Guarda la respuesta solo si la conversación sigue siendo del agente, y
- *      entonces la manda por WhatsApp. Si el agente derivó, no manda nada.
- *   4. Si algo falla (el modelo, el envío), la conversación pasa a "necesita
+ *   2. Si llegó algo nuevo del cliente y la conversación es del agente, decide si
+ *      al cliente le falta otro mensaje (`completitud.ts`): si falta, espera ~40 s
+ *      al siguiente; si no, sigue. Cada mensaje nuevo invalida la espera del
+ *      anterior, y solo quien tiene el token vigente reclama la respuesta: una
+ *      ráfaga de mensajes se responde una sola vez.
+ *   3. Hace responder al agente con el mismo motor que el área de pruebas.
+ *   4. Guarda la respuesta solo si la conversación sigue siendo del agente y no
+ *      llegó otro mensaje mientras el modelo pensaba, y entonces la manda por
+ *      WhatsApp. Si el agente derivó, no manda nada.
+ *   5. Si algo falla (el modelo, el envío), la conversación pasa a "necesita
  *      atención": que la vea una persona antes que dejar al cliente sin respuesta.
  */
 
@@ -26,6 +31,7 @@ import type { Json } from "@/lib/supabase-tipos";
 import { leerAjustesAgente } from "./ajustes";
 import { clienteWhatsApp, enviarRespuesta } from "./canal";
 import { agenteConfigurado, perfilDelAgente } from "./config";
+import { esperaSegundos, faltaOtroMensaje, topeEsperaSegundos } from "./completitud";
 import { leerConfigModelos } from "@/lib/llm/modelos-config";
 import { fragmentosDeFilas, vectorDeConsulta } from "./conocimiento-servidor";
 import { unaVez } from "./contexto-servidor";
@@ -178,24 +184,30 @@ async function pedirAtencion(supabase: Supabase, clave: string, conversacion: st
   if (error) log("pedir atención", error.message);
 }
 
-async function responder(
-  supabase: Supabase,
-  clave: string,
-  c: { conversacion: string; phoneNumberId: string; telefono: string; ultimoWamid: string; anuncio: unknown },
-) {
-  if (!agenteConfigurado()) return pedirAtencion(supabase, clave, c.conversacion, "el agente no está configurado");
-  const whatsapp = clienteWhatsApp();
-  if (!whatsapp) return pedirAtencion(supabase, clave, c.conversacion, "falta la clave de Kapso (KAPSO_API_KEY)");
+interface DatosRespuesta {
+  conversacion: string;
+  phoneNumberId: string;
+  telefono: string;
+  /** Para el "escribiendo…"; vacío si no se sabe. */
+  ultimoWamid: string;
+  anuncio: unknown;
+  /** El token con el que se reclamó la respuesta: si cambió al guardar, llegó otro mensaje. */
+  token?: string | null;
+}
 
-  // "Escribiendo…" en el teléfono del cliente mientras el agente piensa. Si falla, da igual.
-  whatsapp.messages
-    .markRead({ phoneNumberId: c.phoneNumberId, messageId: c.ultimoWamid, typingIndicator: { type: "text" } })
-    .catch((e: unknown) => log("marcar leído", e instanceof Error ? e.message : e));
+async function liberar(supabase: Supabase, clave: string, conversacion: string) {
+  const { error } = await supabase.rpc("wa_liberar_respuesta", { p_clave: clave, p_conversacion: conversacion });
+  if (error) log("liberar respuesta", error.message);
+}
 
-  const { data: filas, error } = await supabase.rpc("wa_historial", { p_clave: clave, p_conversacion: c.conversacion });
-  if (error) return pedirAtencion(supabase, clave, c.conversacion, `no se pudo leer la conversación: ${error.message}`);
+/** La conversación para el modelo (`wa_historial`: los últimos 60 mensajes). */
+async function leerHistorial(supabase: Supabase, clave: string, conversacion: string) {
+  const { data: filas, error } = await supabase.rpc("wa_historial", { p_clave: clave, p_conversacion: conversacion });
+  return { filas, error };
+}
 
-  const historial: TurnoHistorial[] = (filas ?? []).map((f) => {
+function turnosDe(filas: NonNullable<Awaited<ReturnType<typeof leerHistorial>>["filas"]>): TurnoHistorial[] {
+  return filas.map((f) => {
     const rol = leerRol(f.rol);
     return {
       rol,
@@ -205,6 +217,24 @@ async function responder(
         rol === "cliente" ? [...deAdjuntos(f.adjuntos), ...leerAdjuntosWhatsapp(f.adjuntos).map(comoAdjuntoCliente)] : undefined,
     };
   });
+}
+
+async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
+  if (!agenteConfigurado()) return pedirAtencion(supabase, clave, c.conversacion, "el agente no está configurado");
+  const whatsapp = clienteWhatsApp();
+  if (!whatsapp) return pedirAtencion(supabase, clave, c.conversacion, "falta la clave de Kapso (KAPSO_API_KEY)");
+
+  // "Escribiendo…" en el teléfono del cliente mientras el agente piensa. Si falla, da igual.
+  if (c.ultimoWamid) {
+    whatsapp.messages
+      .markRead({ phoneNumberId: c.phoneNumberId, messageId: c.ultimoWamid, typingIndicator: { type: "text" } })
+      .catch((e: unknown) => log("marcar leído", e instanceof Error ? e.message : e));
+  }
+
+  const { filas, error } = await leerHistorial(supabase, clave, c.conversacion);
+  if (error) return pedirAtencion(supabase, clave, c.conversacion, `no se pudo leer la conversación: ${error.message}`);
+
+  const historial = turnosDe(filas ?? []);
 
   // Los archivos más recientes del cliente van enteros (imagen o PDF).
   const medios = (filas ?? []).flatMap((f) => (leerRol(f.rol) === "cliente" ? leerAdjuntosWhatsapp(f.adjuntos) : []));
@@ -241,9 +271,15 @@ async function responder(
     p_traza: respuesta.traza as unknown as Json,
     p_derivado: respuesta.derivado,
     p_motivo: respuesta.motivoDerivacion ?? null,
+    ...(c.token ? { p_token: c.token } : {}),
   });
-  if (errorGuardar) return log("guardar respuesta", errorGuardar.message);
-  // Un asesor la tomó mientras el agente pensaba, o el agente derivó: no se manda nada.
+  if (errorGuardar) {
+    log("guardar respuesta", errorGuardar.message);
+    return liberar(supabase, clave, c.conversacion);
+  }
+  // Un asesor la tomó mientras el agente pensaba, llegó otro mensaje del cliente
+  // (esa respuesta ya quedó vieja y la dará quien tenga el token nuevo), o el
+  // agente derivó: no se manda nada.
   if (!puede || respuesta.mensajes.length === 0) return;
 
   try {
@@ -264,6 +300,114 @@ async function responder(
       c.conversacion,
       `no se pudo enviar por WhatsApp: ${e instanceof Error ? e.message : "error"}`,
     );
+  }
+}
+
+/* ── Esperar al siguiente mensaje, y responder una sola vez ──────────────────── */
+
+/** Las pausas, en un objeto para que las pruebas no esperen de verdad. */
+export const pausas = {
+  dormir: (ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms)),
+};
+
+/** Margen para que el reloj de la base (que fija la hora) ya haya pasado cuando reclamamos. */
+const MARGEN_ESPERA_MS = 1000;
+/** Si otra respuesta está en curso, cada cuánto se vuelve a mirar y hasta cuándo. */
+const REINTENTO_MS = 3000;
+const MAX_REINTENTOS = 50;
+
+type Reclamo = "ok" | "espera" | "obsoleto" | "ocupado";
+
+async function reclamar(supabase: Supabase, clave: string, conversacion: string, token: string): Promise<Reclamo> {
+  const { data, error } = await supabase.rpc("wa_tomar_respuesta", {
+    p_clave: clave,
+    p_conversacion: conversacion,
+    p_token: token,
+  });
+  if (error) {
+    log("reclamar respuesta", error.message);
+    return "obsoleto";
+  }
+  return data === "ok" || data === "espera" || data === "ocupado" ? data : "obsoleto";
+}
+
+/**
+ * Llegó un mensaje nuevo del cliente. Decide si falta otro; si falta, espera; y
+ * responde solo si este mensaje sigue siendo el último de la ráfaga.
+ */
+async function esperarYResponder(supabase: Supabase, clave: string, c: Omit<DatosRespuesta, "token">) {
+  let falta = false;
+  const espera = esperaSegundos();
+  if (espera > 0 && agenteConfigurado()) {
+    const { filas } = await leerHistorial(supabase, clave, c.conversacion);
+    falta = await faltaOtroMensaje(turnosDe(filas ?? []), { perfil: perfilDelAgente() });
+  }
+
+  const { data: token, error } = await supabase.rpc("wa_programar_respuesta", {
+    p_clave: clave,
+    p_conversacion: c.conversacion,
+    p_espera_seg: falta ? espera : 0,
+    p_tope_seg: topeEsperaSegundos(),
+  });
+  if (error) {
+    // Sin el control de ráfagas (p. ej. falta la migración) es mejor contestar que dejar al cliente en visto.
+    log("programar respuesta", error.message);
+    return responder(supabase, clave, c);
+  }
+  if (!token) return; // ya no es del agente
+
+  if (falta) await pausas.dormir(espera * 1000 + MARGEN_ESPERA_MS);
+
+  for (let intento = 0; intento <= MAX_REINTENTOS; intento++) {
+    const r = await reclamar(supabase, clave, c.conversacion, token);
+    if (r === "ok") return responder(supabase, clave, { ...c, token });
+    if (r === "obsoleto") return; // llegó otro mensaje (él responde) o ya se respondió
+    await pausas.dormir(r === "espera" ? MARGEN_ESPERA_MS : REINTENTO_MS);
+  }
+  log("la respuesta sigue ocupada; la recogerá la red de seguridad", c.conversacion);
+}
+
+/**
+ * La red de seguridad (la llama el cron por `/api/whatsapp/pendientes`): contesta
+ * lo que quedó sin contestar porque la función que esperaba se cortó. Nunca lanza.
+ */
+export async function procesarPendientes(): Promise<number> {
+  const clave = claveDelAgente();
+  if (!clave) {
+    log(AGENTE_SIN_SECRETO);
+    return 0;
+  }
+  try {
+    const supabase = await clienteServidor();
+    const { data, error } = await supabase.rpc("wa_pendientes", { p_clave: clave });
+    if (error) {
+      log("pendientes", error.message);
+      return 0;
+    }
+    let respondidas = 0;
+    await Promise.all(
+      (data ?? []).map(async (p) => {
+        try {
+          if (!p.token || !p.phone_number_id || !p.telefono) return;
+          if ((await reclamar(supabase, clave, p.conversacion_id, p.token)) !== "ok") return;
+          respondidas++;
+          await responder(supabase, clave, {
+            conversacion: p.conversacion_id,
+            phoneNumberId: p.phone_number_id,
+            telefono: p.telefono,
+            ultimoWamid: "",
+            anuncio: p.anuncio,
+            token: p.token,
+          });
+        } catch (e) {
+          log("pendiente", e);
+        }
+      }),
+    );
+    return respondidas;
+  } catch (e) {
+    log("pendientes", e);
+    return 0;
   }
 }
 
@@ -312,7 +456,7 @@ export async function procesarEventos(eventos: EventoWhatsapp[]): Promise<void> 
           if (!r.duplicado && e.rol === "asesor") nuevoDelCliente = null;
         }
         if (ultimo && nuevoDelCliente && ultimo.estado === "agente") {
-          await responder(supabase, clave, {
+          await esperarYResponder(supabase, clave, {
             conversacion: ultimo.conversacion,
             phoneNumberId: nuevoDelCliente.phoneNumberId,
             telefono: nuevoDelCliente.telefono,
