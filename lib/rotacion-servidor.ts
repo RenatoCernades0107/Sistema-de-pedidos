@@ -17,6 +17,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoy } from "./fecha";
+import { cargarCatalogoPlanchas } from "./cortes-servidor";
+import { colorDe, medidaDe } from "./cortes/catalogo";
 import { productosPorCodigo } from "./odoo/catalogos";
 import { costosPorId } from "./odoo/productos";
 import { movimientosExternos, stockTotalPorId } from "./odoo/rotacion";
@@ -123,7 +125,7 @@ export async function sincronizarRotacion(supabase: Cliente, opciones: { complet
 
     // Los meses de antes de la ventana se conservan tal cual; los de la ventana se rehacen.
     const guardados = await todas((d, h) =>
-      supabase.from("rotacion_mensual").select("codigo, mes, ventas, produccion, ajustes, compras").lt("mes", desdeMes).order("codigo").order("mes").range(d, h),
+      supabase.from("rotacion_mensual").select("codigo, mes, ventas, produccion, ajustes, compras, ventas_n, ventas_max").lt("mes", desdeMes).order("codigo").order("mes").range(d, h),
     );
     const previos = new Map<string, (typeof guardados)[number][]>();
     for (const f of guardados) previos.set(f.codigo, [...(previos.get(f.codigo) ?? []), f]);
@@ -132,13 +134,16 @@ export async function sincronizarRotacion(supabase: Cliente, opciones: { complet
     const filasMes = filasProducto.flatMap((p) => {
       const flujo = resumen.get(p.odoo_producto_id);
       const nuevas = mesesVentana.map((mes) => ({ mes, ...(flujo?.get(mes) ?? flujoVacio()) }));
-      return reconstruirStock([...(previos.get(p.codigo) ?? []), ...nuevas], p.stock_actual, mesActual).map((f) => ({
+      const antes = (previos.get(p.codigo) ?? []).map((f) => ({ ...f, ventasN: f.ventas_n, ventasMax: f.ventas_max }));
+      return reconstruirStock([...antes, ...nuevas], p.stock_actual, mesActual).map((f) => ({
         codigo: p.codigo,
         mes: f.mes,
         ventas: f.ventas,
         produccion: f.produccion,
         ajustes: f.ajustes,
         compras: f.compras,
+        ventas_n: f.ventasN,
+        ventas_max: f.ventasMax,
         stock_fin: f.stockFin,
         calculado_en: ahora,
       }));
@@ -177,8 +182,21 @@ export async function cargarRotacion(): Promise<DatosRotacion> {
       produccion: f.produccion,
       ajustes: f.ajustes,
       compras: f.compras,
+      ventasN: f.ventas_n,
+      ventasMax: f.ventas_max,
       stockFin: f.stock_fin,
     });
+  }
+  // Material, color, espesor y formato salen del catálogo de planchas, por el código de Odoo.
+  const atributos = new Map<string, Pick<ProductoRotacion, "material" | "color" | "espesorMm" | "formato">>();
+  try {
+    for (const g of await cargarCatalogoPlanchas()) {
+      for (const f of g.formatos) {
+        atributos.set(f.codigo, { material: g.material, color: colorDe(g), espesorMm: g.espesorMm, formato: medidaDe(f) });
+      }
+    }
+  } catch {
+    // Sin catálogo la vista funciona igual, solo sin esos filtros.
   }
   return {
     productos: productos.map((p) => ({
@@ -188,6 +206,7 @@ export async function cargarRotacion(): Promise<DatosRotacion> {
       unidad: p.unidad,
       costo: p.costo,
       stockActual: p.stock_actual,
+      ...atributos.get(p.codigo),
     })),
     mensual: porProducto,
     actualizadoEn: productos.reduce<string | null>((m, p) => (!m || p.actualizado_en > m ? p.actualizado_en : m), null),

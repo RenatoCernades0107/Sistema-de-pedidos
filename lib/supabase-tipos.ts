@@ -3326,6 +3326,8 @@ export type Database = {
           produccion: number
           stock_fin: number
           ventas: number
+          ventas_max: number
+          ventas_n: number
         }
         Insert: {
           ajustes?: number
@@ -3336,6 +3338,8 @@ export type Database = {
           produccion?: number
           stock_fin?: number
           ventas?: number
+          ventas_max?: number
+          ventas_n?: number
         }
         Update: {
           ajustes?: number
@@ -3346,6 +3350,8 @@ export type Database = {
           produccion?: number
           stock_fin?: number
           ventas?: number
+          ventas_max?: number
+          ventas_n?: number
         }
         Relationships: [
           {

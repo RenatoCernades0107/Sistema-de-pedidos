@@ -37,9 +37,15 @@ export interface FlujoMes {
   produccion: number;
   ajustes: number;
   compras: number;
+  /** Cuántas salidas a clientes hubo en el mes (las devoluciones no cuentan). */
+  ventasN: number;
+  /** La mayor salida individual a clientes del mes. */
+  ventasMax: number;
 }
 
-export const flujoVacio = (): FlujoMes => ({ ventas: 0, produccion: 0, ajustes: 0, compras: 0 });
+type Flujo4 = "ventas" | "produccion" | "ajustes" | "compras";
+
+export const flujoVacio = (): FlujoMes => ({ ventas: 0, produccion: 0, ajustes: 0, compras: 0, ventasN: 0, ventasMax: 0 });
 
 const redondear = (n: number) => Math.round(n * 1e4) / 1e4;
 
@@ -87,7 +93,7 @@ const dias = (desde: string, hasta: string) =>
  */
 export function resumirMovimientos(movs: MovimientoCrudo[]): Map<number, Map<string, FlujoMes>> {
   const resultado = new Map<number, Map<string, FlujoMes>>();
-  const aplicar = (m: MovimientoCrudo): [keyof FlujoMes, 1 | -1] | null => {
+  const aplicar = (m: MovimientoCrudo): [Flujo4, 1 | -1] | null => {
     const { desde, hacia } = m;
     if (desde === "internal") {
       if (hacia === "customer") return ["ventas", 1];
@@ -111,6 +117,12 @@ export function resumirMovimientos(movs: MovimientoCrudo[]): Map<number, Map<str
     const flujo = meses.get(mes) ?? flujoVacio();
     meses.set(mes, flujo);
     flujo[a[0]] = redondear(flujo[a[0]] + a[1] * m.cantidad);
+    // El detalle de las ventas: cuántas fueron y cuál fue la mayor, para ver si un
+    // producto vive de muchas salidas chicas o de una grande.
+    if (a[0] === "ventas" && a[1] === 1) {
+      flujo.ventasN += 1;
+      flujo.ventasMax = Math.max(flujo.ventasMax, redondear(m.cantidad));
+    }
   }
   return resultado;
 }
@@ -141,7 +153,7 @@ export function reconstruirStock(filas: (FlujoMes & { mes: string })[], stockHoy
   let stock = stockHoy;
   for (const mes of mesesEntre(primero, mesActual).reverse()) {
     const f = porMes.get(mes) ?? { ...flujoVacio(), mes };
-    salida.push({ ventas: f.ventas, produccion: f.produccion, ajustes: f.ajustes, compras: f.compras, mes, stockFin: redondear(stock) });
+    salida.push({ ventas: f.ventas, produccion: f.produccion, ajustes: f.ajustes, compras: f.compras, ventasN: f.ventasN, ventasMax: f.ventasMax, mes, stockFin: redondear(stock) });
     stock -= netoDelMes(f);
   }
   return salida.reverse();
@@ -154,8 +166,18 @@ export interface ProductoRotacion {
   nombre: string;
   tipo: "plancha" | "accesorio";
   unidad: string | null;
+  /** `standard_price` de Odoo. Null o 0: no está cargado. */
   costo: number | null;
   stockActual: number;
+  /**
+   * Lo que dice el catálogo del almacén de una plancha, para filtrar. Un accesorio
+   * no lo tiene: no es de un material, color ni espesor.
+   */
+  material?: string;
+  color?: string;
+  espesorMm?: number;
+  /** "122×183". */
+  formato?: string;
 }
 
 export type ClaseAbc = "A" | "B" | "C";
@@ -184,13 +206,55 @@ export interface IndicadoresProducto extends ProductoRotacion {
   mesesSinSalida: number | null;
   /** Hay stock y lleva `MESES_SIN_MOVIMIENTO` o más sin salir. */
   sinMovimiento: boolean;
-  /** Lo que sale por mes, al ritmo del período. */
+  /** Lo que sale por mes en promedio en el período (el mes en curso, a su ritmo de hoy). */
   ritmoMensual: number;
-  /** Cuánto reponer para tener `cobertura` meses al ritmo actual. */
+  /** La mediana de lo que salió en cada mes completo del período: no la mueve un mes de ventas grandes. */
+  medianaMensual: number;
+  /**
+   * El ritmo con el que se calculan los días de inventario y lo que hay que reponer:
+   * la mediana mensual o, si es 0 pero hubo salidas, el promedio sin la mayor salida.
+   */
+  ritmoRobusto: number;
+  /** Meses del período en los que salió algo / meses del período. */
+  mesesConSalida: number;
+  mesesDelPeriodo: number;
+  /** La mayor salida individual a clientes del período. */
+  mayorSalida: number;
+  /** Cuántas salidas a clientes hubo en el período. */
+  salidasN: number;
+  /** Qué parte de lo que salió fue esa mayor salida. Null si el detalle no se ha guardado todavía. */
+  concentracion: number | null;
+  regularidad: Regularidad;
+  /** Cuánto reponer para tener `cobertura` meses al ritmo robusto. */
   reponer: number;
 }
 
+/**
+ * Cómo salió el producto en el período:
+ *   sin-salidas   no salió nada
+ *   concentrada   una sola salida pesa `CONCENTRACION_ALTA` o más de lo que salió
+ *   esporadica    salió en menos de la mitad de los meses
+ *   irregular     salió seguido pero muy desparejo (variación mayor a `VARIACION_ALTA`)
+ *   regular       salió parejo
+ */
+export type Regularidad = "sin-salidas" | "concentrada" | "esporadica" | "irregular" | "regular";
+
+/** Con 2 salidas iguales cada una pesa 50 %: eso es parejo. Más de 60 % ya es una que manda. */
+export const CONCENTRACION_ALTA = 0.6;
+/** Desviación ÷ promedio de lo que sale por mes. Arriba de 1 la demanda es errática. */
+export const VARIACION_ALTA = 1;
+/** Para hablar de frecuencia o variación hacen falta al menos estos meses. */
+export const MESES_MINIMOS_REGULARIDAD = 3;
+
 export const MESES_SIN_MOVIMIENTO = 3;
+const DIAS_POR_MES = 30.4375;
+
+const mediana = (xs: number[]) => {
+  if (xs.length === 0) return 0;
+  const o = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(o.length / 2);
+  return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
+};
 /** El corte del Pareto: A es el 80 % de lo que sale, B hasta el 95 %, C el resto. */
 export const CORTE_A = 0.8;
 export const CORTE_B = 0.95;
@@ -239,14 +303,62 @@ export function calcularIndicadores(
     ];
     const stockPromedio = puntos.length ? redondear(puntos.reduce((t, x) => t + x, 0) / puntos.length) : p.stockActual;
 
+    // Un costo de 0 en Odoo es un costo que nadie cargó: no vale ni como valor ni para el ABC.
+    const costo = p.costo !== null && p.costo > 0 ? p.costo : null;
     const rotacion = stockPromedio > 0 ? salidas / stockPromedio : null;
     const ritmoDiario = salidas / diasPeriodo;
     const ultima = [...filas].reverse().find((f) => salidasDelMes(f) > 0);
     const mesesSinSalida = ultima ? mesesEntre(ultima.mes, mesActual).length - 1 : null;
-    const ritmoMensual = ritmoDiario * 30.4375;
+    const ritmoMensual = ritmoDiario * DIAS_POR_MES;
+
+    // Lo que salió en cada mes completo (el actual está a medias y no se compara con los otros).
+    const porMes = new Map(filas.map((f) => [f.mes, f]));
+    const completos = (meses > 1 ? mesesDelPeriodo.filter((m) => m < mesActual) : []).map((m) => {
+      const f = porMes.get(m);
+      return f ? salidasDelMes(f) : 0;
+    });
+    const medianaMensual = completos.length ? redondear(mediana(completos)) : redondear(ritmoMensual);
+
+    const salidasN = enPeriodo.reduce((t, f) => t + f.ventasN, 0);
+    const mayorSalida = enPeriodo.reduce((m, f) => Math.max(m, f.ventasMax), 0);
+    // Los meses guardados antes de existir el detalle no lo tienen: la concentración no se sabe.
+    const detalleConocido = enPeriodo.every((f) => f.ventasN > 0 || f.ventas <= 0);
+    const concentracion = salidas > 0 && detalleConocido && salidasN > 0 ? Math.min(1, mayorSalida / salidas) : null;
+
+    // El ritmo para decidir: la mediana; y si es 0 pero salió algo (salidas esporádicas),
+    // el promedio sin la mayor salida, para que una venta grande no se tome por demanda.
+    const ritmoRobusto =
+      completos.length === 0
+        ? ritmoMensual
+        : medianaMensual > 0 || salidas <= 0
+          ? medianaMensual
+          : (Math.max(0, salidas - Math.min(mayorSalida, salidas)) / diasPeriodo) * DIAS_POR_MES;
+
+    const mesesConSalida = mesesDelPeriodo.filter((m) => {
+      const f = porMes.get(m);
+      return f ? salidasDelMes(f) > 0 : false;
+    }).length;
+    const promedioCompletos = completos.length ? completos.reduce((t, x) => t + x, 0) / completos.length : 0;
+    const variacion =
+      completos.length >= MESES_MINIMOS_REGULARIDAD && promedioCompletos > 0
+        ? Math.sqrt(completos.reduce((t, x) => t + (x - promedioCompletos) ** 2, 0) / completos.length) / promedioCompletos
+        : null;
+    const regularidad: Regularidad =
+      salidas <= 0
+        ? "sin-salidas"
+        : concentracion !== null && concentracion >= CONCENTRACION_ALTA
+          ? "concentrada"
+          : meses >= MESES_MINIMOS_REGULARIDAD && mesesConSalida / mesesDelPeriodo.length < 0.5
+            ? "esporadica"
+            : variacion !== null && variacion > VARIACION_ALTA
+              ? "irregular"
+              : "regular";
+
+    const sinMovimiento = p.stockActual > 0 && (mesesSinSalida === null || mesesSinSalida >= MESES_SIN_MOVIMIENTO);
 
     return {
       ...p,
+      costo,
       salidas,
       ventas,
       produccion,
@@ -255,14 +367,23 @@ export function calcularIndicadores(
       stockPromedio,
       rotacion,
       rotacionAnual: rotacion === null ? null : (rotacion * 365) / diasPeriodo,
-      diasDeInventario: salidas > 0 ? p.stockActual / ritmoDiario : null,
-      valorStock: p.costo === null ? null : redondear(p.stockActual * p.costo),
-      valorSalidas: salidas * (p.costo ?? 0),
+      diasDeInventario: ritmoRobusto > 0 ? p.stockActual / (ritmoRobusto / DIAS_POR_MES) : null,
+      valorStock: costo === null ? null : redondear(p.stockActual * costo),
+      valorSalidas: salidas * (costo ?? 0),
       abc: null as ClaseAbc | null,
       mesesSinSalida,
-      sinMovimiento: p.stockActual > 0 && (mesesSinSalida === null || mesesSinSalida >= MESES_SIN_MOVIMIENTO),
+      sinMovimiento,
       ritmoMensual,
-      reponer: Math.max(0, Math.ceil(ritmoMensual * cobertura - p.stockActual)),
+      medianaMensual,
+      ritmoRobusto,
+      mesesConSalida,
+      mesesDelPeriodo: mesesDelPeriodo.length,
+      mayorSalida,
+      salidasN,
+      concentracion,
+      regularidad,
+      // Lo que dejó de salir no se repone: el ritmo del período ya no es el de hoy.
+      reponer: sinMovimiento ? 0 : Math.max(0, Math.ceil(ritmoRobusto * cobertura - p.stockActual)),
     };
   });
 
