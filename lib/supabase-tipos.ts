@@ -687,14 +687,120 @@ export type Database = {
           },
         ]
       }
+      cad_ejecuciones: {
+        Row: {
+          actualizado_en: string
+          contexto: Json
+          creado_en: string
+          creado_por: string | null
+          diseno_id: string | null
+          error: string | null
+          estado: string
+          id: string
+          latido_en: string
+          padre_id: string | null
+          pregunta: Json | null
+          proyecto_id: string | null
+          resumen: string | null
+          tramo: number
+          vueltas: number
+        }
+        Insert: {
+          actualizado_en?: string
+          contexto?: Json
+          creado_en?: string
+          creado_por?: string | null
+          diseno_id?: string | null
+          error?: string | null
+          estado?: string
+          id?: string
+          latido_en?: string
+          padre_id?: string | null
+          pregunta?: Json | null
+          proyecto_id?: string | null
+          resumen?: string | null
+          tramo?: number
+          vueltas?: number
+        }
+        Update: {
+          actualizado_en?: string
+          contexto?: Json
+          creado_en?: string
+          creado_por?: string | null
+          diseno_id?: string | null
+          error?: string | null
+          estado?: string
+          id?: string
+          latido_en?: string
+          padre_id?: string | null
+          pregunta?: Json | null
+          proyecto_id?: string | null
+          resumen?: string | null
+          tramo?: number
+          vueltas?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cad_ejecuciones_diseno_id_fkey"
+            columns: ["diseno_id"]
+            isOneToOne: false
+            referencedRelation: "cad_disenos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_ejecuciones_padre_id_fkey"
+            columns: ["padre_id"]
+            isOneToOne: false
+            referencedRelation: "cad_ejecuciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_ejecuciones_proyecto_id_fkey"
+            columns: ["proyecto_id"]
+            isOneToOne: false
+            referencedRelation: "cad_proyectos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cad_eventos_ejecucion: {
+        Row: {
+          creado_en: string
+          ejecucion_id: string
+          evento: Json
+          id: number
+        }
+        Insert: {
+          creado_en?: string
+          ejecucion_id: string
+          evento: Json
+          id?: number
+        }
+        Update: {
+          creado_en?: string
+          ejecucion_id?: string
+          evento?: Json
+          id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cad_eventos_ejecucion_ejecucion_id_fkey"
+            columns: ["ejecucion_id"]
+            isOneToOne: false
+            referencedRelation: "cad_ejecuciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cad_mensajes: {
         Row: {
           adjuntos: Json | null
           contenido: string
           creado_en: string
-          diseno_id: string
+          diseno_id: string | null
           herramientas: Json | null
           id: string
+          proyecto_id: string | null
           referencias: Json | null
           rol: string
         }
@@ -702,9 +808,10 @@ export type Database = {
           adjuntos?: Json | null
           contenido: string
           creado_en?: string
-          diseno_id: string
+          diseno_id?: string | null
           herramientas?: Json | null
           id?: string
+          proyecto_id?: string | null
           referencias?: Json | null
           rol: string
         }
@@ -712,9 +819,10 @@ export type Database = {
           adjuntos?: Json | null
           contenido?: string
           creado_en?: string
-          diseno_id?: string
+          diseno_id?: string | null
           herramientas?: Json | null
           id?: string
+          proyecto_id?: string | null
           referencias?: Json | null
           rol?: string
         }
@@ -724,6 +832,13 @@ export type Database = {
             columns: ["diseno_id"]
             isOneToOne: false
             referencedRelation: "cad_disenos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cad_mensajes_proyecto_id_fkey"
+            columns: ["proyecto_id"]
+            isOneToOne: false
+            referencedRelation: "cad_proyectos"
             referencedColumns: ["id"]
           },
         ]
@@ -4141,6 +4256,15 @@ export type Database = {
       aprobar_version_diseno: {
         Args: { p_diseno_id: string; p_version: number }
         Returns: undefined
+      }
+      cad_detener_ejecucion: { Args: { p_id: string }; Returns: boolean }
+      cad_responder_ejecucion: {
+        Args: { p_id: string; p_respuesta: string }
+        Returns: boolean
+      }
+      cad_tomar_ejecucion: {
+        Args: { p_id: string; p_tramo: number; p_viejo_segundos?: number }
+        Returns: number
       }
       array_sin_duplicados: { Args: { a: unknown }; Returns: boolean }
       auditoria_texto: { Args: { campo: string; valor: Json }; Returns: string }

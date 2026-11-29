@@ -132,7 +132,9 @@ export async function proyectoDeDiseno(proyectoId: string | null): Promise<{ id:
 
 export type EntradaDisenosEnProyecto = {
   /** El diseño desde cuyo chat se pide: si no tiene proyecto, se crea uno y entra primero. */
-  disenoActualId: string;
+  disenoActualId?: string;
+  /** O el proyecto, si se pide desde el chat del proyecto. */
+  proyectoId?: string;
   /** Nombre del proyecto si hay que crearlo; si no, el del diseño actual. */
   proyectoNombre?: string;
   disenos: { nombre: string; descripcion: string }[];
@@ -162,12 +164,18 @@ export async function crearDisenosEnProyecto(
   }
   const supabase = await clienteServidor();
 
-  const { data: actual, error } = await supabase
-    .from("cad_disenos")
-    .select("id, proyecto_id")
-    .eq("id", entrada.disenoActualId)
-    .maybeSingle();
-  if (error) throw new Error(mensajeDeError(error));
+  let actual: { id: string; proyecto_id: string | null } | null = null;
+  if (entrada.proyectoId) {
+    actual = { id: "", proyecto_id: entrada.proyectoId };
+  } else if (entrada.disenoActualId) {
+    const { data, error } = await supabase
+      .from("cad_disenos")
+      .select("id, proyecto_id")
+      .eq("id", entrada.disenoActualId)
+      .maybeSingle();
+    if (error) throw new Error(mensajeDeError(error));
+    actual = data;
+  }
   if (!actual) throw new Error("El diseño ya no está disponible. Recarga la página.");
 
   let proyecto: { id: string; nombre: string; creado: boolean };
@@ -178,7 +186,7 @@ export async function crearDisenosEnProyecto(
   } else {
     const nombre = (entrada.proyectoNombre?.trim() || nombreDelDisenoActual).slice(0, 120);
     const { id } = await crearProyecto(nombre);
-    await asignarAProyecto(entrada.disenoActualId, id);
+    await asignarAProyecto(actual.id, id);
     proyecto = { id, nombre, creado: true };
   }
 

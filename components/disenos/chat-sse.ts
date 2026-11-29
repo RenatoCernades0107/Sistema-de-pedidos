@@ -1,16 +1,22 @@
 /**
- * Lo que `app/api/disenos/chat` le manda al navegador mientras el asistente
- * contesta, y cómo se lee.
+ * Lo que va haciendo el asistente en un turno: los eventos que el motor
+ * (`lib/cad/ejecucion.ts`) guarda en `cad_eventos_ejecucion` y la pantalla lee
+ * (`use-ejecucion.ts`). Sin dependencias de servidor ni de React: los tipos los
+ * comparten los dos lados.
  *
- * Es SSE (`data: {json}\n\n`), pero por `fetch` y no por `EventSource`: hace
- * falta un POST con cuerpo y poder cortarlo con "detener". Sin dependencias de
- * servidor ni de React: los tipos los comparte el route handler.
+ * Todavía se pueden serializar como SSE (`data: {json}\n\n`) y leer con
+ * `leerEventos`, por si un turno se transmite directo.
  */
 
+import type { AdjuntoCad } from "@/lib/cad/adjuntos";
+import type { ReferenciaCara } from "@/lib/cad/caras";
 import type { MaterialesPorCopia } from "@/lib/cad/materiales";
+import type { PreguntaAgente } from "@/lib/cad/pregunta";
 import type { MaterialDiseno, ParametrosCad } from "@/lib/cad/tipos";
 
 export type EventoChat =
+  /** Empezó el turno: el mensaje de la persona (o el encargo del agente del proyecto). */
+  | { tipo: "inicio"; mensaje: string; referencias?: ReferenciaCara[]; adjuntos?: AdjuntoCad[]; encargo?: boolean }
   /** Un trozo más del razonamiento del modelo (lo que "piensa" antes de contestar). */
   | { tipo: "razonamiento"; delta: string }
   /** Un trozo más del texto de la respuesta. */
@@ -29,10 +35,34 @@ export type EventoChat =
     }
   /** El diseño recibió su nombre automático (primer turno). */
   | { tipo: "nombre"; nombre: string }
+  /** El asistente le preguntó algo a la persona y espera. */
+  | { tipo: "pregunta"; pregunta: PreguntaAgente }
+  /** Lo que la persona contestó a la pregunta. */
+  | { tipo: "respuesta"; texto: string }
+  /** La ejecución se pausó (la sesión estaba por vencer) o se retomó. */
+  | { tipo: "estado"; estado: "pausada" | "corriendo" }
   | { tipo: "error"; mensaje: string }
   | { tipo: "fin" };
 
-const TIPOS: ReadonlySet<string> = new Set(["razonamiento", "texto", "herramienta", "diseno", "nombre", "error", "fin"]);
+const TIPOS: ReadonlySet<string> = new Set([
+  "inicio",
+  "razonamiento",
+  "texto",
+  "herramienta",
+  "diseno",
+  "nombre",
+  "pregunta",
+  "respuesta",
+  "estado",
+  "error",
+  "fin",
+]);
+
+/** Un evento guardado, si se entiende. */
+export function deEvento(valor: unknown): EventoChat | null {
+  if (valor && typeof valor === "object" && TIPOS.has((valor as { tipo?: string }).tipo ?? "")) return valor as EventoChat;
+  return null;
+}
 
 /** Un evento, como va por el cable. */
 export const serializarEvento = (evento: EventoChat): string => `data: ${JSON.stringify(evento)}\n\n`;

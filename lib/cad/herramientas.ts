@@ -25,6 +25,7 @@ import type { ConfigCortes } from "@/lib/cortes/config";
 import type { HerramientaLlm } from "@/lib/llm/inferhub";
 import { PARAMETRO_ESPESOR, type ResultadoAcomodo } from "./acomodo";
 import { NOMBRE_CONTORNO } from "./contornos";
+import { HERRAMIENTA_PREGUNTAR } from "./pregunta";
 import { MAX_DISENOS_POR_LLAMADA } from "./proyectos";
 import { costoDiseno } from "./costo";
 import { conEspesor, conservarEspesores, espesoresDe, ESPESOR_MAX_MM, ESPESOR_MIN_MM } from "./espesores";
@@ -468,7 +469,7 @@ export const HERRAMIENTAS_LIBRE: HerramientaLlm[] = [
 
 /** Las herramientas que se le ofrecen al modelo en este turno. */
 export const herramientasDisponibles = (libreActivo: boolean): HerramientaLlm[] =>
-  libreActivo ? [...HERRAMIENTAS_CAD, ...HERRAMIENTAS_LIBRE] : HERRAMIENTAS_CAD;
+  libreActivo ? [...HERRAMIENTAS_CAD, ...HERRAMIENTAS_LIBRE, HERRAMIENTA_PREGUNTAR] : [...HERRAMIENTAS_CAD, HERRAMIENTA_PREGUNTAR];
 
 /* ── Argumentos ────────────────────────────────────────────────────────────── */
 
@@ -542,7 +543,7 @@ const esquemaCambiarPiezas = z.object({
 /** Hasta cuántos grupos de planchas se le devuelven al modelo de una vez. */
 export const MAX_PLANCHAS = 30;
 
-const exito = (
+export const exito = (
   datos: unknown,
   resumen: string,
   extra?: Pick<ResultadoHerramienta, "diseno" | "imagenes">,
@@ -553,13 +554,13 @@ const exito = (
   ...extra,
 });
 
-const fallo = (datos: { codigo: string; mensaje: string } & Record<string, unknown>, resumen?: string): ResultadoHerramienta => ({
+export const fallo = (datos: { codigo: string; mensaje: string } & Record<string, unknown>, resumen?: string): ResultadoHerramienta => ({
   ok: false,
   contenido: JSON.stringify({ error: datos }),
   resumen: resumen ?? datos.mensaje,
 });
 
-function argumentosInvalidos(error: z.ZodError): ResultadoHerramienta {
+export function argumentosInvalidos(error: z.ZodError): ResultadoHerramienta {
   return fallo(
     {
       codigo: "argumentos_invalidos",
@@ -588,7 +589,7 @@ function errorDeMotor(e: unknown): { codigo: string; estado: number; mensaje: st
 }
 
 /** Cualquier fallo, como resultado para el modelo. Lo inesperado se anota en el log. */
-function falloDe(e: unknown, herramienta: string): ResultadoHerramienta {
+export function falloDe(e: unknown, herramienta: string): ResultadoHerramienta {
   const motor = errorDeMotor(e);
   if (motor) {
     const campos = motor.errores?.map((x) => x.campo).filter(Boolean).join(", ");
@@ -1233,7 +1234,7 @@ async function cambiarPiezas(args: unknown, deps: DependenciasCad): Promise<Resu
   );
 }
 
-async function crearDisenosEnProyectoHerramienta(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
+export async function crearDisenosEnProyectoHerramienta(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
   if (!deps.crearDisenosEnProyecto) {
     return fallo({ codigo: "no_disponible", mensaje: "No se pueden crear diseños en un proyecto en este momento." });
   }

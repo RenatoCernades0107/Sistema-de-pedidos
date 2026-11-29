@@ -136,7 +136,7 @@ async function idsConMensajes(ids: string[]): Promise<Set<string>> {
   const supabase = await clienteServidor();
   const { data, error } = await supabase.from("cad_mensajes").select("diseno_id").in("diseno_id", ids);
   if (error) throw new Error(`No se pudieron leer los diseños: ${error.message}`);
-  return new Set((data ?? []).map((m) => m.diseno_id));
+  return new Set((data ?? []).flatMap((m) => (m.diseno_id ? [m.diseno_id] : [])));
 }
 
 /** Pasado este tiempo, un borrador sin tocar se borra al crear otro. */
@@ -401,11 +401,20 @@ export async function obtenerMaterialDiseno(disenoId: string): Promise<MaterialD
  * que se le reenvía al modelo.
  */
 export async function listarMensajes(disenoId: string, limite?: number): Promise<MensajeCad[]> {
+  return listarMensajesDe("diseno_id", disenoId, limite);
+}
+
+/** La conversación del agente de un proyecto, en orden. */
+export async function listarMensajesProyecto(proyectoId: string, limite?: number): Promise<MensajeCad[]> {
+  return listarMensajesDe("proyecto_id", proyectoId, limite);
+}
+
+async function listarMensajesDe(columna: "diseno_id" | "proyecto_id", id: string, limite?: number): Promise<MensajeCad[]> {
   const supabase = await clienteServidor();
   let consulta = supabase
     .from("cad_mensajes")
     .select("id, rol, contenido, herramientas, referencias, adjuntos, creado_en")
-    .eq("diseno_id", disenoId)
+    .eq(columna, id)
     .order("creado_en", { ascending: false });
   if (limite) consulta = consulta.limit(limite);
 
@@ -423,9 +432,10 @@ export async function listarMensajes(disenoId: string, limite?: number): Promise
   }));
 }
 
-/** Añade un mensaje a la conversación. */
+/** Añade un mensaje a la conversación de un diseño (o, con `proyectoId`, a la del proyecto). */
 export async function agregarMensaje(entrada: {
-  disenoId: string;
+  disenoId?: string;
+  proyectoId?: string;
   rol: RolMensajeCad;
   contenido: string;
   herramientas?: HerramientaUsada[];
@@ -436,7 +446,7 @@ export async function agregarMensaje(entrada: {
 }): Promise<void> {
   const supabase = await clienteServidor();
   const { error } = await supabase.from("cad_mensajes").insert({
-    diseno_id: entrada.disenoId,
+    ...(entrada.proyectoId ? { proyecto_id: entrada.proyectoId } : { diseno_id: entrada.disenoId }),
     rol: entrada.rol,
     contenido: entrada.contenido,
     herramientas: entrada.herramientas?.length ? entrada.herramientas : null,
