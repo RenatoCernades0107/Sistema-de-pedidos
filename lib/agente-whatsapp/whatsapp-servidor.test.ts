@@ -33,7 +33,27 @@ const motor = vi.fn(async () => respuesta);
 vi.mock("./motor", () => ({ responderMensaje: motor }));
 vi.mock("./config", () => ({ agenteConfigurado: () => true, perfilDelAgente: () => ({ clave: "k", modelo: "m", respaldo: [] }) }));
 
-const { procesarEventos } = await import("./whatsapp-servidor");
+const falta = vi.fn(async (): Promise<boolean> => false);
+vi.mock("./completitud", () => ({
+  faltaOtroMensaje: falta,
+  esperaSegundos: () => 40,
+  topeEsperaSegundos: () => 120,
+}));
+
+const { procesarEventos, procesarPendientes, pausas } = await import("./whatsapp-servidor");
+
+/** Las pausas no esperan de verdad; se anotan. */
+const dormidas: number[] = [];
+let alDormir: (ms: number) => Promise<void> = async () => {};
+pausas.dormir = (ms) => {
+  dormidas.push(ms);
+  return alDormir(ms);
+};
+
+/** Lo que la base guarda del control de ráfagas: el token vigente y si hay una respuesta en curso. */
+let tokenVigente: string | null;
+let contadorTokens: number;
+let reclamos: string[]; // lo que contestará wa_tomar_respuesta, antes de decidir por el token
 
 const evento = (o: Partial<EventoWhatsapp> = {}): EventoWhatsapp => ({
   rol: "cliente",
@@ -52,6 +72,11 @@ const evento = (o: Partial<EventoWhatsapp> = {}): EventoWhatsapp => ({
 function base({ estado = "agente", repetido = "", puede = true } = {}) {
   rpc = (nombre, args) => {
     switch (nombre) {
+      case "wa_programar_respuesta":
+        tokenVigente = `tok-${++contadorTokens}`;
+        return { data: tokenVigente, error: null };
+      case "wa_tomar_respuesta":
+        return { data: reclamos.shift() ?? (args.p_token === tokenVigente ? "ok" : "obsoleto"), error: null };
       case "wa_recibir_mensaje":
         return {
           data: [{ conversacion_id: "conv-1", estado, duplicado: args.p_wamid === repetido, anuncio: null }],
@@ -73,6 +98,13 @@ beforeEach(() => {
   llamadas.length = 0;
   enviados.length = 0;
   fallaEnvio = false;
+  dormidas.length = 0;
+  alDormir = async () => {};
+  tokenVigente = null;
+  contadorTokens = 0;
+  reclamos = [];
+  falta.mockReset();
+  falta.mockResolvedValue(false);
   motor.mockClear();
   respuesta = { mensajes: [{ tipo: "texto", texto: "Está a S/ 180." }], traza: [], derivado: false };
 });
@@ -83,7 +115,16 @@ describe("procesarEventos", () => {
   it("guarda el mensaje, hace responder al agente y manda la respuesta por WhatsApp", async () => {
     base();
     await procesarEventos([evento()]);
-    expect(nombres()).toEqual(["wa_recibir_mensaje", "wa_historial", "wa_contexto", "wa_guardar_respuesta"]);
+    expect(nombres()).toEqual([
+      "wa_recibir_mensaje",
+      "wa_historial",
+      "wa_programar_respuesta",
+      "wa_tomar_respuesta",
+      "wa_historial",
+      "wa_contexto",
+      "wa_guardar_respuesta",
+    ]);
+    expect(dormidas).toEqual([]);
     expect(enviados).toEqual([
       { destino: { phoneNumberId: "PNID", to: "519" }, mensajes: [{ tipo: "texto", texto: "Está a S/ 180." }] },
     ]);
@@ -102,7 +143,7 @@ describe("procesarEventos", () => {
     base({ estado: "necesita_atencion" });
     await procesarEventos([evento()]);
     expect(motor).not.toHaveBeenCalled();
-    expect(nombres()).toEqual(["wa_recibir_mensaje"]);
+    expect(nombres()).toEqual(["wa_recibir_mensaje"]); // ni programa ni clasifica
   });
 
   it("un reintento de Kapso (wamid repetido) no se responde dos veces", async () => {
@@ -142,5 +183,106 @@ describe("procesarEventos", () => {
     await procesarEventos([evento()]);
     expect(nombres()).toContain("wa_pedir_atencion");
     expect(enviados).toEqual([]);
+  });
+});
+
+describe("mensajes partidos del cliente", () => {
+  const programadas = () => llamadas.filter((l) => l.nombre === "wa_programar_respuesta").map((l) => l.args.p_espera_seg);
+
+  it("si le falta otro mensaje, espera 40 s y después responde", async () => {
+    base();
+    falta.mockResolvedValue(true);
+    await procesarEventos([evento({ texto: "Buen día" })]);
+    expect(programadas()).toEqual([40]);
+    expect(dormidas).toEqual([41000]);
+    expect(motor).toHaveBeenCalledTimes(1);
+    expect(enviados).toHaveLength(1);
+  });
+
+  it("si no le falta nada, responde de inmediato", async () => {
+    base();
+    await procesarEventos([evento({ texto: "¿Precio del acrílico de 3mm?" })]);
+    expect(programadas()).toEqual([0]);
+    expect(dormidas).toEqual([]);
+    expect(enviados).toHaveLength(1);
+  });
+
+  it("tres mensajes seguidos (falta, falta, completo) se responden una sola vez", async () => {
+    base();
+    const sueltas: (() => void)[] = [];
+    alDormir = () => new Promise<void>((r) => sueltas.push(r));
+
+    falta.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const a = procesarEventos([evento({ wamid: "w1", texto: "Buen día" })]);
+    await vi.waitFor(() => expect(sueltas).toHaveLength(1));
+    const b = procesarEventos([evento({ wamid: "w2", texto: "Policarbonato sólido de 4mm" })]);
+    await vi.waitFor(() => expect(sueltas).toHaveLength(2));
+    // El tercero está completo: responde ya, sin esperar.
+    await procesarEventos([evento({ wamid: "w3", texto: "El precio por favor" })]);
+    expect(motor).toHaveBeenCalledTimes(1);
+
+    // Cuando se cumplen las esperas de los dos primeros, ya no son los últimos: no responden.
+    sueltas.forEach((s) => s());
+    await Promise.all([a, b]);
+    expect(motor).toHaveBeenCalledTimes(1);
+    expect(enviados).toHaveLength(1);
+  });
+
+  it("si el mensaje que esperaba sigue siendo el último, responde él (y solo él)", async () => {
+    base();
+    falta.mockResolvedValue(true);
+    const sueltas: (() => void)[] = [];
+    alDormir = () => new Promise<void>((r) => sueltas.push(r));
+    const a = procesarEventos([evento({ wamid: "w1", texto: "Buen día" })]);
+    await vi.waitFor(() => expect(sueltas).toHaveLength(1));
+    expect(motor).not.toHaveBeenCalled();
+    sueltas[0]();
+    await a;
+    expect(motor).toHaveBeenCalledTimes(1);
+  });
+
+  it("si otra respuesta está en curso, reintenta hasta que se libere", async () => {
+    base();
+    reclamos = ["ocupado", "ocupado"];
+    await procesarEventos([evento()]);
+    expect(dormidas).toEqual([3000, 3000]);
+    expect(motor).toHaveBeenCalledTimes(1);
+  });
+
+  it("si falla el control de ráfagas, responde igual en vez de dejar al cliente en visto", async () => {
+    base();
+    const original = rpc;
+    rpc = (nombre, args) =>
+      nombre === "wa_programar_respuesta" ? ({ data: null, error: { message: "no existe" } } as never) : original(nombre, args);
+    await procesarEventos([evento()]);
+    expect(motor).toHaveBeenCalledTimes(1);
+  });
+
+  it("al guardar le pasa el token con el que reclamó", async () => {
+    base();
+    await procesarEventos([evento()]);
+    const guardar = llamadas.find((l) => l.nombre === "wa_guardar_respuesta");
+    expect(guardar?.args.p_token).toBe("tok-1");
+  });
+});
+
+describe("procesarPendientes (red de seguridad)", () => {
+  it("responde lo vencido una sola vez y no toca lo que otra función ya reclamó", async () => {
+    base();
+    const original = rpc;
+    rpc = (nombre, args) =>
+      nombre === "wa_pendientes"
+        ? {
+            data: [
+              { conversacion_id: "conv-1", token: "t1", phone_number_id: "PNID", telefono: "519", anuncio: null },
+              { conversacion_id: "conv-2", token: "t2", phone_number_id: "PNID", telefono: "518", anuncio: null },
+            ],
+            error: null,
+          }
+        : nombre === "wa_tomar_respuesta"
+          ? { data: args.p_conversacion === "conv-1" ? "ok" : "ocupado", error: null }
+          : original(nombre, args);
+    expect(await procesarPendientes()).toBe(1);
+    expect(motor).toHaveBeenCalledTimes(1);
   });
 });
