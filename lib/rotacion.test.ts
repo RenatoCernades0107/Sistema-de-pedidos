@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import {
+  calcularIndicadores,
+  diasDelPeriodo,
+  mesDeLima,
+  mesesEntre,
+  reconstruirStock,
+  resumir,
+  resumirMovimientos,
+  sumarMeses,
+  type FilaMes,
+  type ProductoRotacion,
+} from "./rotacion";
+
+const producto = (codigo: string, extra: Partial<ProductoRotacion> = {}): ProductoRotacion => ({
+  codigo,
+  nombre: codigo,
+  tipo: "plancha",
+  unidad: null,
+  costo: 1,
+  stockActual: 0,
+  ...extra,
+});
+const fila = (mes: string, stockFin: number, f: Partial<FilaMes> = {}): FilaMes => ({
+  mes,
+  ventas: 0,
+  produccion: 0,
+  ajustes: 0,
+  compras: 0,
+  stockFin,
+  ...f,
+});
+
+describe("meses", () => {
+  it("el mes es el de Lima, cinco horas detrás de UTC", () => {
+    expect(mesDeLima("2026-11-01 04:30:00")).toBe("2026-10-01");
+    expect(mesDeLima("2026-11-01 05:00:00")).toBe("2026-11-01");
+    expect(mesDeLima("2026-01-01 03:00:00")).toBe("2025-12-01");
+  });
+  it("suma meses cruzando el año y lista un rango", () => {
+    expect(sumarMeses("2026-11-01", 3)).toBe("2027-02-01");
+    expect(sumarMeses("2026-01-01", -1)).toBe("2025-12-01");
+    expect(mesesEntre("2026-10-01", "2027-01-01")).toEqual(["2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01"]);
+  });
+});
+
+describe("resumirMovimientos", () => {
+  const m = (cantidad: number, desde: string, hacia: string, fecha = "2026-11-10 15:00:00") => ({ productoId: 1, fecha, cantidad, desde, hacia });
+
+  it("separa ventas, producción, ajustes y compras, y descuenta lo devuelto", () => {
+    const r = resumirMovimientos([
+      m(10, "internal", "customer"),
+      m(3, "customer", "internal"), // reembolso
+      m(5, "internal", "production"),
+      m(2, "internal", "inventory"), // baja
+      m(20, "supplier", "internal"),
+      m(4, "internal", "supplier"), // devolución a proveedor
+    ]);
+    expect(r.get(1)!.get("2026-11-01")).toEqual({ ventas: 7, produccion: 5, ajustes: 2, compras: 16 });
+  });
+
+  it("ignora lo que no cruza el borde de la empresa y reparte por mes de Lima", () => {
+    const r = resumirMovimientos([
+      m(9, "internal", "internal"),
+      m(9, "internal", "transit"),
+      m(1, "internal", "customer", "2026-12-01 04:59:59"), // 23:59 del 30/11 en Lima
+      m(1, "internal", "customer", "2026-12-01 05:00:00"),
+    ]);
+    expect(r.get(1)!.get("2026-11-01")!.ventas).toBe(1);
+    expect(r.get(1)!.get("2026-12-01")!.ventas).toBe(1);
+  });
+});
+
+describe("reconstruirStock", () => {
+  it("rehace el stock de cada cierre hacia atrás desde el de hoy, llenando los meses sin movimiento", () => {
+    const flujo = { ventas: 0, produccion: 0, ajustes: 0, compras: 0 };
+    const r = reconstruirStock(
+      [
+        { ...flujo, mes: "2026-09-01", compras: 10, ventas: 4 }, // +6
+        { ...flujo, mes: "2026-11-01", ventas: 2 }, // -2
+      ],
+      20,
+      "2026-11-01",
+    );
+    expect(r.map((f) => [f.mes, f.stockFin])).toEqual([
+      ["2026-09-01", 22], // octubre no se movió: cierra igual que él
+      ["2026-10-01", 22], // 20 + 2 vendidos en noviembre
+      ["2026-11-01", 20],
+    ]);
+  });
+});
+
+describe("calcularIndicadores", () => {
+  const hoy = "2026-11-30";
+  const mensual = (filas: FilaMes[]) => new Map([["P", filas]]);
+
+  it("rotación, días de inventario y valor, con el stock promedio de apertura y cierres", () => {
+    const [p] = calcularIndicadores(
+      [producto("P", { stockActual: 20, costo: 5 })],
+      mensual([fila("2026-08-01", 30), fila("2026-09-01", 26, { ventas: 6 }), fila("2026-10-01", 22, { ventas: 4, produccion: 2 }), fila("2026-11-01", 20)]),
+      { meses: 3, cobertura: 2, hoy },
+    );
+    expect(diasDelPeriodo(hoy, 3)).toBe(91);
+    expect(p.salidas).toBe(12);
+    expect(p.stockPromedio).toBe(24.5); // (30 + 26 + 22 + 20) / 4
+    expect(p.rotacion).toBeCloseTo(12 / 24.5);
+    expect(p.rotacionAnual).toBeCloseTo((12 / 24.5) * (365 / 91));
+    expect(p.diasDeInventario).toBeCloseTo(20 / (12 / 91));
+    expect(p.valorStock).toBe(100);
+    expect(p.reponer).toBe(0); // al ritmo de ~4 por mes, 20 alcanzan para 2 meses de sobra
+    expect(p.sinMovimiento).toBe(false);
+  });
+
+  it("repone lo que falta para la cobertura pedida", () => {
+    const [p] = calcularIndicadores(
+      [producto("P", { stockActual: 1 })],
+      mensual([fila("2026-11-01", 1, { ventas: 30 })]),
+      { meses: 1, cobertura: 2, hoy },
+    );
+    // 30 en 30 días → ~30.4 por mes; para 2 meses ≈ 60.9 - 1 en mano.
+    expect(p.reponer).toBe(Math.ceil((30 / 30) * 30.4375 * 2 - 1));
+  });
+
+  it("sin salidas no hay días de inventario, y con stock y 3 meses quieto está sin movimiento", () => {
+    const [p] = calcularIndicadores(
+      [producto("P", { stockActual: 8 })],
+      mensual([fila("2026-07-01", 8, { ventas: 1 }), fila("2026-08-01", 8), fila("2026-09-01", 8), fila("2026-10-01", 8), fila("2026-11-01", 8)]),
+      { meses: 3, cobertura: 1, hoy },
+    );
+    expect(p.salidas).toBe(0);
+    expect(p.diasDeInventario).toBeNull();
+    expect(p.mesesSinSalida).toBe(4);
+    expect(p.sinMovimiento).toBe(true);
+    expect(p.abc).toBeNull();
+  });
+
+  it("un producto sin stock nunca está 'sin movimiento' ni tiene rotación", () => {
+    const [p] = calcularIndicadores([producto("P", { stockActual: 0 })], new Map(), { meses: 3, cobertura: 1, hoy });
+    expect(p.rotacion).toBeNull();
+    expect(p.sinMovimiento).toBe(false);
+    expect(p.mesesSinSalida).toBeNull();
+  });
+
+  it("ABC por valor de lo que salió: el que más pesa es A aunque pase del 80 %", () => {
+    const productos = ["A", "B", "C"].map((c) => producto(c));
+    const m = new Map([
+      ["A", [fila("2026-11-01", 5, { ventas: 80 })]],
+      ["B", [fila("2026-11-01", 5, { ventas: 15 })]],
+      ["C", [fila("2026-11-01", 5, { ventas: 5 })]],
+    ]);
+    const r = calcularIndicadores(productos, m, { meses: 1, cobertura: 1, hoy });
+    expect(r.map((p) => p.abc)).toEqual(["A", "B", "C"]);
+  });
+
+  it("ABC pesa por costo, no por unidades", () => {
+    const productos = [producto("A", { costo: 1 }), producto("B", { costo: 100 })];
+    const m = new Map([
+      ["A", [fila("2026-11-01", 5, { ventas: 50 })]],
+      ["B", [fila("2026-11-01", 5, { ventas: 5 })]],
+    ]);
+    const [a, b] = calcularIndicadores(productos, m, { meses: 1, cobertura: 1, hoy });
+    expect(b.abc).toBe("A"); // 500 contra 50
+    expect(a.abc).toBe("B");
+  });
+
+  it("el resumen suma valores y cuenta lo parado", () => {
+    const filas = calcularIndicadores(
+      [producto("P", { stockActual: 10, costo: 2 }), producto("Q", { stockActual: 5, costo: null })],
+      new Map([["P", [fila("2026-11-01", 10, { ventas: 10 })]]]),
+      { meses: 1, cobertura: 1, hoy },
+    );
+    const r = resumir(filas, diasDelPeriodo(hoy, 1));
+    expect(r.valorStock).toBe(20);
+    expect(r.costoSalidas).toBe(20);
+    expect(r.productosSinCosto).toBe(1);
+    expect(r.sinMovimiento).toBe(1); // Q: tiene stock y nunca salió
+  });
+});

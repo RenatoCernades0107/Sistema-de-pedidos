@@ -3304,6 +3304,80 @@ export type Database = {
         }
         Relationships: []
       }
+      rotacion_mensual: {
+        Row: {
+          ajustes: number
+          calculado_en: string
+          codigo: string
+          compras: number
+          mes: string
+          produccion: number
+          stock_fin: number
+          ventas: number
+        }
+        Insert: {
+          ajustes?: number
+          calculado_en?: string
+          codigo: string
+          compras?: number
+          mes: string
+          produccion?: number
+          stock_fin?: number
+          ventas?: number
+        }
+        Update: {
+          ajustes?: number
+          calculado_en?: string
+          codigo?: string
+          compras?: number
+          mes?: string
+          produccion?: number
+          stock_fin?: number
+          ventas?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rotacion_mensual_codigo_fkey"
+            columns: ["codigo"]
+            isOneToOne: false
+            referencedRelation: "rotacion_productos"
+            referencedColumns: ["codigo"]
+          },
+        ]
+      }
+      rotacion_productos: {
+        Row: {
+          actualizado_en: string
+          codigo: string
+          costo: number | null
+          nombre: string
+          odoo_producto_id: number
+          stock_actual: number
+          tipo: string
+          unidad: string | null
+        }
+        Insert: {
+          actualizado_en?: string
+          codigo: string
+          costo?: number | null
+          nombre: string
+          odoo_producto_id: number
+          stock_actual?: number
+          tipo: string
+          unidad?: string | null
+        }
+        Update: {
+          actualizado_en?: string
+          codigo?: string
+          costo?: number | null
+          nombre?: string
+          odoo_producto_id?: number
+          stock_actual?: number
+          tipo?: string
+          unidad?: string | null
+        }
+        Relationships: []
+      }
       sobrantes: {
         Row: {
           actualizado_en: string

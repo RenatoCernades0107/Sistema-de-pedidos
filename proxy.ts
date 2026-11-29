@@ -30,9 +30,10 @@ const ENLACES_AUTH = ["/auth"];
 
 /**
  * Los webhooks de servicios externos (Kapso, para WhatsApp). Llegan sin sesión y
- * se autorizan solos, con la firma del servicio: ver su route handler.
+ * se autorizan solos, con la firma del servicio: ver su route handler. También los
+ * cron de Vercel (`/api/cron/*`), que llevan `Authorization: Bearer CRON_SECRET`.
  */
-const WEBHOOKS = ["/api/whatsapp/webhook"];
+const WEBHOOKS = ["/api/whatsapp/webhook", "/api/cron"];
 
 export async function proxy(request: NextRequest) {
   let respuesta = NextResponse.next({ request });

@@ -380,6 +380,16 @@ El proceso de compras (nacional e importación, con sus costos) está en
   ajuste, transferencia, baja, ajuste de conteo, venta o producción de un pedido (con enlace), o lo
   que alguien hizo directo en Odoo— y el saldo calculado hacia atrás desde el stock de hoy
   (`lib/kardex.ts`, `lib/kardex-servidor.ts`).
+- **Rotación de inventario** (`/metricas`, pestaña *Productos*; migración `20261229000100`): por cada
+  plancha y accesorio del almacén, rotación anual, días de inventario, valor en stock (a `standard_price`),
+  ABC, «sin movimiento» (con stock y 3 meses sin salir) y cuánto reponer. Odoo no se consulta al abrir la
+  vista: `lib/rotacion-servidor.ts` guarda un resumen por producto y mes (`rotacion_mensual`: ventas netas
+  de devoluciones, producción, bajas/ajustes, compras y el stock de cierre, rehecho hacia atrás desde el de
+  hoy) y el stock/costo de hoy (`rotacion_productos`). Salida = todo lo que sacó stock de la empresa; las
+  transferencias entre almacenes no cuentan. La primera vez trae 12 meses; después solo recalcula los últimos
+  2, para recoger reembolsos tardíos. Lo refresca el cron diario `/api/cron/rotacion` (`vercel.json`; pide
+  `CRON_SECRET` y `SUPABASE_SERVICE_ROLE_KEY`) o el botón *Actualizar desde Odoo* (con la sesión de
+  Administración). La aritmética está en `lib/rotacion.ts`.
 - **Sobrantes** (pestaña del almacén; `/sobrantes` lleva ahí): los pedazos de plancha que vuelven a
   un almacén. En Odoo cada uno es un lote del producto *Sobrante* de su material (`SOB-<código de la
   plancha más chica del grupo>`, almacenable y con lotes), con una unidad en stock **en la ubicación
