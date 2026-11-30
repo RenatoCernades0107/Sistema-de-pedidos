@@ -4,6 +4,7 @@ import {
   diasDelPeriodo,
   mesDeLima,
   mesesEntre,
+  ordenarFilas,
   reconstruirStock,
   resumir,
   resumirMovimientos,
@@ -289,5 +290,41 @@ describe("calcularIndicadores", () => {
     expect(r.costoSalidas).toBe(20);
     expect(r.productosSinCosto).toBe(1);
     expect(r.sinMovimiento).toBe(1); // Q: tiene stock y nunca salió
+  });
+});
+
+describe("ordenarFilas", () => {
+  type F = { n: string; a: number | null; b: string | null };
+  const filas: F[] = [
+    { n: "1", a: 5, b: "B" },
+    { n: "2", a: 9, b: "A" },
+    { n: "3", a: 5, b: "A" },
+    { n: "4", a: null, b: "A" },
+    { n: "5", a: 9, b: null },
+  ];
+  const por = (clave: keyof F, asc: boolean) => ({ clave: (f: F) => f[clave] as number | string | null, asc });
+  const ids = (xs: F[]) => xs.map((f) => f.n).join("");
+
+  it("ordena por el primer criterio y desempata con el segundo", () => {
+    expect(ids(ordenarFilas(filas, [por("a", false), por("b", true)]))).toBe("25" + "31" + "4");
+  });
+
+  it("lo que no tiene valor va al final, suba o baje el criterio", () => {
+    expect(ids(ordenarFilas(filas, [por("a", true)]))).toBe("13" + "25" + "4");
+    expect(ids(ordenarFilas(filas, [por("a", false)]))).toBe("25" + "13" + "4");
+    // El segundo criterio también deja los vacíos al final (la fila 5 no tiene «b»).
+    expect(ids(ordenarFilas(filas, [por("a", false), por("b", false)]))).toBe("2" + "5" + "1" + "3" + "4");
+  });
+
+  it("es estable y no toca la lista original", () => {
+    const copia = [...filas];
+    expect(ids(ordenarFilas(filas, []))).toBe("12345");
+    expect(ids(ordenarFilas(filas, [por("a", true)]))).toBe("13" + "25" + "4");
+    expect(filas).toEqual(copia);
+  });
+
+  it("ordena texto en español, sin separar las vocales con tilde", () => {
+    const nombres = [{ x: "Zinc" }, { x: "Ácido" }, { x: "Bronce" }];
+    expect(ordenarFilas(nombres, [{ clave: (f) => f.x, asc: true }]).map((f) => f.x)).toEqual(["Ácido", "Bronce", "Zinc"]);
   });
 });

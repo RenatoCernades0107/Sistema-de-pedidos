@@ -431,3 +431,33 @@ export function resumir(filas: IndicadoresProducto[], diasPeriodo: number): Resu
 export function diasDelPeriodo(hoy: string, meses: number): number {
   return Math.max(1, dias(sumarMeses(primerDiaDeMes(hoy), -(meses - 1)), hoy) + 1);
 }
+
+/* ── Orden por varios criterios ── */
+
+export interface CriterioOrden<T> {
+  clave: (x: T) => number | string | null;
+  asc: boolean;
+}
+
+/**
+ * Ordena por el primer criterio y desempata con los siguientes. Lo que no tiene valor
+ * (`null`: sin salidas, sin costo) va siempre al final, suba o baje el criterio. Es
+ * estable: lo que empata en todos los criterios conserva el orden con el que llegó.
+ */
+export function ordenarFilas<T>(filas: T[], criterios: CriterioOrden<T>[]): T[] {
+  return filas
+    .map((fila, i) => ({ fila, i }))
+    .sort((a, b) => {
+      for (const { clave, asc } of criterios) {
+        const x = clave(a.fila);
+        const y = clave(b.fila);
+        if (x === null && y === null) continue;
+        if (x === null) return 1;
+        if (y === null) return -1;
+        const c = typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y), "es") : x - y;
+        if (c !== 0) return asc ? c : -c;
+      }
+      return a.i - b.i;
+    })
+    .map((x) => x.fila);
+}
