@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import {
   UBICACIONES,
+  rutaDetalleDesdeLista,
+  type Alcance,
   saldoDe,
   type Pedido,
 } from "@/lib/dominio";
@@ -34,9 +36,11 @@ const CLASE_URGENCIA = {
  */
 export function PedidoCard({
   pedido: p,
+  alcance,
   conAño = false,
 }: {
   pedido: Pedido;
+  alcance?: Alcance;
   /** Fechas con año: en el historial se mezclan años. */
   conAño?: boolean;
 }) {
@@ -47,7 +51,7 @@ export function PedidoCard({
   return (
     <li className="relative">
       <Link
-        href={`/pedidos/${p.codigo}`}
+        href={rutaDetalleDesdeLista(p.codigo, alcance)}
         className={cn(
           "bg-card group relative flex gap-3 overflow-hidden rounded-xl border p-3 pl-4 transition-colors",
           "hover:border-ring/40 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",

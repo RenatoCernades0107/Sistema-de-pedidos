@@ -28,7 +28,7 @@ import { useConversacion } from "@/components/chat/use-conversacion";
 /** El mismo corte que `lg:` de Tailwind (64rem): desde ahí el chat va en pestaña. */
 const ANCHO_PESTANA = "(min-width: 64rem)";
 
-function useEsAncho() {
+export function useDetallePedidoAncho() {
   return useSyncExternalStore(
     (aviso) => {
       const consulta = window.matchMedia(ANCHO_PESTANA);
@@ -80,7 +80,7 @@ export function ChatPedido({
   /** Lo que va en la pestaña Ítems (y, en pantalla angosta, siempre). */
   children: React.ReactNode;
 }) {
-  const ancho = useEsAncho();
+  const ancho = useDetallePedidoAncho();
   // En pantalla angosta, el panel lateral. Llegar con `?chat=1` lo abre.
   const [abierto, setAbierto] = useState(enChat);
   const visible = ancho ? enChat : abierto;

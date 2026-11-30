@@ -23,6 +23,8 @@ import {
   LUGARES,
   METODOS,
   PAGOS,
+  alcanceDe,
+  rutaAlcance,
   esTerminal,
   etiquetaComprobante,
   pasosDelFlujo,
@@ -54,7 +56,7 @@ import {
   nombreDeLinea,
 } from "@/components/lineas-pedido";
 import { CompartirMenu } from "@/components/compartir-menu";
-import { ChatPedido } from "@/components/chat-pedido";
+import { ChatPedido, useDetallePedidoAncho } from "@/components/chat-pedido";
 import type { ChatInicial } from "@/lib/chat/consultas";
 import { asuntoSeguimiento, mensajeSeguimiento } from "@/lib/compartir";
 import type { LineaDePedido, OdooDePedido } from "@/lib/pedido-lineas";
@@ -132,6 +134,7 @@ export function DetallePedido({
   const { pedido, permisos } = useStore();
   const p = pedido(codigo);
   const params = useSearchParams();
+  const volverALista = rutaAlcance(permisos, alcanceDe(permisos, params.get("desde")));
   const items = lineas ?? [];
   const vista = vistaDeUrl(params, items);
   // La pestaña Chat de la columna derecha. `?chat=1` es también lo que traen los avisos de menciones.
@@ -196,7 +199,7 @@ export function DetallePedido({
             Revisa el código o vuelve a la lista.
           </p>
           <Button
-            render={<Link href="/pedidos" />}
+            render={<Link href={volverALista} />}
             nativeButton={false}
             variant="outline"
             className="mt-4"
@@ -233,7 +236,7 @@ export function DetallePedido({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              render={<Link href="/pedidos" />}
+              render={<Link href={volverALista} />}
               nativeButton={false}
               variant="ghost"
               size="icon-sm"
@@ -315,7 +318,7 @@ export function DetallePedido({
           oculta mientras se chatea: «Mover a» sigue arriba. */}
       <div
         className={cn(
-          "grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-200",
+          "grid min-w-0 grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-200",
           chat && enChat
             ? "lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[24rem_minmax(0,1fr)_24rem]"
             : "lg:grid-cols-[17rem_minmax(0,1fr)_17rem] xl:grid-cols-[19rem_minmax(0,1fr)_19rem]",
@@ -512,6 +515,7 @@ function NavegadorPedido({
     { tipo: "actividad" },
   ];
   const actual = claveDe(vista);
+  const ancho = useDetallePedidoAncho();
   const botones = useRef(new Map<string, HTMLButtonElement>());
   const [conFoco, setConFoco] = useState(false);
 
@@ -571,10 +575,10 @@ function NavegadorPedido({
     <nav aria-label="Contenido del pedido" className={cn("min-w-0", className)}>
       <div
         role="tablist"
-        aria-orientation="vertical"
+        aria-orientation={ancho ? "vertical" : "horizontal"}
         onKeyDown={teclas}
         className={cn(
-          "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible",
+          "flex min-w-0 gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible",
           incrustado ? "lg:p-0" : "lg:bg-card lg:rounded-xl lg:border lg:p-1.5",
         )}
       >

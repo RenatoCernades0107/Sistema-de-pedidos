@@ -125,9 +125,9 @@ export function VistaDiseno({
     return () => alAbrirHistorial(null);
   }, [alAbrirHistorial, conHistorial]);
 
-  // "3D" solo existe en el celular: si la ventana se agranda con ella abierta, se vuelve al chat.
+  // En celular y tablet el 3D tiene su propia pestaña. En escritorio vuelve al panel lateral.
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 48rem)");
+    const mq = window.matchMedia("(min-width: 64rem)");
     const revisar = () => mq.matches && setPestana((p) => (p === "3d" ? "chat" : p));
     mq.addEventListener("change", revisar);
     return () => mq.removeEventListener("change", revisar);
@@ -173,68 +173,70 @@ export function VistaDiseno({
         value={pestana}
         onValueChange={(v) => setPestana(v as PestanaDiseno)}
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-0 md:grid md:grid-rows-[minmax(0,1fr)_auto]",
-          ver3d ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "md:grid-cols-[minmax(0,1fr)]",
+          "flex min-h-0 min-w-0 flex-1 flex-col gap-0 lg:grid lg:grid-rows-[minmax(0,1fr)_auto]",
+          ver3d ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "lg:grid-cols-[minmax(0,1fr)]",
         )}
       >
         {/* Izquierda: el menú y lo de cada pestaña. */}
         <section
           aria-label="Diseño"
           className={cn(
-            "bg-card flex min-h-0 flex-col md:col-start-1 md:row-start-1 md:flex-1",
-            ver3d && "md:border-r",
+            "bg-card flex min-h-0 min-w-0 flex-col lg:col-start-1 lg:row-start-1 lg:flex-1",
+            ver3d && "lg:border-r",
             en3d ? "flex-none" : "flex-1",
           )}
         >
-          <div className="flex shrink-0 items-center overflow-x-auto border-b px-2">
-            <TabsList variant="line" className="h-11 gap-1">
-              <TabsTrigger value="chat" className={tab}>
-                <MessageSquare aria-hidden className="size-3.5 max-sm:hidden" />
-                Chat
-              </TabsTrigger>
-              <TabsTrigger value="3d" className={cn(tab, "md:hidden")}>
-                <Box aria-hidden className="size-3.5 max-sm:hidden" />
-                3D
-              </TabsTrigger>
-              <TabsTrigger value="modelo" className={tab}>
-                <LayoutGrid aria-hidden className="size-3.5 max-sm:hidden" />
-                Modelo
-              </TabsTrigger>
-              <TabsTrigger value="parametros" className={tab}>
-                <SlidersHorizontal aria-hidden className="size-3.5 max-sm:hidden" />
-                Parámetros
-              </TabsTrigger>
-              <TabsTrigger value="piezas" className={tab}>
-                <Puzzle aria-hidden className="size-3.5 max-sm:hidden" />
-                Piezas
-                {resumen.errores > 0 ? (
-                  <span className="text-destructive tabular-nums" title="Errores del diseño">
-                    {resumen.errores}
-                  </span>
-                ) : resumen.piezas > 0 ? (
-                  <span className="text-muted-foreground font-normal tabular-nums">{resumen.piezas}</span>
-                ) : null}
-              </TabsTrigger>
-              <TabsTrigger value="planchas" className={tab}>
-                <Layers aria-hidden className="size-3.5 max-sm:hidden" />
-                Planchas
-                {resumen.problemasMaterial > 0 ? (
-                  <span className="text-destructive tabular-nums">{resumen.problemasMaterial}</span>
-                ) : resumen.planchas > 0 ? (
-                  <span className="text-muted-foreground font-normal tabular-nums">{resumen.planchas}</span>
-                ) : null}
-              </TabsTrigger>
-              {verCosto && (
-                <TabsTrigger value="costo" className={tab}>
-                  <Calculator aria-hidden className="size-3.5 max-sm:hidden" />
-                  Costo
+          <div className="flex shrink-0 items-center border-b px-2">
+            <div className="min-w-0 flex-1 overflow-x-auto">
+              <TabsList variant="line" className="h-11 gap-1">
+                <TabsTrigger value="chat" className={tab}>
+                  <MessageSquare aria-hidden className="size-3.5 max-sm:hidden" />
+                  Chat
                 </TabsTrigger>
-              )}
-            </TabsList>
+                <TabsTrigger value="3d" className={cn(tab, "lg:hidden")}>
+                  <Box aria-hidden className="size-3.5 max-sm:hidden" />
+                  3D
+                </TabsTrigger>
+                <TabsTrigger value="modelo" className={tab}>
+                  <LayoutGrid aria-hidden className="size-3.5 max-sm:hidden" />
+                  Modelo
+                </TabsTrigger>
+                <TabsTrigger value="parametros" className={tab}>
+                  <SlidersHorizontal aria-hidden className="size-3.5 max-sm:hidden" />
+                  Parámetros
+                </TabsTrigger>
+                <TabsTrigger value="piezas" className={tab}>
+                  <Puzzle aria-hidden className="size-3.5 max-sm:hidden" />
+                  Piezas
+                  {resumen.errores > 0 ? (
+                    <span className="text-destructive tabular-nums" title="Errores del diseño">
+                      {resumen.errores}
+                    </span>
+                  ) : resumen.piezas > 0 ? (
+                    <span className="text-muted-foreground font-normal tabular-nums">{resumen.piezas}</span>
+                  ) : null}
+                </TabsTrigger>
+                <TabsTrigger value="planchas" className={tab}>
+                  <Layers aria-hidden className="size-3.5 max-sm:hidden" />
+                  Planchas
+                  {resumen.problemasMaterial > 0 ? (
+                    <span className="text-destructive tabular-nums">{resumen.problemasMaterial}</span>
+                  ) : resumen.planchas > 0 ? (
+                    <span className="text-muted-foreground font-normal tabular-nums">{resumen.planchas}</span>
+                  ) : null}
+                </TabsTrigger>
+                {verCosto && (
+                  <TabsTrigger value="costo" className={tab}>
+                    <Calculator aria-hidden className="size-3.5 max-sm:hidden" />
+                    Costo
+                  </TabsTrigger>
+                )}
+              </TabsList>
+            </div>
             <Button
               variant="ghost"
               size="icon-sm"
-              className="text-muted-foreground ml-auto hidden shrink-0 md:inline-flex"
+              className="text-muted-foreground ml-auto hidden shrink-0 lg:inline-flex"
               aria-pressed={!ver3d}
               aria-label={ver3d ? "Ocultar el modelo 3D" : "Mostrar el modelo 3D"}
               title={ver3d ? "Ocultar el modelo 3D" : "Mostrar el modelo 3D"}
@@ -249,7 +251,7 @@ export function VistaDiseno({
           </div>
 
           <BarraVistaPrevia />
-          <div className={cn("flex min-h-0 flex-1 flex-col", en3d && "hidden md:flex")}>
+          <div className={cn("flex min-h-0 flex-1 flex-col", en3d && "hidden lg:flex")}>
             {/* El error de generación se ve desde cualquier pestaña menos el chat (que tiene los suyos). */}
             {pestana !== "chat" && (
               <div className="px-4 pt-3 empty:hidden">
@@ -303,19 +305,19 @@ export function VistaDiseno({
           </div>
         </section>
 
-        {/* Derecha: el modelo a todo el alto. En el celular, solo con la pestaña 3D. */}
+        {/* En pantallas angostas, el visor ocupa todo el espacio de la pestaña 3D. */}
         <section
           aria-label="Modelo 3D"
           className={cn(
-            "min-h-0 flex-1 md:col-start-2 md:row-span-2 md:row-start-1",
-            ver3d ? "md:block" : "md:hidden",
+            "min-h-0 min-w-0 flex-1 lg:col-start-2 lg:row-span-2 lg:row-start-1",
+            ver3d ? "lg:block" : "lg:hidden",
             en3d ? "block" : "hidden",
           )}
         >
           <VisorDiseno nombre={nombreModelo} avisoMotor={avisoMotor} />
         </section>
 
-        {pie && <div className="bg-card shrink-0 border-t md:col-start-1 md:row-start-2 md:border-r">{pie}</div>}
+        {pie && <div className="bg-card shrink-0 border-t lg:col-start-1 lg:row-start-2 lg:border-r">{pie}</div>}
       </Tabs>
     </div>
   );

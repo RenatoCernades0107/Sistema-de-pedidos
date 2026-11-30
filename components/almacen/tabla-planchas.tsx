@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CeldasStock, CodigoConKardex, DialogoPrecio, EncabezadosStock, type PedidoKardex, type PermisosAlmacen } from "./comun";
+import { CeldasStock, CodigoConKardex, DialogoPrecio, EncabezadosStock, stockEn, TarjetaInventario, type PedidoKardex, type PermisosAlmacen } from "./comun";
 
 const TODOS = "__todos";
 
@@ -59,6 +59,7 @@ function Filtro<T extends string | number>({
 export function TablaPlanchas({
   planchas,
   almacenes,
+  almacenStock,
   permisos,
   conFuera,
   enCamino = {},
@@ -66,6 +67,7 @@ export function TablaPlanchas({
 }: {
   planchas: PlanchaInventario[];
   almacenes: Almacen[];
+  almacenStock: Almacen | null;
   permisos: PermisosAlmacen;
   conFuera: boolean;
   /** Lo que viene en camino a cada almacén, por producto. */
@@ -80,7 +82,8 @@ export function TablaPlanchas({
   const [conStock, setConStock] = useState(false);
   const [inactivas, setInactivas] = useState(false);
   const [preciando, setPreciando] = useState<PlanchaInventario | null>(null);
-  const activos = almacenes.filter((a) => a.activo);
+  const almacenesVisibles = almacenStock ? [almacenStock] : almacenes.filter((a) => a.activo);
+  const almacenId = almacenStock?.id ?? null;
 
   // Cada filtro ofrece lo que queda con los demás filtros puestos.
   const base = planchas.filter((p) => inactivas || p.activo);
@@ -97,11 +100,11 @@ export function TablaPlanchas({
       if (espesor !== null && p.espesorMm !== espesor) return false;
       if (color && p.color !== color) return false;
       if (formato && p.formato !== formato) return false;
-      if (conStock && !(p.stock && p.stock.total > 0)) return false;
+      if (conStock && (stockEn(p.stock, almacenId) ?? 0) <= 0) return false;
       const donde = compactar(`${p.codigo} ${p.material} ${p.color} ${p.espesorMm} ${p.formato} ${p.nombre}`);
       return palabras.every((x) => donde.includes(x));
     });
-  }, [base, texto, material, espesor, color, formato, conStock]);
+  }, [base, texto, material, espesor, color, formato, conStock, almacenId]);
 
   const porMaterial = useMemo(() => {
     const mapa = new Map<string, PlanchaInventario[]>();
@@ -177,10 +180,25 @@ export function TablaPlanchas({
             <h2 className="text-sm font-medium">{nombre}</h2>
             <span className="text-muted-foreground text-xs">
               {lista.length} {lista.length === 1 ? "plancha" : "planchas"} ·{" "}
-              {lista.reduce((t, p) => t + (p.stock?.total ?? 0), 0).toLocaleString("es-PE")} en stock
+              {lista.reduce((t, p) => t + (stockEn(p.stock, almacenId) ?? 0), 0).toLocaleString("es-PE")} en stock
             </span>
           </header>
-          <div className="overflow-x-auto">
+          <ul className="divide-y lg:hidden">
+            {lista.map((p) => (
+              <TarjetaInventario
+                key={p.formatoId}
+                producto={p}
+                titulo={p.color}
+                detalle={`${espesorTexto(p.espesorMm)} · ${p.formato} cm${p.activo ? "" : " · desactivado"}`}
+                almacen={almacenStock}
+                enCamino={p.productoId ? enCamino[p.productoId] : undefined}
+                verPrecio={permisos.verPrecios}
+                alEditarPrecio={permisos.editarPrecios && p.productoId ? () => setPreciando(p) : undefined}
+                alVerKardex={alVerKardex}
+              />
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto lg:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-muted-foreground text-left text-xs">
@@ -188,7 +206,7 @@ export function TablaPlanchas({
                   <th className="px-2 py-2 font-medium">Espesor</th>
                   <th className="px-2 py-2 font-medium">Formato (cm)</th>
                   <th className="px-2 py-2 font-medium">Código</th>
-                  <EncabezadosStock almacenes={activos} conFuera={conFuera} />
+                  <EncabezadosStock almacenes={almacenesVisibles} conFuera={conFuera} />
                   {permisos.verPrecios && <th className="px-2 py-2 text-right font-medium">Precio</th>}
                   {permisos.editarPrecios && <th className="w-10" />}
                 </tr>
@@ -203,9 +221,9 @@ export function TablaPlanchas({
                       {!p.activo && <span className="ml-1.5 text-2xs">(desactivado)</span>}
                     </td>
                     <td className="px-2 py-2">
-<CodigoConKardex productoId={p.productoId} codigo={p.codigo} titulo={p.nombre} alVerKardex={alVerKardex} />
+                      <CodigoConKardex productoId={p.productoId} codigo={p.codigo} titulo={p.nombre} alVerKardex={alVerKardex} />
                     </td>
-                    <CeldasStock stock={p.stock} almacenes={activos} conFuera={conFuera} enCamino={p.productoId ? enCamino[p.productoId] : undefined} />
+                    <CeldasStock stock={p.stock} almacenes={almacenesVisibles} conFuera={conFuera} enCamino={p.productoId ? enCamino[p.productoId] : undefined} />
                     {permisos.verPrecios && (
                       <td className="tnum px-2 py-2 text-right whitespace-nowrap">{p.precio === null ? "—" : money(p.precio)}</td>
                     )}

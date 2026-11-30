@@ -8,6 +8,8 @@ import {
   ESTADOS,
   ORDEN_ESTADOS,
   esTerminal,
+  rutaDetalleDesdeLista,
+  type Alcance,
   type Estado,
   type Pedido,
 } from "@/lib/dominio";
@@ -39,19 +41,24 @@ const LIMITE_CERRADOS = 10;
 
 export function PedidosKanban({
   pedidos,
+  alcance,
+  estado: filtroEstado,
   alVerTodos,
 }: {
   /** Ya ordenados: en los cerrados, el más reciente primero. */
   pedidos: Pedido[];
+  alcance?: Alcance;
+  estado: Estado | "todos";
   /** Pasa a la lista filtrada por ese estado. */
   alVerTodos?: (estado: Estado) => void;
 }) {
   const { permisos } = useStore();
+  const estados = filtroEstado === "todos" ? ORDEN_ESTADOS : [filtroEstado];
 
   return (
     <div className="-mx-4 overflow-x-auto px-4 pb-2 md:-mx-6 md:px-6">
       <div className="flex min-w-max gap-3">
-        {ORDEN_ESTADOS.map((estado) => {
+        {estados.map((estado) => {
           const todos = pedidos.filter((p) => p.estado === estado);
           const columna = esTerminal(estado) ? todos.slice(0, LIMITE_CERRADOS) : todos;
           const ocultos = todos.length - columna.length;
@@ -76,79 +83,80 @@ export function PedidosKanban({
                   Sin pedidos
                 </p>
               ) : (
-                columna.map((p, i) => (
-                  <motion.div
-                    key={p.codigo}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.16,
-                      delay: Math.min(i * 0.02, 0.12),
-                    }}
-                  >
-                    <Link
-                      href={`/pedidos/${p.codigo}`}
-                      className={cn(
-                        "bg-card hover:border-ring/40 focus-visible:ring-ring block rounded-lg border p-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none",
-                      )}
+                columna.map((p, i) => {
+                  const urgencia = urgenciaDe(p);
+                  const alerta = urgencia === "vencido" ? "Vencido" : urgencia === "hoy" ? "Vence hoy" : null;
+                  return (
+                    <motion.div
+                      key={p.codigo}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{
+                        duration: 0.16,
+                        delay: Math.min(i * 0.02, 0.12),
+                      }}
                     >
-                      <p className="text-primary text-2xs font-medium tabular-nums">
-                        {p.codigo}
-                      </p>
-                      {permisos.verCliente && (
-                        <p className="mt-1 line-clamp-2 text-xs font-medium">
-                          {p.cliente}
-                        </p>
-                      )}
-
-                      {/* El semáforo mira la fecha prometida; el nombre dice a
-                          quién preguntarle. Juntos son la línea que se escanea
-                          de un vistazo al repartir el trabajo del día. */}
-                      <p
+                      <Link
+                        href={rutaDetalleDesdeLista(p.codigo, alcance)}
                         className={cn(
-                          "flex items-center gap-1.5 text-xs",
-                          permisos.verCliente ? "mt-1.5" : "mt-1",
+                          "bg-card hover:border-ring/40 focus-visible:ring-ring block rounded-lg border p-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none",
                         )}
                       >
-                        <span
-                          className={cn(
-                            "size-2 shrink-0 rounded-full",
-                            SEMAFORO[semaforoDe(p)],
-                          )}
-                          aria-hidden
-                        />
-                        <span
-                          className={cn(
-                            "truncate",
-                            p.responsable
-                              ? "font-medium"
-                              : "text-muted-foreground/70",
-                          )}
-                        >
-                          {p.responsable ?? "Sin asignar"}
-                        </span>
-                        <span className="sr-only">
-                          · {ETIQUETA_SEMAFORO[semaforoDe(p)]}
-                        </span>
-                      </p>
+                        <p className="text-primary text-2xs font-medium tabular-nums">
+                          {p.codigo}
+                        </p>
+                        {permisos.verCliente && (
+                          <p className="mt-1 line-clamp-2 text-xs font-medium">
+                            {p.cliente}
+                          </p>
+                        )}
 
-                      <p className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-2xs">
-                        <ResumenItems items={p.items} />
-                        <span
+                        {/* El semáforo mira la fecha prometida; el nombre dice a
+                            quién preguntarle. Juntos son la línea que se escanea
+                            de un vistazo al repartir el trabajo del día. */}
+                        <p
                           className={cn(
-                            "tnum ml-auto shrink-0",
-                            urgenciaDe(p) === "vencido" &&
-                              "text-st-observado font-medium",
-                            urgenciaDe(p) === "hoy" &&
-                              "text-st-en_transito font-medium",
+                            "flex items-center gap-1.5 text-xs",
+                            permisos.verCliente ? "mt-1.5" : "mt-1",
                           )}
                         >
-                          {diaMes(p.fechaPrometida)}
-                        </span>
-                      </p>
-                    </Link>
-                  </motion.div>
-                ))
+                          <span
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              SEMAFORO[semaforoDe(p)],
+                            )}
+                            aria-hidden
+                          />
+                          <span
+                            className={cn(
+                              "truncate",
+                              p.responsable
+                                ? "font-medium"
+                                : "text-muted-foreground/70",
+                            )}
+                          >
+                            {p.responsable ?? "Sin asignar"}
+                          </span>
+                          {!alerta && <span className="sr-only">· {ETIQUETA_SEMAFORO[semaforoDe(p)]}</span>}
+                        </p>
+
+                        <p className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-2xs">
+                          <ResumenItems items={p.items} />
+                          <span
+                            className={cn(
+                              "tnum ml-auto shrink-0 text-right",
+                              urgencia === "vencido" && "text-st-observado font-medium",
+                              urgencia === "hoy" && "text-st-en_transito font-medium",
+                            )}
+                          >
+                            {alerta && <span>{alerta} · </span>}
+                            {diaMes(p.fechaPrometida)}
+                          </span>
+                        </p>
+                      </Link>
+                    </motion.div>
+                  );
+                })
               )}
 
               {ocultos > 0 && (

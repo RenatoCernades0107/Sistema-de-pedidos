@@ -13,9 +13,10 @@ import type { IngresoResumen, TransferenciaResumen } from "@/lib/inventario";
 import type { Sobrante } from "@/lib/sobrantes";
 import type { Inventario } from "@/lib/stock-servidor";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PantallaSobrantes } from "@/components/sobrantes/pantalla-sobrantes";
-import type { PedidoKardex, PermisosAlmacen } from "./comun";
+import { nombreDeAlmacen, type PedidoKardex, type PermisosAlmacen } from "./comun";
 import { DialogoAlmacenes } from "./dialogo-almacenes";
 import { DialogoIngreso, ingresables } from "./dialogo-ingreso";
 import { DialogoRecibirCompra } from "./dialogo-recibir-compra";
@@ -79,12 +80,14 @@ export function PantallaAlmacen({
   const router = useRouter();
   const ruta = usePathname();
   const [vista, setVista] = useState<Vista>(inicial);
+  const [almacenStockId, setAlmacenStockId] = useState("todos");
   const [dialogo, setDialogo] = useState<"ingreso" | "recibir" | "producto" | "almacenes" | "transferencia" | "baja" | "lista" | null>(null);
   const [baja, setBaja] = useState<BajaInicial | undefined>(undefined);
   const [kardex, setKardex] = useState<PedidoKardex | null>(null);
   const [transferencia, setTransferencia] = useState<TransferenciaInicial | undefined>(undefined);
   const { almacenes, planchas, accesorios, categorias, errorOdoo, hayFuera } = inventario;
   const activos = almacenes.filter((a) => a.activo);
+  const almacenStock = activos.find((a) => a.id === almacenStockId) ?? null;
   const productos = useMemo(() => ingresables(planchas, accesorios), [planchas, accesorios]);
 
   const cambiarVista = (v: Vista) => {
@@ -192,48 +195,63 @@ export function PantallaAlmacen({
         <p className="bg-muted/40 mb-4 flex gap-2 rounded-xl border p-3 text-sm">
           <CircleAlert className="text-muted-foreground mt-0.5 size-4 shrink-0" />
           <span>
-            Hay stock en Odoo fuera de estos almacenes (columna <span className="font-medium">Anterior</span>: otra
-            ubicación de Odoo que la app no maneja). Cuéntalo y regístralo con un ajuste en el almacén donde está de
+            Hay stock en una <span className="font-medium">ubicación anterior</span> de Odoo fuera de estos almacenes. Cuéntalo y regístralo con un ajuste en el almacén donde está de
             verdad.
           </span>
         </p>
       )}
 
       <Tabs value={vista} onValueChange={(v) => cambiarVista(v as Vista)}>
-        <TabsList className="mb-4">
-          <TabsTrigger value="planchas">Planchas</TabsTrigger>
-          <TabsTrigger value="accesorios">Accesorios</TabsTrigger>
-          <TabsTrigger value="sobrantes">Sobrantes</TabsTrigger>
-          {permisos.gestionarStock && (
-            <TabsTrigger value="mover">
-              Por mover
-              {pendientes > 0 && (
-                <span className="bg-st-observado ml-1.5 rounded-full px-1.5 text-[0.68rem] font-semibold text-white">{pendientes}</span>
-              )}
-            </TabsTrigger>
-          )}
-          {permisos.gestionarStock && (
-            <TabsTrigger value="casos">
-              Casos
-              {casosPendientes > 0 && (
-                <span className="bg-st-observado ml-1.5 rounded-full px-1.5 text-[0.68rem] font-semibold text-white">{casosPendientes}</span>
-              )}
-            </TabsTrigger>
-          )}
-          {permisos.gestionarStock && <TabsTrigger value="conteos">Conteos</TabsTrigger>}
-          <TabsTrigger value="movimientos">
-            Movimientos
-            {enCaminoAqui > 0 && (
-              <span className="bg-st-en_transito ml-1.5 rounded-full px-1.5 text-[0.68rem] font-semibold text-white">{enCaminoAqui}</span>
+        <div className="mb-4 min-w-0 overflow-x-auto">
+          <TabsList>
+            <TabsTrigger value="planchas">Planchas</TabsTrigger>
+            <TabsTrigger value="accesorios">Accesorios</TabsTrigger>
+            <TabsTrigger value="sobrantes">Sobrantes</TabsTrigger>
+            {permisos.gestionarStock && (
+              <TabsTrigger value="mover">
+                Por mover
+                {pendientes > 0 && (
+                  <span className="bg-st-observado ml-1.5 rounded-full px-1.5 text-[0.68rem] font-semibold text-white">{pendientes}</span>
+                )}
+              </TabsTrigger>
             )}
-          </TabsTrigger>
-        </TabsList>
+            {permisos.gestionarStock && (
+              <TabsTrigger value="casos">
+                Casos
+                {casosPendientes > 0 && (
+                  <span className="bg-st-observado ml-1.5 rounded-full px-1.5 text-[0.68rem] font-semibold text-white">{casosPendientes}</span>
+                )}
+              </TabsTrigger>
+            )}
+            {permisos.gestionarStock && <TabsTrigger value="conteos">Conteos</TabsTrigger>}
+            <TabsTrigger value="movimientos">
+              Movimientos
+              {enCaminoAqui > 0 && (
+                <span className="bg-st-en_transito ml-1.5 rounded-full px-1.5 text-[0.68rem] font-semibold text-white">{enCaminoAqui}</span>
+              )}
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        {(vista === "planchas" || vista === "accesorios") && activos.length > 0 && (
+          <div className="mb-3">
+            <Select value={almacenStock?.id ?? "todos"} onValueChange={(v) => setAlmacenStockId(v ?? "todos")}>
+              <SelectTrigger aria-label="Stock por almacén" className="h-10 w-full sm:w-64">
+                <SelectValue>{almacenStock ? nombreDeAlmacen(almacenStock) : "Todos los almacenes"}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos los almacenes</SelectItem>
+                {activos.map((a) => <SelectItem key={a.id} value={a.id}>{nombreDeAlmacen(a)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <TabsContent value="planchas">
           <TablaPlanchas
             planchas={planchas}
             almacenes={almacenes}
+            almacenStock={almacenStock}
             permisos={permisos}
-            conFuera={hayFuera}
+            conFuera={hayFuera && !almacenStock}
             enCamino={enCamino}
             alVerKardex={odooConectado ? setKardex : undefined}
           />
@@ -243,8 +261,9 @@ export function PantallaAlmacen({
             accesorios={accesorios}
             categorias={categorias}
             almacenes={almacenes}
+            almacenStock={almacenStock}
             permisos={permisos}
-            conFuera={hayFuera}
+            conFuera={hayFuera && !almacenStock}
             enCamino={enCamino}
             alVerKardex={odooConectado ? setKardex : undefined}
           />

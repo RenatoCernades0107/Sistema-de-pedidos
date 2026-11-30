@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
 import {
   CalendarRange,
   ChevronLeft,
@@ -35,6 +34,7 @@ import {
 import { camposBuscables, coincide } from "@/lib/busqueda";
 import { porUrgencia } from "@/lib/formato";
 import { BARRA_ESTADO } from "@/components/estado-badge";
+import { useEstadoVistaPedidos, VISTA_PEDIDOS_INICIAL, type RangoPedidos } from "@/components/estado-vista-pedidos";
 import { PedidoCard } from "@/components/pedido-card";
 import { PedidosKanban } from "@/components/pedidos-kanban";
 import { PedidosTabla } from "@/components/pedidos-tabla";
@@ -48,11 +48,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-type Modo = "lista" | "kanban";
-type Rango = "7" | "30" | "90" | "todo";
-
 /** El rango solo recorta los cerrados, por su fecha de cierre: un activo pasa siempre. */
-const RANGOS: Record<Rango, string> = {
+const RANGOS: Record<RangoPedidos, string> = {
   "7": "Cerrados: 7 días",
   "30": "Cerrados: 30 días",
   "90": "Cerrados: 90 días",
@@ -75,24 +72,17 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
   const { pedidos, permisos, trabajadores } = useStore();
   const params = useSearchParams();
   const alcance = alcanceDe(permisos, params.get("ver"));
-  const [modo, setModo] = useState<Modo>("kanban");
-  const [q, setQ] = useState("");
-  const [estado, setEstado] = useState<Estado | "todos">("todos");
-  const [clase, setClase] = useState<ClaseItem | "todos">("todos");
-  const [responsable, setResponsable] = useState<string>("todos");
-  const [rango, setRango] = useState<Rango>("todo");
-  const [pagina, setPagina] = useState(1);
+  const desde = alcance === permisos.alcances[0] ? undefined : alcance;
+  const [vista, setVista] = useEstadoVistaPedidos();
+  const { modo, q, estado, clase, responsable, rango, pagina } = vista;
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
 
-  // Cualquier cambio de filtro vuelve a la primera página. Se ajusta durante el
-  // render, no en un efecto, para no pintar una página vacía entre medio.
-  const firma = [alcance, q, estado, clase, responsable, rango, modo].join("|");
-  const [firmaPrevia, setFirmaPrevia] = useState(firma);
-  if (firma !== firmaPrevia) {
-    setFirmaPrevia(firma);
-    setPagina(1);
-  }
+  const actualizarFiltros = (cambios: Partial<Omit<typeof vista, "pagina">>) =>
+    setVista((actual) => ({ ...actual, ...cambios, pagina: 1 }));
 
   const elegirAlcance = (a: Alcance) => {
+    if (a === alcance) return;
+    actualizarFiltros({});
     window.history.replaceState(null, "", rutaAlcance(permisos, a));
   };
 
@@ -144,22 +134,12 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
   const año = hoy().slice(0, 4);
   const conAño = enPagina.some((p) => p.fechaPrometida.slice(0, 4) !== año);
 
-  const hayFiltros =
-    q !== "" ||
-    estado !== "todos" ||
-    clase !== "todos" ||
-    responsable !== "todos" ||
-    rango !== "todo";
-  const limpiar = () => {
-    setQ("");
-    setEstado("todos");
-    setClase("todos");
-    setResponsable("todos");
-    setRango("todo");
-  };
+  const filtrosSecundarios = [clase !== "todos", responsable !== "todos", rango !== "todo"].filter(Boolean).length;
+  const hayFiltros = q !== "" || estado !== "todos" || filtrosSecundarios > 0;
+  const limpiar = () => setVista({ ...VISTA_PEDIDOS_INICIAL, modo });
 
   const irAPagina = (n: number) => {
-    setPagina(n);
+    setVista((actual) => ({ ...actual, pagina: n }));
     document.getElementById("contenido")?.scrollIntoView({ block: "start" });
   };
 
@@ -224,103 +204,111 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
 
       {/* Filtros */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {/* En móvil el buscador ocupa su propia línea: compartiéndola con los dos
-            desplegables se quedaba en un campo de un carácter. */}
-        <div className="relative w-full min-w-0 sm:w-auto sm:flex-1 sm:max-w-xs">
+        <div className="relative w-full xl:w-auto xl:min-w-56 xl:max-w-xs xl:flex-1">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
           <Input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => actualizarFiltros({ q: e.target.value })}
             placeholder={
               permisos.verCliente
                 ? "Buscar código, cliente o responsable…"
                 : "Buscar código, trabajo o responsable…"
             }
-            className="h-9 pl-8.5"
+            className="h-10 pl-8.5"
             aria-label="Buscar pedidos"
           />
         </div>
 
-        <Select value={clase} onValueChange={(v) => setClase(v as ClaseItem | "todos")}>
-          <SelectTrigger size="sm" className="w-auto min-w-[9.5rem]" aria-label="Ítems del pedido">
-            <SlidersHorizontal className="text-muted-foreground size-3.5" />
-            <SelectValue>{clase === "todos" ? "Todos los ítems" : FILTRO_CLASE_ITEM[clase]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="todos">Todos los ítems</SelectItem>
-            {(Object.keys(FILTRO_CLASE_ITEM) as ClaseItem[]).map((c) => (
-              <SelectItem key={c} value={c}>
-                {FILTRO_CLASE_ITEM[c]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setMostrarFiltros((abiertos) => !abiertos)}
+          aria-expanded={mostrarFiltros}
+          aria-controls="filtros-secundarios-pedidos"
+          className="h-10 gap-1.5 xl:hidden"
+        >
+          <SlidersHorizontal className="size-4" />
+          Filtros
+          {filtrosSecundarios > 0 && <span className="tnum rounded-full bg-muted px-1.5 text-xs">{filtrosSecundarios}</span>}
+        </Button>
+        <div
+          id="filtros-secundarios-pedidos"
+          className={cn(
+            "order-last w-full flex-wrap gap-2 rounded-lg border p-2 xl:order-none xl:w-auto xl:border-0 xl:p-0",
+            mostrarFiltros ? "flex" : "hidden xl:flex",
+          )}
+        >
+          <Select value={clase} onValueChange={(v) => actualizarFiltros({ clase: (v ?? "todos") as ClaseItem | "todos" })}>
+            <SelectTrigger size="sm" className="h-10 w-full sm:w-auto sm:min-w-[9.5rem] xl:h-9" aria-label="Ítems del pedido">
+              <SlidersHorizontal className="text-muted-foreground size-3.5" />
+              <SelectValue>{clase === "todos" ? "Todos los ítems" : FILTRO_CLASE_ITEM[clase]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos los ítems</SelectItem>
+              {(Object.keys(FILTRO_CLASE_ITEM) as ClaseItem[]).map((c) => (
+                <SelectItem key={c} value={c}>
+                  {FILTRO_CLASE_ITEM[c]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={responsable} onValueChange={(v) => setResponsable(v ?? "todos")}>
-          <SelectTrigger size="sm" className="w-auto min-w-[8.5rem]" aria-label="Responsable">
-            <SelectValue>
-              {responsable === "todos"
-                ? "Todo el taller"
-                : responsable === "sin"
-                  ? "Sin asignar"
-                  : responsable}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="todos">Todo el taller</SelectItem>
-            {trabajadores.map((t) => (
-              <SelectItem key={t.id} value={t.nombre}>
-                {t.nombre}
-              </SelectItem>
-            ))}
-            <SelectItem value="sin">Sin asignar</SelectItem>
-          </SelectContent>
-        </Select>
+          <Select value={responsable} onValueChange={(v) => actualizarFiltros({ responsable: v ?? "todos" })}>
+            <SelectTrigger size="sm" className="h-10 w-full sm:w-auto sm:min-w-[8.5rem] xl:h-9" aria-label="Responsable">
+              <SelectValue>
+                {responsable === "todos"
+                  ? "Todo el taller"
+                  : responsable === "sin"
+                    ? "Sin asignar"
+                    : responsable}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todo el taller</SelectItem>
+              {trabajadores.map((t) => (
+                <SelectItem key={t.id} value={t.nombre}>
+                  {t.nombre}
+                </SelectItem>
+              ))}
+              <SelectItem value="sin">Sin asignar</SelectItem>
+            </SelectContent>
+          </Select>
 
-        {/* Los cerrados crecen sin parar: el rango los recorta sin tocar lo abierto. */}
-        <Select value={rango} onValueChange={(v) => setRango((v as Rango) ?? "todo")}>
+          {/* Los cerrados crecen sin parar: el rango los recorta sin tocar lo abierto. */}
+          <Select value={rango} onValueChange={(v) => actualizarFiltros({ rango: (v ?? "todo") as RangoPedidos })}>
             <SelectTrigger
               size="sm"
-              className="w-auto min-w-[10rem]"
+              className="h-10 w-full sm:w-auto sm:min-w-[10rem] xl:h-9"
               aria-label="Rango de fechas de cierre"
             >
               <CalendarRange className="text-muted-foreground size-3.5" />
               <SelectValue>{RANGOS[rango]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {(Object.keys(RANGOS) as Rango[]).map((r) => (
+              {(Object.keys(RANGOS) as RangoPedidos[]).map((r) => (
                 <SelectItem key={r} value={r}>
                   {RANGOS[r]}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-
-        <AnimatePresence>
-          {hayFiltros && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.12 }}
-            >
-              <Button variant="ghost" size="sm" onClick={limpiar} className="gap-1.5">
-                <X className="size-3.5" />
-                Limpiar
-              </Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        </div>
+        {hayFiltros && (
+          <Button variant="ghost" onClick={limpiar} className="h-10 gap-1.5" aria-label="Limpiar filtros">
+            <X className="size-4" />
+            <span className="max-[400px]:sr-only">Limpiar</span>
+          </Button>
+        )}
 
         <div className="ml-auto flex rounded-lg border p-0.5">
-          {(["lista", "kanban"] as Modo[]).map((m) => (
+          {(["lista", "kanban"] as const).map((m) => (
             <button
               key={m}
               type="button"
-              onClick={() => setModo(m)}
+              onClick={() => actualizarFiltros({ modo: m })}
               aria-pressed={modo === m}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                "flex min-h-8 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors max-xl:min-h-9",
                 "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
                 modo === m
                   ? "bg-secondary text-foreground"
@@ -328,7 +316,7 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
               )}
             >
               {m === "lista" ? <List className="size-3.5" /> : <LayoutGrid className="size-3.5" />}
-              <span className="max-sm:sr-only">{m === "lista" ? "Lista" : "Kanban"}</span>
+              <span className="max-[360px]:sr-only">{m === "lista" ? "Lista" : "Kanban"}</span>
             </button>
           ))}
         </div>
@@ -336,14 +324,14 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
 
       {/* Chips de estado */}
       <div className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6">
-        <Chip activo={estado === "todos"} onClick={() => setEstado("todos")} total={base.length}>
+        <Chip activo={estado === "todos"} onClick={() => actualizarFiltros({ estado: "todos" })} total={base.length}>
           Todos
         </Chip>
         {ORDEN_ESTADOS.map((e) => (
           <Chip
             key={e}
             activo={estado === e}
-            onClick={() => setEstado(estado === e ? "todos" : e)}
+            onClick={() => actualizarFiltros({ estado: estado === e ? "todos" : e })}
             total={conteos.get(e) ?? 0}
             punto={BARRA_ESTADO[e]}
           >
@@ -368,19 +356,18 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
       ) : modo === "kanban" ? (
         <PedidosKanban
           pedidos={filtrados}
-          alVerTodos={(e) => {
-            setEstado(e);
-            setModo("lista");
-          }}
+          alcance={desde}
+          estado={estado}
+          alVerTodos={(e) => actualizarFiltros({ estado: e, modo: "lista" })}
         />
       ) : (
         <>
           <div className="max-md:hidden">
-            <PedidosTabla pedidos={enPagina} conAño={conAño} />
+            <PedidosTabla pedidos={enPagina} alcance={desde} conAño={conAño} />
           </div>
           <ul className="flex flex-col gap-2 md:hidden">
             {enPagina.map((p) => (
-              <PedidoCard key={p.codigo} pedido={p} conAño={conAño} />
+              <PedidoCard key={p.codigo} pedido={p} alcance={desde} conAño={conAño} />
             ))}
           </ul>
           {totalPaginas > 1 && (
