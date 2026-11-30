@@ -4,6 +4,7 @@ import { porcentaje } from "@/lib/formato";
 import type { Pedido } from "@/lib/dominio";
 import type { Fila, Periodo } from "@/lib/metricas";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AyudaDato } from "./ayuda";
 
 /* Las piezas con las que se arma cada pestaña del dashboard. Sin estado y sin
    datos propios: reciben el número ya calculado por `lib/metricas.ts`. */
@@ -89,8 +90,11 @@ export function Kpi({
   delta,
   detalle,
   alerta,
+  ayuda,
 }: {
   etiqueta: string;
+  /** Una frase para el «?» junto a la etiqueta. */
+  ayuda?: string;
   valor: string;
   delta?: Delta;
   /** Una línea de contexto: contra qué se compara, o qué parte está vencida. */
@@ -101,7 +105,10 @@ export function Kpi({
   return (
     <Card size="sm" className="gap-1.5">
       <CardContent className="flex flex-col gap-1">
-        <p className="text-muted-foreground text-xs font-medium">{etiqueta}</p>
+        <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
+          {etiqueta}
+          {ayuda && <AyudaDato texto={ayuda} />}
+        </p>
         <p
           className={cn(
             "text-xl font-semibold tracking-tight sm:text-2xl",

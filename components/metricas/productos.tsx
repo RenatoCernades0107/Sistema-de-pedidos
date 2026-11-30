@@ -1,18 +1,15 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, RefreshCw, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Plus, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { actualizarRotacion } from "@/app/(app)/metricas/acciones";
 import { espesorTexto } from "@/lib/cortes/catalogo";
 import { moneyEntero, numero } from "@/lib/formato";
 import {
-  CONCENTRACION_ALTA,
-  CORTE_A,
-  CORTE_B,
-  MESES_SIN_MOVIMIENTO,
   calcularIndicadores,
   diasDelPeriodo,
+  ordenarFilas,
   resumir,
   type ClaseAbc,
   type IndicadoresProducto,
@@ -21,10 +18,11 @@ import type { DatosRotacion } from "@/lib/rotacion-servidor";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AYUDAS, AyudaDato, FichaMarca, marcasDe } from "./ayuda";
 import { FilaKpis, Kpi, Seccion, Vacio } from "./piezas";
 
 /** Una medida de plancha, de menor a mayor: "122×183" antes que "122×244". */
@@ -37,6 +35,22 @@ type Orden = "producto" | "stock" | "salidas" | "mediana" | "promedio" | "rotaci
 
 const DEC = new Intl.NumberFormat("es-PE", { maximumFractionDigits: 1 });
 const veces = (n: number | null) => (n === null ? "—" : `${DEC.format(n)}×`);
+
+const ETIQUETA_ORDEN: Record<Orden, string> = {
+  producto: "Producto",
+  stock: "Stock",
+  salidas: "Salidas",
+  mediana: "Mediana/mes",
+  promedio: "Prom./mes",
+  rotacion: "Rotación anual",
+  dias: "Días de inventario",
+  valor: "Valor en stock",
+  abc: "ABC",
+  reponer: "Reponer",
+};
+
+/** Al sumar una columna al orden: el nombre y el ABC de menor a mayor; los números, del más alto al más bajo. */
+const ascInicial = (por: Orden) => por === "producto" || por === "abc";
 
 /** Para ordenar: lo que no tiene valor (sin salidas, sin costo) va siempre al final. */
 const clave: Record<Orden, (p: IndicadoresProducto) => number | string | null> = {
@@ -52,21 +66,14 @@ const clave: Record<Orden, (p: IndicadoresProducto) => number | string | null> =
   reponer: (p) => p.reponer,
 };
 
-const TEXTO_REGULARIDAD = {
-  concentrada: {
-    etiqueta: "Concentrado en una venta",
-    ayuda: (p: IndicadoresProducto) =>
-      `Una sola salida de ${numero(p.mayorSalida)} fue el ${Math.round((p.concentracion ?? 0) * 100)} % de lo que salió. Revisa si se va a repetir antes de reponer.`,
-  },
-  esporadica: {
-    etiqueta: "Esporádico",
-    ayuda: (p: IndicadoresProducto) => `Salió en ${p.mesesConSalida} de ${p.mesesDelPeriodo} meses.`,
-  },
-  irregular: {
-    etiqueta: "Irregular",
-    ayuda: () => "Sale seguido, pero lo que sale cada mes varía mucho.",
-  },
-} as const;
+/** El valor del filtro ABC para los productos que no se clasifican. */
+const SIN_ABC = "-";
+const OPCIONES_ABC = [
+  { valor: "A", texto: "A" },
+  { valor: "B", texto: "B" },
+  { valor: "C", texto: "C" },
+  { valor: SIN_ABC, texto: "Sin ABC" },
+];
 
 const hace = (iso: string) =>
   new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
@@ -136,125 +143,6 @@ function FiltroMultiple({
   );
 }
 
-/** Las tarjetas que explican cada número: qué es, de dónde sale y cómo se lee. */
-function Guia({ periodo }: { periodo: string }) {
-  const tarjetas: { titulo: string; texto: React.ReactNode }[] = [
-    {
-      titulo: "De dónde salen los datos",
-      texto: (
-        <>
-          De Odoo, pero no en vivo: la app guarda un resumen de movimientos por producto y mes y lo rehace desde Odoo cada madrugada o cuando pulsas
-          «Actualizar». Solo entran las planchas y los accesorios del Almacén. La hora de arriba es la de la última actualización.
-        </>
-      ),
-    },
-    {
-      titulo: "Salidas",
-      texto: (
-        <>
-          Todo lo que sacó stock de la empresa en el período elegido ({periodo.toLowerCase()}): ventas, consumo de producción y bajas o ajustes negativos, menos lo
-          que los clientes devolvieron. Mover stock entre almacenes no cuenta. Pasa el mouse sobre una cifra para ver el desglose.
-        </>
-      ),
-    },
-    {
-      titulo: "Rotación anual",
-      texto: (
-        <>
-          Salidas ÷ stock promedio del período, llevado a un año para poder comparar períodos distintos. «10×» quiere decir que el stock se renovó unas 10 veces
-          al año: más alto, más sano. El stock promedio sale de lo que había al abrir y cerrar cada mes.
-        </>
-      ),
-    },
-    {
-      titulo: "Mediana, promedio y concentración",
-      texto: (
-        <>
-          <strong>Prom./mes</strong> es lo que salió ÷ los meses del período. <strong>Mediana/mes</strong> es lo que salió en un mes típico: una venta mayorista grande sube el
-          promedio pero casi no mueve la mediana, así que si son muy distintos, el producto tiene un pico. <strong>Concentración</strong> es qué parte de lo que salió fue
-          una sola salida a un cliente; desde {Math.round(CONCENTRACION_ALTA * 100)} % la etiqueta dice «Concentrado en una venta». Se calcula con los meses completos
-          (el mes en curso está a medias).
-        </>
-      ),
-    },
-    {
-      titulo: "Regularidad",
-      texto: (
-        <>
-          <strong>Concentrado en una venta</strong>: una salida pesa la mayor parte. <strong>Esporádico</strong>: salió en menos de la mitad de los meses.{" "}
-          <strong>Irregular</strong>: sale seguido pero muy desparejo. Sin etiqueta: sale parejo. El total, la rotación y el ABC cuentan todo lo que salió; la
-          regularidad te dice cuánto de eso se puede esperar que se repita.
-        </>
-      ),
-    },
-    {
-      titulo: "Días de inventario",
-      texto: (
-        <>
-          Stock de hoy ÷ lo que sale por día, con el ritmo de la <strong>mediana mensual</strong> (no del promedio, para que una venta grande no lo achique): cuántos
-          días alcanzaría lo que hay si el ritmo no cambia. «—» si no hay un ritmo recurrente (no salió nada, o fue una sola venta).
-        </>
-      ),
-    },
-    {
-      titulo: "Valor en stock",
-      texto: (
-        <>
-          Stock de hoy × costo del producto en Odoo (<em>standard_price</em>). Un costo en 0 se trata como «sin costo»: el producto no suma al valor ni entra al ABC.
-          Corrígelo en Odoo y actualiza.
-        </>
-      ),
-    },
-    {
-      titulo: "ABC",
-      texto: (
-        <>
-          Ordena los productos por el valor de lo que salió (salidas × costo). A: los que juntos hacen el {Math.round(CORTE_A * 100)} %. B: hasta el{" "}
-          {Math.round(CORTE_B * 100)} %. C: el resto. Sin salidas o sin costo, no se clasifica.
-        </>
-      ),
-    },
-    {
-      titulo: "Sin movimiento",
-      texto: (
-        <>
-          Hay stock y la <strong>última salida fue hace {MESES_SIN_MOVIMIENTO} meses o más</strong> (o nunca salió). Mira los últimos {MESES_SIN_MOVIMIENTO} meses aunque
-          el período elegido sea más largo: por eso un producto puede mostrar salidas y estar «sin movimiento» (salió antes, ya no). La etiqueta dice hace cuánto fue.
-        </>
-      ),
-    },
-    {
-      titulo: "Reponer",
-      texto: (
-        <>
-          Lo que sale en un mes típico (la mediana mensual) × los meses de cobertura elegidos − lo que hay hoy. Si la mediana es 0 pero hubo salidas, se usa el promedio
-          sin la mayor salida. Es una sugerencia, no un pedido: no considera lo que ya viene en camino. Un producto sin movimiento no se repone.
-        </>
-      ),
-    },
-    {
-      titulo: "Actualizar y Recargar 12 meses",
-      texto: (
-        <>
-          <strong>Actualizar</strong> trae de Odoo solo los últimos 2 meses (rápido): sirve para ver lo de hoy y recoger reembolsos recientes.{" "}
-          <strong>Recargar 12 meses</strong> rehace todo el año desde cero (más lento): úsalo si corrigiste algo antiguo en Odoo, como una devolución vieja, o si
-          sospechas que el histórico no cuadra. Los meses cerrados no cambian solos.
-        </>
-      ),
-    },
-  ];
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {tarjetas.map((t) => (
-        <div key={t.titulo} className="bg-card rounded-xl border p-3.5">
-          <p className="mb-1 text-sm font-medium">{t.titulo}</p>
-          <p className="text-muted-foreground text-xs leading-relaxed">{t.texto}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /**
  * Rotación de inventario de las planchas y los accesorios: cuánto se mueve cada
  * uno, cuántos días alcanza lo que hay, cuánta plata está parada y qué conviene
@@ -269,11 +157,11 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
   const [colores, setColores] = useState<string[]>([]);
   const [espesores, setEspesores] = useState<string[]>([]);
   const [formatos, setFormatos] = useState<string[]>([]);
-  const [guiaAbierta, setGuiaAbierta] = useState(true);
+  const [abcs, setAbcs] = useState<string[]>([]);
   const [soloSinMovimiento, setSoloSinMovimiento] = useState(false);
   const [soloConcentrados, setSoloConcentrados] = useState(false);
   const [busqueda, setBusqueda] = useState("");
-  const [orden, setOrden] = useState<{ por: Orden; asc: boolean }>({ por: "valor", asc: false });
+  const [ordenes, setOrdenes] = useState<{ por: Orden; asc: boolean }[]>([{ por: "valor", asc: false }]);
   const [pendiente, iniciar] = useTransition();
 
   const calculo = useMemo(() => {
@@ -300,13 +188,15 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
   }, [calculo]);
 
   const hayFiltroDePlancha = materiales.length + colores.length + espesores.length + formatos.length > 0;
-  const hayFiltros = hayFiltroDePlancha || tipo !== "todos" || soloSinMovimiento || soloConcentrados || busqueda.trim() !== "";
+  const hayFiltroAbc = abcs.length > 0;
+  const hayFiltros = hayFiltroDePlancha || hayFiltroAbc || tipo !== "todos" || soloSinMovimiento || soloConcentrados || busqueda.trim() !== "";
 
   function quitarFiltros() {
     setMateriales([]);
     setColores([]);
     setEspesores([]);
     setFormatos([]);
+    setAbcs([]);
     setTipo("todos");
     setSoloSinMovimiento(false);
     setSoloConcentrados(false);
@@ -326,29 +216,33 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
         cumple(colores, p.color) &&
         cumple(espesores, p.espesorMm === undefined ? undefined : String(p.espesorMm)) &&
         cumple(formatos, p.formato) &&
+        cumple(abcs, p.abc ?? SIN_ABC) &&
         (!q || p.nombre.toLowerCase().includes(q) || p.codigo.toLowerCase().includes(q)),
     );
-  }, [calculo, tipo, materiales, colores, espesores, formatos, busqueda]);
+  }, [calculo, tipo, materiales, colores, espesores, formatos, abcs, busqueda]);
 
   // Los totales de arriba siguen a los filtros: "¿cuánto tengo parado en acrílico de 3 mm?".
   const resumenFiltrado = useMemo(() => resumir(filtrados, diasDelPeriodo(hoy, Number(meses))), [filtrados, hoy, meses]);
 
   const visibles = useMemo(() => {
     const filas = filtrados.filter((p) => (!soloSinMovimiento || p.sinMovimiento) && (!soloConcentrados || p.regularidad === "concentrada"));
-    const k = clave[orden.por];
-    return [...filas].sort((a, b) => {
-      const x = k(a);
-      const y = k(b);
-      if (x === null && y === null) return 0;
-      if (x === null) return 1;
-      if (y === null) return -1;
-      const c = typeof x === "string" ? x.localeCompare(String(y), "es") : x - (y as number);
-      return orden.asc ? c : -c;
-    });
-  }, [filtrados, soloSinMovimiento, soloConcentrados, orden]);
+    return ordenarFilas(filas, ordenes.map((o) => ({ clave: clave[o.por], asc: o.asc })));
+  }, [filtrados, soloSinMovimiento, soloConcentrados, ordenes]);
 
   // Meses guardados antes de existir el detalle de ventas: la concentración no se puede calcular.
   const faltaDetalle = filtrados.some((p) => p.ventas > 0 && p.concentracion === null);
+
+  /** Clic en un encabezado: ordena solo por esa columna (o invierte, si ya lo era). Con Mayús, la suma a las demás. */
+  function ordenarPor(por: Orden, sumar: boolean) {
+    setOrdenes((os) => {
+      const i = os.findIndex((o) => o.por === por);
+      if (sumar) return i >= 0 ? os.map((o, j) => (j === i ? { ...o, asc: !o.asc } : o)) : [...os, { por, asc: ascInicial(por) }];
+      if (os.length === 1 && i === 0) return [{ por, asc: !os[0].asc }];
+      return [{ por, asc: ascInicial(por) }];
+    });
+  }
+  const invertirOrden = (por: Orden) => setOrdenes((os) => os.map((o) => (o.por === por ? { ...o, asc: !o.asc } : o)));
+  const quitarOrden = (por: Orden) => setOrdenes((os) => os.filter((o) => o.por !== por));
 
   function actualizar(completo: boolean) {
     iniciar(async () => {
@@ -362,19 +256,19 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
 
   const boton = (
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" disabled={pendiente} onClick={() => actualizar(false)}>
-        <RefreshCw className={cn(pendiente && "animate-spin")} />
-        {pendiente ? "Actualizando…" : "Actualizar desde Odoo"}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={pendiente}
-        onClick={() => actualizar(true)}
-        title="Rehace desde Odoo todo el histórico de 12 meses, no solo los últimos 2. Úsalo si corregiste algo antiguo en Odoo."
-      >
-        Recargar 12 meses
-      </Button>
+      <span className="inline-flex items-center gap-1">
+        <Button size="sm" variant="outline" disabled={pendiente} onClick={() => actualizar(false)}>
+          <RefreshCw className={cn(pendiente && "animate-spin")} />
+          {pendiente ? "Actualizando…" : "Actualizar desde Odoo"}
+        </Button>
+        <AyudaDato texto={AYUDAS.actualizar} />
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <Button size="sm" variant="ghost" disabled={pendiente} onClick={() => actualizar(true)}>
+          Recargar 12 meses
+        </Button>
+        <AyudaDato texto={AYUDAS.recargar} />
+      </span>
     </div>
   );
 
@@ -391,21 +285,31 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
 
   const filas = calculo!.filas;
   const resumen = resumenFiltrado;
-  const encabezado = (por: Orden, texto: string, derecha = true) => (
-    <TableHead
-      className={cn(derecha && "text-right")}
-      aria-sort={orden.por === por ? (orden.asc ? "ascending" : "descending") : "none"}
-    >
-      <button
-        type="button"
-        className={cn("inline-flex items-center gap-1 whitespace-nowrap", derecha && "flex-row-reverse")}
-        onClick={() => setOrden((o) => ({ por, asc: o.por === por ? !o.asc : por === "producto" }))}
-      >
-        {texto}
-        {orden.por === por && (orden.asc ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
-      </button>
-    </TableHead>
-  );
+  const encabezado = (por: Orden, ayuda?: string, derecha = true) => {
+    const i = ordenes.findIndex((o) => o.por === por);
+    const o = ordenes[i];
+    return (
+      <TableHead className={cn(derecha && "text-right")} aria-sort={i === 0 ? (o.asc ? "ascending" : "descending") : "none"}>
+        <div className={cn("inline-flex items-center gap-1", derecha && "flex-row-reverse")}>
+          <button
+            type="button"
+            className={cn("inline-flex items-center gap-1 whitespace-nowrap", derecha && "flex-row-reverse")}
+            onClick={(e) => ordenarPor(por, e.shiftKey)}
+          >
+            {ETIQUETA_ORDEN[por]}
+            {o && (
+              <>
+                {o.asc ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
+                {ordenes.length > 1 && <span className="tnum text-muted-foreground text-[10px]">{i + 1}</span>}
+              </>
+            )}
+          </button>
+          {ayuda && <AyudaDato texto={ayuda} />}
+        </div>
+      </TableHead>
+    );
+  };
+  const columnasSinOrden = (Object.keys(ETIQUETA_ORDEN) as Orden[]).filter((c) => !ordenes.some((o) => o.por === c));
 
   return (
     <div className="flex flex-col gap-4">
@@ -423,41 +327,36 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
           </SelectContent>
         </Select>
         <div className="flex-1" />
-        <p className="text-muted-foreground text-xs">
+        <p className="text-muted-foreground flex items-center gap-1 text-xs">
           Actualizado {datos.actualizadoEn ? hace(datos.actualizadoEn) : "nunca"}
+          <AyudaDato texto={AYUDAS.datos} />
         </p>
         {boton}
       </div>
 
       <FilaKpis className="lg:grid-cols-4 xl:grid-cols-4">
-        <Kpi etiqueta="Valor en stock" valor={moneyEntero(resumen.valorStock)} detalle={`${filtrados.length} ${filtrados.length === 1 ? "producto" : "productos"}${hayFiltros ? ` de ${filas.length}` : ""}`} />
+        <Kpi etiqueta="Valor en stock" ayuda={AYUDAS.kpiValor} valor={moneyEntero(resumen.valorStock)} detalle={`${filtrados.length} ${filtrados.length === 1 ? "producto" : "productos"}${hayFiltros ? ` de ${filas.length}` : ""}`} />
         <Kpi
           etiqueta="Rotación anual"
+          ayuda={AYUDAS.kpiRotacion}
           valor={veces(resumen.rotacionAnual)}
           detalle={`salió ${moneyEntero(resumen.costoSalidas)} a costo`}
         />
         <Kpi
           etiqueta="Sin movimiento"
+          ayuda={AYUDAS.kpiSinMovimiento}
           valor={String(resumen.sinMovimiento)}
           detalle={`${moneyEntero(resumen.valorSinMovimiento)} parados`}
           alerta={resumen.sinMovimiento > 0}
         />
         <Kpi
           etiqueta="Sin costo en Odoo"
+          ayuda={AYUDAS.kpiSinCosto}
           valor={String(resumen.productosSinCosto)}
-          detalle="costo en 0 o sin cargar: no suman al valor"
+          detalle="no suman al valor"
           alerta={resumen.productosSinCosto > 0}
         />
       </FilaKpis>
-
-      <div className="flex flex-col gap-3">
-        <Button size="sm" variant="ghost" className="self-start" aria-expanded={guiaAbierta} onClick={() => setGuiaAbierta((a) => !a)}>
-          <CircleHelp />
-          ¿De dónde sale cada número?
-          <ChevronDown className={cn("transition-transform", guiaAbierta && "rotate-180")} />
-        </Button>
-        {guiaAbierta && <Guia periodo={PERIODOS_MESES[meses]} />}
-      </div>
 
       {faltaDetalle && (
         <p className="bg-st-observado-soft text-st-observado rounded-lg px-3 py-2 text-xs">
@@ -467,7 +366,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
 
       <Seccion
         titulo="Productos"
-        descripcion="Pasa el mouse sobre las salidas para ver el desglose. Toca un encabezado para ordenar."
+        descripcion="Clic en un encabezado ordena; Mayús + clic suma otro criterio. Pasa el cursor por los «?» para ver qué es cada dato."
       >
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -506,6 +405,7 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
           <FiltroMultiple etiqueta="Color" opciones={opciones.colores} elegidas={colores} alCambiar={setColores} />
           <FiltroMultiple etiqueta="Espesor" opciones={opciones.espesores} elegidas={espesores} alCambiar={setEspesores} />
           <FiltroMultiple etiqueta="Formato" opciones={opciones.formatos} elegidas={formatos} alCambiar={setFormatos} />
+          <FiltroMultiple etiqueta="ABC" opciones={OPCIONES_ABC} elegidas={abcs} alCambiar={setAbcs} />
           <Button
             size="sm"
             variant={soloSinMovimiento ? "default" : "outline"}
@@ -530,70 +430,114 @@ export function PestanaProductos({ datos, hoy }: { datos: DatosRotacion | null; 
           )}
         </div>
 
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground text-xs">Ordenar por:</span>
+          {ordenes.length === 0 && <span className="text-muted-foreground text-xs">sin orden</span>}
+          {ordenes.map((o, i) => (
+            <span key={o.por} className="bg-muted inline-flex items-center rounded-md text-xs">
+              <button
+                type="button"
+                className="hover:bg-accent inline-flex items-center gap-1 rounded-l-md px-2 py-1"
+                aria-label={`${ETIQUETA_ORDEN[o.por]}, ${o.asc ? "de menor a mayor" : "de mayor a menor"}. Invertir`}
+                onClick={() => invertirOrden(o.por)}
+              >
+                <span className="tnum text-muted-foreground">{i + 1}</span>
+                {ETIQUETA_ORDEN[o.por]}
+                {o.asc ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
+              </button>
+              <button
+                type="button"
+                className="hover:bg-accent rounded-r-md px-1.5 py-1"
+                aria-label={`Quitar el orden por ${ETIQUETA_ORDEN[o.por]}`}
+                onClick={() => quitarOrden(o.por)}
+              >
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+          {columnasSinOrden.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button size="xs" variant="ghost">
+                    <Plus />
+                    Agregar criterio
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="start">
+                {columnasSinOrden.map((c) => (
+                  <DropdownMenuItem key={c} onClick={() => ordenarPor(c, true)}>
+                    {ETIQUETA_ORDEN[c]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+
         {visibles.length === 0 ? (
           <Vacio>Ningún producto coincide.</Vacio>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                {encabezado("producto", "Producto", false)}
-                {encabezado("stock", "Stock")}
-                {encabezado("salidas", "Salidas")}
-                {encabezado("mediana", "Mediana/mes")}
-                {encabezado("promedio", "Prom./mes")}
-                {encabezado("rotacion", "Rotación anual")}
-                {encabezado("dias", "Días de inventario")}
-                {encabezado("valor", "Valor en stock")}
-                {encabezado("abc", "ABC", false)}
-                {encabezado("reponer", "Reponer")}
+                <TableHead className="w-14">
+                  <span className="sr-only">Marcas</span>
+                  <AyudaDato texto={AYUDAS.marcas} />
+                </TableHead>
+                {encabezado("producto", undefined, false)}
+                {encabezado("stock", AYUDAS.stock)}
+                {encabezado("salidas", AYUDAS.salidas)}
+                {encabezado("mediana", AYUDAS.mediana)}
+                {encabezado("promedio", AYUDAS.promedio)}
+                {encabezado("rotacion", AYUDAS.rotacion)}
+                {encabezado("dias", AYUDAS.dias)}
+                {encabezado("valor", AYUDAS.valor)}
+                {encabezado("abc", AYUDAS.abc, false)}
+                {encabezado("reponer", AYUDAS.reponer)}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visibles.map((p) => (
-                <TableRow key={p.codigo}>
-                  <TableCell className="max-w-72">
-                    <p className="truncate font-medium" title={p.nombre}>
-                      {p.nombre}
-                    </p>
-                    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                      {p.codigo}
-                      {p.sinMovimiento && (
-                        <Badge
-                          variant="outline"
-                          className="text-st-observado"
-                          title={`Hay stock y no sale hace ${MESES_SIN_MOVIMIENTO} meses o más. Las salidas de la tabla son del período elegido, de antes.`}
-                        >
-                          {p.mesesSinSalida === null ? "Nunca salió" : `Sin salidas hace ${p.mesesSinSalida} ${p.mesesSinSalida === 1 ? "mes" : "meses"}`}
-                        </Badge>
-                      )}
-                      {(p.regularidad === "concentrada" || p.regularidad === "esporadica" || p.regularidad === "irregular") && (
-                        <Badge variant="outline" title={TEXTO_REGULARIDAD[p.regularidad].ayuda(p)}>
-                          {TEXTO_REGULARIDAD[p.regularidad].etiqueta}
-                        </Badge>
-                      )}
-                      {p.material && <span className="truncate">· {[p.material, p.color, p.espesorMm === undefined ? null : espesorTexto(p.espesorMm)].filter(Boolean).join(" · ")}</span>}
-                    </p>
-                  </TableCell>
-                  <TableCell className="tnum text-right">{numero(p.stockActual)}</TableCell>
-                  <TableCell className="tnum text-right" title={`Ventas ${numero(p.ventas)} · producción ${numero(p.produccion)} · ajustes ${numero(p.ajustes)}`}>
-                    {numero(p.salidas)}
-                  </TableCell>
-                  <TableCell
-                    className="tnum text-right"
-                    title={`Salió en ${p.mesesConSalida} de ${p.mesesDelPeriodo} meses${p.concentracion === null ? "" : `. ${p.salidasN} ${p.salidasN === 1 ? "salida" : "salidas"} a clientes; la mayor fue de ${numero(p.mayorSalida)} (${Math.round(p.concentracion * 100)} % de lo que salió)`}.`}
-                  >
-                    {p.salidas > 0 ? numero(p.medianaMensual) : "—"}
-                  </TableCell>
-                  <TableCell className="tnum text-muted-foreground text-right">{p.salidas > 0 ? numero(Math.round(p.ritmoMensual * 10) / 10) : "—"}</TableCell>
-                  <TableCell className="tnum text-right">{veces(p.rotacionAnual)}</TableCell>
-                  <TableCell className="tnum text-right">{p.diasDeInventario === null ? "—" : numero(Math.round(p.diasDeInventario))}</TableCell>
-                  <TableCell className="tnum text-right">{p.valorStock === null ? "—" : moneyEntero(p.valorStock)}</TableCell>
-                  <TableCell>
-                    <EtiquetaAbc abc={p.abc} />
-                  </TableCell>
-                  <TableCell className="tnum text-right">{p.reponer > 0 ? numero(p.reponer) : "—"}</TableCell>
-                </TableRow>
-              ))}
+              {visibles.map((p) => {
+                const marcas = marcasDe(p);
+                return (
+                  <TableRow key={p.codigo}>
+                    {/* La franja de color es la marca más importante; las fichas, todas, apiladas. */}
+                    <TableCell className={cn("w-14 border-l-4 py-1.5", marcas[0]?.borde ?? "border-transparent")}>
+                      <div className="flex flex-col items-start gap-0.5">
+                        {marcas.map((m) => (
+                          <FichaMarca key={m.clave} marca={m} />
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-96 min-w-64 whitespace-normal">
+                      <p className="line-clamp-2 font-medium break-words" title={p.nombre}>
+                        {p.nombre}
+                      </p>
+                      <p className="text-muted-foreground text-xs">{p.codigo}</p>
+                    </TableCell>
+                    <TableCell className="tnum text-right">{numero(p.stockActual)}</TableCell>
+                    <TableCell className="tnum text-right" title={`Ventas ${numero(p.ventas)} · producción ${numero(p.produccion)} · ajustes ${numero(p.ajustes)}`}>
+                      {numero(p.salidas)}
+                    </TableCell>
+                    <TableCell
+                      className="tnum text-right"
+                      title={`Salió en ${p.mesesConSalida} de ${p.mesesDelPeriodo} meses${p.concentracion === null ? "" : `; la mayor salida fue de ${numero(p.mayorSalida)}`}`}
+                    >
+                      {p.salidas > 0 ? numero(p.medianaMensual) : "—"}
+                    </TableCell>
+                    <TableCell className="tnum text-muted-foreground text-right">{p.salidas > 0 ? numero(Math.round(p.ritmoMensual * 10) / 10) : "—"}</TableCell>
+                    <TableCell className="tnum text-right">{veces(p.rotacionAnual)}</TableCell>
+                    <TableCell className="tnum text-right">{p.diasDeInventario === null ? "—" : numero(Math.round(p.diasDeInventario))}</TableCell>
+                    <TableCell className="tnum text-right">{p.valorStock === null ? "—" : moneyEntero(p.valorStock)}</TableCell>
+                    <TableCell>
+                      <EtiquetaAbc abc={p.abc} />
+                    </TableCell>
+                    <TableCell className="tnum text-right">{p.reponer > 0 ? numero(p.reponer) : "—"}</TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         )}
