@@ -25,6 +25,8 @@ import {
   UBICACIONES,
   saldoDe,
   textoItem,
+  rutaDetalleDesdeLista,
+  type Alcance,
   type Pedido,
 } from "@/lib/dominio";
 import {
@@ -61,9 +63,11 @@ type Meta = { alineado?: "derecha"; fija?: boolean } | undefined;
  */
 export function PedidosTabla({
   pedidos,
+  alcance,
   conAño = false,
 }: {
   pedidos: Pedido[];
+  alcance?: Alcance;
   conAño?: boolean;
 }) {
   const { permisos } = useStore();
@@ -81,7 +85,7 @@ export function PedidosTabla({
                 sticky, su ::after solo cubre la celda; el resto de la fila lo
                 cubre el enlace espejo de la columna Registrado. */}
             <Link
-              href={`/pedidos/${row.original.codigo}`}
+              href={rutaDetalleDesdeLista(row.original.codigo, alcance)}
               className="text-primary after:absolute after:inset-0 text-xs font-medium tracking-tight tabular-nums whitespace-nowrap focus-visible:outline-none"
             >
               {row.original.codigo}
@@ -110,7 +114,7 @@ export function PedidosTabla({
                   pestaña nueva. Fuera del orden de tabulación para no
                   duplicar el enlace del código. */}
               <Link
-                href={`/pedidos/${p.codigo}`}
+                href={rutaDetalleDesdeLista(p.codigo, alcance)}
                 tabIndex={-1}
                 aria-hidden
                 className="absolute inset-0"
@@ -252,7 +256,7 @@ export function PedidosTabla({
     }
 
     return cols;
-  }, [permisos.verCliente, permisos.verMontos, conAño]);
+  }, [permisos.verCliente, permisos.verMontos, conAño, alcance]);
 
   const table = useReactTable({
     data: pedidos,

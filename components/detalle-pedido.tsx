@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   CalendarClock,
   Check,
+  ChevronLeft,
+  ChevronRight,
   History,
   IdCard,
   Layers,
@@ -23,6 +25,8 @@ import {
   LUGARES,
   METODOS,
   PAGOS,
+  alcanceDe,
+  rutaAlcance,
   esTerminal,
   etiquetaComprobante,
   pasosDelFlujo,
@@ -54,7 +58,7 @@ import {
   nombreDeLinea,
 } from "@/components/lineas-pedido";
 import { CompartirMenu } from "@/components/compartir-menu";
-import { ChatPedido } from "@/components/chat-pedido";
+import { ChatPedido, useDetallePedidoAncho } from "@/components/chat-pedido";
 import type { ChatInicial } from "@/lib/chat/consultas";
 import { asuntoSeguimiento, mensajeSeguimiento } from "@/lib/compartir";
 import type { LineaDePedido, OdooDePedido } from "@/lib/pedido-lineas";
@@ -132,6 +136,7 @@ export function DetallePedido({
   const { pedido, permisos } = useStore();
   const p = pedido(codigo);
   const params = useSearchParams();
+  const volverALista = rutaAlcance(permisos, alcanceDe(permisos, params.get("desde")));
   const items = lineas ?? [];
   const vista = vistaDeUrl(params, items);
   // La pestaña Chat de la columna derecha. `?chat=1` es también lo que traen los avisos de menciones.
@@ -196,7 +201,7 @@ export function DetallePedido({
             Revisa el código o vuelve a la lista.
           </p>
           <Button
-            render={<Link href="/pedidos" />}
+            render={<Link href={volverALista} />}
             nativeButton={false}
             variant="outline"
             className="mt-4"
@@ -233,7 +238,7 @@ export function DetallePedido({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              render={<Link href="/pedidos" />}
+              render={<Link href={volverALista} />}
               nativeButton={false}
               variant="ghost"
               size="icon-sm"
@@ -315,7 +320,7 @@ export function DetallePedido({
           oculta mientras se chatea: «Mover a» sigue arriba. */}
       <div
         className={cn(
-          "grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-200",
+          "grid min-w-0 grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-200",
           chat && enChat
             ? "lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[24rem_minmax(0,1fr)_24rem]"
             : "lg:grid-cols-[17rem_minmax(0,1fr)_17rem] xl:grid-cols-[19rem_minmax(0,1fr)_19rem]",
@@ -512,8 +517,38 @@ function NavegadorPedido({
     { tipo: "actividad" },
   ];
   const actual = claveDe(vista);
+  const ancho = useDetallePedidoAncho();
   const botones = useRef(new Map<string, HTMLButtonElement>());
   const [conFoco, setConFoco] = useState(false);
+
+  const idTira = useId();
+  const tira = useRef<HTMLDivElement>(null);
+  const [desborde, setDesborde] = useState({ izquierda: false, derecha: false });
+
+  const medirTira = useCallback(() => {
+    const el = tira.current;
+    if (!el) return;
+    const izquierda = el.scrollLeft > 1;
+    const derecha = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+    setDesborde((previo) => previo.izquierda === izquierda && previo.derecha === derecha
+      ? previo
+      : { izquierda, derecha });
+  }, []);
+
+  useEffect(() => {
+    const el = tira.current;
+    if (!el || ancho) return;
+    const observador = new ResizeObserver(medirTira);
+    observador.observe(el);
+    for (const ficha of el.children) observador.observe(ficha);
+    medirTira();
+    return () => observador.disconnect();
+  }, [ancho, lineas, medirTira]);
+
+  const desplazarTira = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = tira.current;
+    if (el) el.scrollBy({ left: Number(e.currentTarget.value) * el.clientWidth * 0.75 });
+  };
 
   // Al moverse con el teclado, el foco sigue a la selección.
   useEffect(() => {
@@ -568,13 +603,16 @@ function NavegadorPedido({
   };
 
   return (
-    <nav aria-label="Contenido del pedido" className={cn("min-w-0", className)}>
+    <nav aria-label="Contenido del pedido" className={cn("relative isolate min-w-0", className)}>
       <div
+        ref={tira}
+        id={idTira}
         role="tablist"
-        aria-orientation="vertical"
+        onScroll={medirTira}
+        aria-orientation={ancho ? "vertical" : "horizontal"}
         onKeyDown={teclas}
         className={cn(
-          "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible",
+          "flex min-w-0 gap-2 overflow-x-auto pb-1 motion-safe:scroll-smooth lg:flex-col lg:gap-0.5 lg:overflow-visible",
           incrustado ? "lg:p-0" : "lg:bg-card lg:rounded-xl lg:border lg:p-1.5",
         )}
       >
@@ -649,6 +687,25 @@ function NavegadorPedido({
           "Actividad: historial de estados y cambios",
         )}
       </div>
+      {!ancho && ([
+        { mostrar: desborde.izquierda, lado: "left-0", direccion: -1, Icono: ChevronLeft, etiqueta: "Desplazar ítems a la izquierda" },
+        { mostrar: desborde.derecha, lado: "right-0", direccion: 1, Icono: ChevronRight, etiqueta: "Desplazar ítems a la derecha" },
+      ] as const).map(({ mostrar, lado, direccion, Icono, etiqueta }) => mostrar && (
+        <Button
+          key={direccion}
+          type="button"
+          variant="outline"
+          size="icon-lg"
+          aria-label={etiqueta}
+          aria-controls={idTira}
+          title={etiqueta}
+          className={cn("bg-card absolute top-1/2 z-10 -translate-y-1/2 rounded-full shadow-md lg:hidden", lado)}
+          value={direccion}
+          onClick={desplazarTira}
+        >
+          <Icono aria-hidden />
+        </Button>
+      ))}
     </nav>
   );
 }

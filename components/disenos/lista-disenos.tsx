@@ -109,21 +109,23 @@ export function ListaDisenos({
 
   return (
     <div className="px-4 py-5 md:px-6 md:py-6">
-      <header className="mb-5 flex flex-wrap items-end gap-3">
+      <header className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end">
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold tracking-tight">Diseños</h1>
           <p className="text-muted-foreground mt-0.5 text-sm">
             Piezas diseñadas con el asistente: render 3D, despiece y archivos de corte.
           </p>
         </div>
-        <Button variant="outline" className="gap-1.5" onClick={() => setNuevoProyecto("")} disabled={nuevoProyecto !== null}>
-          <FolderKanban />
-          Nuevo proyecto
-        </Button>
-        <Button className="gap-1.5" onClick={nuevo} disabled={creando}>
-          {creando ? <Loader2 className="animate-spin" /> : <Plus />}
-          Nuevo diseño
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="h-10 gap-1.5" onClick={() => setNuevoProyecto("")} disabled={nuevoProyecto !== null}>
+            <FolderKanban />
+            Nuevo proyecto
+          </Button>
+          <Button className="h-10 gap-1.5" onClick={nuevo} disabled={creando}>
+            {creando ? <Loader2 className="animate-spin" /> : <Plus />}
+            Nuevo diseño
+          </Button>
+        </div>
       </header>
 
       {(proyectos.length > 0 || nuevoProyecto !== null) && (

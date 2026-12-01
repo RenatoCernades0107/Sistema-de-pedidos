@@ -47,32 +47,34 @@ export function ListaCotizaciones({
 
   return (
     <div className="px-4 py-5 md:px-6 md:py-6">
-      <header className="mb-5 flex flex-wrap items-end gap-3">
+      <header className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end">
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold tracking-tight">Cotizaciones</h1>
           <p className="text-muted-foreground mt-0.5 text-sm">
             Cada una tiene su cotización en Odoo.
           </p>
         </div>
-        {puedeAsistente && (
+        <div className="flex flex-wrap items-center gap-2">
+          {puedeAsistente && (
+            <Button
+              render={<Link href="/cotizaciones/asistente" />}
+              nativeButton={false}
+              variant="outline"
+              className="h-10 gap-1.5"
+            >
+              <MessageSquareText />
+              Asistente
+            </Button>
+          )}
           <Button
-            render={<Link href="/cotizaciones/asistente" />}
+            render={<Link href="/cotizaciones/nueva" />}
             nativeButton={false}
-            variant="outline"
-            className="gap-1.5"
+            className="h-10 gap-1.5"
           >
-            <MessageSquareText />
-            Asistente
+            <Plus />
+            Nueva cotización
           </Button>
-        )}
-        <Button
-          render={<Link href="/cotizaciones/nueva" />}
-          nativeButton={false}
-          className="gap-1.5"
-        >
-          <Plus />
-          Nueva cotización
-        </Button>
+        </div>
       </header>
 
       {!odooListo && <AvisoOdoo className="mb-4" />}
@@ -87,7 +89,7 @@ export function ListaCotizaciones({
             onChange={(e) => setConsulta(e.target.value)}
             placeholder="Cliente, RUC, referencia o producto…"
             aria-label="Filtrar cotizaciones"
-            className="pl-8"
+            className="h-10 pl-8"
           />
         </div>
         <div role="group" aria-label="Canal">
@@ -112,7 +114,7 @@ export function ListaCotizaciones({
       ) : (
         <>
           {/* Escritorio: tabla. */}
-          <div className="hidden overflow-hidden rounded-xl border md:block">
+          <div className="hidden overflow-x-auto rounded-xl border lg:block">
             <table className="w-full text-sm">
               <thead className="bg-muted/40 text-muted-foreground text-left text-xs">
                 <tr>
@@ -163,14 +165,14 @@ export function ListaCotizaciones({
           </div>
 
           {/* Celular: tarjetas. */}
-          <ul className="flex flex-col gap-2 md:hidden">
+          <ul className="flex flex-col gap-2 lg:hidden">
             {visibles.map((c) => (
               <li key={c.id}>
                 <Link
                   href={`/cotizaciones/${c.id}`}
                   className="bg-card hover:bg-muted/40 flex flex-col gap-1 rounded-xl border p-3"
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-primary text-sm font-medium">{referenciaDe(c)}</span>
                     <CanalBadge canal={c.canal} />
                     {c.sincronizacion !== "sincronizada" && (
@@ -178,7 +180,7 @@ export function ListaCotizaciones({
                     )}
                     <EstadoDeCotizacion cotizacion={c} />
                     {c.pedido && <PedidoBadge codigo={c.pedido.codigo} />}
-                    <span className="text-muted-foreground ml-auto text-xs">
+                    <span className="text-muted-foreground ml-auto text-xs whitespace-nowrap">
                       {diaMesTexto(momentoEnLima(c.creadoEn))}
                     </span>
                   </span>

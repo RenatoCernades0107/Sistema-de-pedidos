@@ -34,14 +34,15 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { EstadoVistaPedidos } from "@/components/estado-vista-pedidos";
 import { useNoLeidos } from "@/components/chat/use-no-leidos";
 
 /** El globo de "Chat": cuántos mensajes sin leer, con @ si alguno te menciona. */
-function GloboChat({ total, menciones }: { total: number; menciones: number }) {
+function GloboChat({ total, menciones, lateral }: { total: number; menciones: number; lateral?: boolean }) {
   if (total === 0) return null;
   return (
     <span
-      className="bg-primary text-primary-foreground tnum ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-2xs font-semibold"
+      className={cn("bg-primary text-primary-foreground tnum ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-2xs font-semibold", lateral && "max-xl:absolute max-xl:top-0 max-xl:right-0")}
       aria-label={`${total} sin leer${menciones ? `, te mencionaron` : ""}`}
     >
       {menciones > 0 && "@"}
@@ -59,6 +60,9 @@ const claseEnlaceLateral = (activo: boolean) =>
       ? "text-foreground font-medium"
       : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60",
   );
+
+const CLASE_LATERAL_COMPACTA =
+  "max-xl:min-h-12 max-xl:flex-col max-xl:justify-center max-xl:gap-1 max-xl:px-1 max-xl:py-1.5 max-xl:text-center max-xl:text-xs max-xl:leading-tight";
 
 /** Un elemento de la barra de abajo del celular. */
 const CLASE_TAB =
@@ -89,11 +93,13 @@ function EnlaceVista({
   pathname,
   noLeidos,
   onClick,
+  lateral,
 }: {
   vista: ConfigHerramienta;
   pathname: string;
   noLeidos: { total: number; menciones: number };
   onClick?: () => void;
+  lateral?: boolean;
 }) {
   const activo = enRuta(pathname, vista.href);
   const Icono = ICONOS_HERRAMIENTA[vista.href];
@@ -102,7 +108,7 @@ function EnlaceVista({
       href={vista.href}
       aria-current={activo ? "page" : undefined}
       onClick={onClick}
-      className={claseEnlaceLateral(activo)}
+      className={cn(claseEnlaceLateral(activo), lateral && CLASE_LATERAL_COMPACTA)}
     >
       <Icono
         className={cn(
@@ -110,8 +116,8 @@ function EnlaceVista({
           activo ? "text-primary" : "opacity-70",
         )}
       />
-      {vista.titulo}
-      {vista.href === "/chat" && <GloboChat {...noLeidos} />}
+      <span>{vista.titulo}</span>
+      {vista.href === "/chat" && <GloboChat {...noLeidos} lateral={lateral} />}
     </Link>
   );
 }
@@ -194,13 +200,13 @@ export function AppShell({
 
       <div className="flex flex-1">
         {/* Sidebar */}
-        <aside className="bg-sidebar hidden w-56 shrink-0 border-r p-3 md:block print:hidden">
+        <aside className="bg-sidebar hidden w-26 shrink-0 border-r p-2 md:block xl:w-56 xl:p-3 print:hidden">
           <nav aria-label="Menú principal" className="flex flex-col gap-0.5">
             {permisos.crearPedido && (
               <Button
                 render={<Link href="/pedidos/nuevo" />}
                 nativeButton={false}
-                className="mt-1 mb-3 w-full justify-start gap-2"
+                className="mt-1 mb-3 w-full gap-2 max-xl:h-auto max-xl:min-h-12 max-xl:flex-col max-xl:gap-1 max-xl:px-1 max-xl:text-xs xl:justify-start"
               >
                 <Plus className="size-4" />
                 Nuevo pedido
@@ -212,7 +218,7 @@ export function AppShell({
             <Link
               href={RUTA_PEDIDOS}
               aria-current={pathname === RUTA_PEDIDOS ? "page" : undefined}
-              className={claseEnlaceLateral(pedidosActivo)}
+              className={cn(claseEnlaceLateral(pedidosActivo), CLASE_LATERAL_COMPACTA)}
             >
               {pedidosActivo && (
                 <motion.span
@@ -231,8 +237,8 @@ export function AppShell({
                   pedidosActivo ? "text-primary" : "opacity-70",
                 )}
               />
-              Pedidos
-              <span className="tnum text-muted-foreground ml-auto text-xs">
+              <span>Pedidos</span>
+              <span className="tnum text-muted-foreground ml-auto text-xs max-xl:sr-only">
                 {activos}
               </span>
             </Link>
@@ -241,7 +247,7 @@ export function AppShell({
             {grupos.map((g) => (
               <div key={g.id} className="flex flex-col gap-0.5">
                 {g.titulo && (
-                  <p className="eyebrow px-2.5 pt-5 pb-2">{g.titulo}</p>
+                  <p className="eyebrow px-2.5 pt-5 pb-2 max-xl:px-0 max-xl:text-center">{g.titulo}</p>
                 )}
                 {g.vistas.map((h) => (
                   <EnlaceVista
@@ -249,6 +255,7 @@ export function AppShell({
                     vista={h}
                     pathname={pathname}
                     noLeidos={noLeidos}
+                    lateral
                   />
                 ))}
               </div>
@@ -262,7 +269,7 @@ export function AppShell({
           tabIndex={-1}
           className="min-w-0 flex-1 pb-20 md:pb-0 print:pb-0"
         >
-          {children}
+          <EstadoVistaPedidos>{children}</EstadoVistaPedidos>
         </main>
       </div>
 

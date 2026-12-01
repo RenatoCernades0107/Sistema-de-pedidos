@@ -683,6 +683,10 @@ export const alcanceDe = (permisos: PermisosRol, pedido: unknown): Alcance =>
 export const rutaAlcance = (permisos: PermisosRol, a: Alcance) =>
   a === permisos.alcances[0] ? RUTA_PEDIDOS : `${RUTA_PEDIDOS}?ver=${a}`;
 
+/** El detalle puede volver al alcance desde el que se abrió. */
+export const rutaDetalleDesdeLista = (codigo: string, desde?: Alcance) =>
+  `${RUTA_PEDIDOS}/${codigo}${desde ? `?desde=${desde}` : ""}`;
+
 /* ── Vistas del menú ──
    Las pantallas que, además de Pedidos, cuelgan del menú. Están aquí, y no
    escritas en el JSX de la navegación, porque las leen tres sitios: la barra

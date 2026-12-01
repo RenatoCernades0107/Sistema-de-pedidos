@@ -1,9 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { TIPOS_ALMACEN, type Almacen } from "@/lib/almacenes";
 import { money } from "@/lib/formato";
+import type { ProductoInventario } from "@/lib/inventario";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Campo } from "@/components/ui/campo";
 import { Input } from "@/components/ui/input";
@@ -153,6 +156,83 @@ export function DialogoPrecio({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function stockEn(stock: ProductoInventario["stock"], almacenId: string | null) {
+  if (!stock) return null;
+  return almacenId === null ? stock.total : (stock.porAlmacen[almacenId] ?? 0);
+}
+
+/** Una fila para pantallas angostas, con la disponibilidad junto al producto. */
+export function TarjetaInventario({
+  producto,
+  titulo,
+  detalle,
+  almacen,
+  enCamino,
+  verPrecio,
+  alEditarPrecio,
+  alVerKardex,
+  children,
+}: {
+  producto: ProductoInventario;
+  titulo: string;
+  detalle?: string;
+  almacen: Almacen | null;
+  enCamino?: Record<string, number>;
+  verPrecio: boolean;
+  alEditarPrecio?: () => void;
+  alVerKardex?: (k: PedidoKardex) => void;
+  children?: React.ReactNode;
+}) {
+  const stock = stockEn(producto.stock, almacen?.id ?? null);
+  const transito = almacen
+    ? (enCamino?.[almacen.id] ?? 0)
+    : Object.values(enCamino ?? {}).reduce((total, n) => total + n, 0);
+  const fuera = almacen ? 0 : (producto.stock?.fuera ?? 0);
+
+  return (
+    <li className="flex flex-col gap-2 px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 basis-40 grow">
+          <p className="break-words text-sm font-medium">{titulo}</p>
+          {detalle && <p className="text-muted-foreground text-xs">{detalle}</p>}
+          <CodigoConKardex
+            productoId={producto.productoId}
+            codigo={producto.codigo}
+            titulo={producto.nombre}
+            alVerKardex={alVerKardex}
+            className="min-h-8"
+          />
+        </div>
+        <div className="min-w-0 max-w-40 text-right">
+          <p className="text-muted-foreground break-words text-xs">{almacen?.nombre ?? "Stock total"}</p>
+          <p className={cn("tnum text-sm font-semibold", stock === null && "text-muted-foreground", stock !== null && stock < 0 && "text-destructive")}>
+            {stock === null ? "Sin dato de Odoo" : cantidad(stock)}
+          </p>
+          {fuera !== 0 && <p className="text-muted-foreground tnum text-xs">{cantidad(fuera)} en ubicación anterior</p>}
+          {transito > 0 && (
+            <p className="text-st-en_transito tnum text-xs">+{cantidad(transito)} en camino</p>
+          )}
+        </div>
+      </div>
+      {(children || verPrecio || alEditarPrecio) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {children}
+          {verPrecio && (
+            <span className="text-muted-foreground tnum ml-auto text-xs">
+              Precio {producto.precio === null ? "—" : money(producto.precio)}
+            </span>
+          )}
+          {alEditarPrecio && (
+            <Button variant="ghost" size="icon" className="size-10" aria-label={`Cambiar el precio de ${producto.codigo}`} onClick={alEditarPrecio}>
+              <Pencil />
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 

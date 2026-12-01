@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CeldasStock, CodigoConKardex, DialogoPrecio, EncabezadosStock, type PedidoKardex, type PermisosAlmacen } from "./comun";
+import { CeldasStock, CodigoConKardex, DialogoPrecio, EncabezadosStock, stockEn, TarjetaInventario, type PedidoKardex, type PermisosAlmacen } from "./comun";
 
 const TODAS = "__todas";
 
@@ -68,6 +68,7 @@ export function TablaAccesorios({
   accesorios,
   categorias,
   almacenes,
+  almacenStock,
   permisos,
   conFuera,
   enCamino = {},
@@ -76,6 +77,7 @@ export function TablaAccesorios({
   accesorios: AccesorioInventario[];
   categorias: CategoriaAccesorio[];
   almacenes: Almacen[];
+  almacenStock: Almacen | null;
   permisos: PermisosAlmacen;
   conFuera: boolean;
   /** Lo que viene en camino a cada almacén, por producto. */
@@ -89,18 +91,19 @@ export function TablaAccesorios({
   const [agregando, setAgregando] = useState(false);
   const [editandoCategorias, setEditandoCategorias] = useState(false);
   const [, iniciar] = useTransition();
-  const activos = almacenes.filter((a) => a.activo);
+  const almacenesVisibles = almacenStock ? [almacenStock] : almacenes.filter((a) => a.activo);
+  const almacenId = almacenStock?.id ?? null;
 
   const visibles = useMemo(() => {
     const palabras = texto.split(/\s+/).map(compactar).filter(Boolean);
     return accesorios.filter((a) => {
       if (!a.activo) return false;
       if (categoria && a.categoriaId !== categoria) return false;
-      if (conStock && !(a.stock && a.stock.total > 0)) return false;
+      if (conStock && (stockEn(a.stock, almacenId) ?? 0) <= 0) return false;
       const donde = compactar(`${a.codigo} ${a.nombre} ${a.categoria}`);
       return palabras.every((p) => donde.includes(p));
     });
-  }, [accesorios, texto, categoria, conStock]);
+  }, [accesorios, texto, categoria, conStock, almacenId]);
 
   const porCategoria = useMemo(
     () =>
@@ -131,7 +134,7 @@ export function TablaAccesorios({
         </div>
         <SelectorCategoria categorias={categorias} valor={categoria} alCambiar={setCategoria} conTodas className="w-full sm:w-52" />
         {permisos.gestionarStock && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" className="gap-1.5" onClick={() => setEditandoCategorias(true)}>
               <Tags className="size-4" />
               Categorías
@@ -167,13 +170,38 @@ export function TablaAccesorios({
               {lista.length} {lista.length === 1 ? "accesorio" : "accesorios"} · códigos nuevos {c.prefijo}…
             </span>
           </header>
-          <div className="overflow-x-auto">
+          <ul className="divide-y lg:hidden">
+            {lista.map((a) => (
+              <TarjetaInventario
+                key={a.id}
+                producto={a}
+                titulo={a.nombre}
+                detalle={a.unidad?.toLowerCase()}
+                almacen={almacenStock}
+                enCamino={a.productoId ? enCamino[a.productoId] : undefined}
+                verPrecio={permisos.verPrecios}
+                alEditarPrecio={permisos.editarPrecios && a.productoId ? () => setPreciando(a) : undefined}
+                alVerKardex={alVerKardex}
+              >
+                {permisos.gestionarStock && (
+                  <SelectorCategoria
+                    categorias={categorias}
+                    valor={a.categoriaId}
+                    alCambiar={(id) => id && id !== a.categoriaId && moverDeCategoria(a, id)}
+                    etiqueta={`Categoría de ${a.codigo}`}
+                    className="h-10 w-44 max-w-full"
+                  />
+                )}
+              </TarjetaInventario>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto lg:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-muted-foreground text-left text-xs">
                   <th className="px-4 py-2 font-medium">Código</th>
                   <th className="px-2 py-2 font-medium">Accesorio</th>
-                  <EncabezadosStock almacenes={activos} conFuera={conFuera} />
+                  <EncabezadosStock almacenes={almacenesVisibles} conFuera={conFuera} />
                   {permisos.verPrecios && <th className="px-2 py-2 text-right font-medium">Precio</th>}
                   {permisos.gestionarStock && <th className="px-2 py-2 font-medium">Categoría</th>}
                   {permisos.editarPrecios && <th className="w-10" />}
@@ -183,13 +211,13 @@ export function TablaAccesorios({
                 {lista.map((a) => (
                   <tr key={a.id} className="border-t">
                     <td className="px-4 py-2">
-<CodigoConKardex productoId={a.productoId} codigo={a.codigo} titulo={a.nombre} alVerKardex={alVerKardex} />
+                      <CodigoConKardex productoId={a.productoId} codigo={a.codigo} titulo={a.nombre} alVerKardex={alVerKardex} />
                     </td>
                     <td className="min-w-48 px-2 py-2">
                       {a.nombre}
                       {a.unidad && <span className="text-muted-foreground ml-1.5 text-xs">({a.unidad.toLowerCase()})</span>}
                     </td>
-                    <CeldasStock stock={a.stock} almacenes={activos} conFuera={conFuera} enCamino={a.productoId ? enCamino[a.productoId] : undefined} />
+                    <CeldasStock stock={a.stock} almacenes={almacenesVisibles} conFuera={conFuera} enCamino={a.productoId ? enCamino[a.productoId] : undefined} />
                     {permisos.verPrecios && (
                       <td className="tnum px-2 py-2 text-right whitespace-nowrap">{a.precio === null ? "—" : money(a.precio)}</td>
                     )}
