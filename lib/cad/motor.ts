@@ -12,6 +12,7 @@
  */
 
 import { medir } from "../tiempos";
+import { PARAMETRO_CONTORNO, PARAMETRO_DATOS_CONTORNO, PLANTILLA_LOGO, esIdContorno } from "./contornos";
 import type {
   CopiasSolo,
   OpcionesDxf,
@@ -157,6 +158,28 @@ async function json<T>(res: Response): Promise<T> {
 
 const post = (cuerpo: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(cuerpo) });
 
+/**
+ * Los parámetros tal como los necesita el motor. La plantilla «logo» guarda solo
+ * el id de su contorno: aquí se le añaden los trazos (`contorno_datos`), que el
+ * motor no puede leer de la base. Lo que mande el navegador en `contorno_datos`
+ * se descarta siempre.
+ */
+async function paraMotor(plantilla: string, parametros: ParametrosCad): Promise<ParametrosCad> {
+  if (plantilla !== PLANTILLA_LOGO) return parametros;
+  const resto = { ...parametros };
+  delete resto[PARAMETRO_DATOS_CONTORNO];
+  const id = resto[PARAMETRO_CONTORNO];
+  if (typeof id !== "string" || !esIdContorno(id)) return resto;
+  // Import dinámico: Supabase solo se carga para esta plantilla.
+  const { contornoPorId } = await import("./libre-servidor");
+  const contorno = await contornoPorId(id);
+  if (!contorno) {
+    const mensaje = "El contorno del logo ya no está disponible. Vuelve a extraerlo del plano.";
+    throw new ErrorMotorCad(mensaje, "parametros_invalidos", 422, [{ campo: PARAMETRO_CONTORNO, mensaje }]);
+  }
+  return { ...resto, [PARAMETRO_DATOS_CONTORNO]: JSON.stringify(contorno) };
+}
+
 export async function listarPlantillas(): Promise<PlantillaCad[]> {
   // Las plantillas casi nunca cambian: se guardan 10 minutos en la caché de datos
   // de Next en vez de ir al motor (un servicio en AWS, a veces frío) en cada
@@ -181,7 +204,9 @@ export async function generarDiseno(
   plantilla: string,
   parametros: ParametrosCad,
 ): Promise<ResultadoGeneracion> {
-  return json<ResultadoGeneracion>(await peticion("/generar", post({ plantilla, parametros })));
+  return json<ResultadoGeneracion>(
+    await peticion("/generar", post({ plantilla, parametros: await paraMotor(plantilla, parametros) })),
+  );
 }
 
 /** El despiece acostado, en mm, listo para la cortadora. */
@@ -194,7 +219,12 @@ export async function exportarDxf(
 ): Promise<ArrayBuffer> {
   const res = await peticion(
     "/dxf",
-    post({ plantilla, parametros, ...(opciones ? { opciones } : {}), ...(solo && Object.keys(solo).length ? { solo } : {}) }),
+    post({
+      plantilla,
+      parametros: await paraMotor(plantilla, parametros),
+      ...(opciones ? { opciones } : {}),
+      ...(solo && Object.keys(solo).length ? { solo } : {}),
+    }),
   );
   return res.arrayBuffer();
 }
@@ -204,7 +234,7 @@ export async function exportarStep(
   plantilla: string,
   parametros: ParametrosCad,
 ): Promise<ArrayBuffer> {
-  const res = await peticion("/step", post({ plantilla, parametros }));
+  const res = await peticion("/step", post({ plantilla, parametros: await paraMotor(plantilla, parametros) }));
   return res.arrayBuffer();
 }
 
@@ -220,7 +250,7 @@ export async function exportarDxfPlanchas(
 ): Promise<ArrayBuffer> {
   const res = await peticion(
     "/dxf/planchas",
-    post({ plantilla, parametros, planchas, ...(opciones ? { opciones } : {}) }),
+    post({ plantilla, parametros: await paraMotor(plantilla, parametros), planchas, ...(opciones ? { opciones } : {}) }),
   );
   return res.arrayBuffer();
 }

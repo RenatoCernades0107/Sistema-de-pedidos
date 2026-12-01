@@ -27,11 +27,11 @@ espesor; `ubicar(origen, dir_u, dir_normal)` lo coloca en el conjunto armado
 from __future__ import annotations
 
 import math as _math
-import re as _re
 from typing import Iterable as _Iterable, Sequence as _Sequence
 
 from build123d import Edge as _Edge, Face as _Face, Location as _Location, Vector as _Vector, Wire as _Wire
 
+from motor.plantillas.contorno import caras_de_trazos as _caras_de_trazos
 from motor.plantillas.base import (
     Pieza,
     cara_poligono as _cara_poligono,
@@ -140,11 +140,6 @@ pi = _math.pi
 #: nombre → {ancho_mm, alto_mm, trazos}. Los pone el proceso hijo antes de ejecutar el código.
 _CONTORNOS: dict[str, dict] = {}
 
-#: Muestras por contorno para decidir qué trazo está dentro de cuál.
-_MUESTRAS = 48
-_TOL = 1e-6
-_TOKEN = _re.compile(r"[MLCZ]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
-
 
 def _fijar_contornos(contornos: dict) -> None:
     """Deja disponibles los contornos del diseño (lo llama el proceso hijo, no el código del usuario)."""
@@ -166,77 +161,6 @@ def medidas_de_contorno(nombre: str) -> tuple[float, float]:
     return float(c["ancho_mm"]), float(c["alto_mm"])
 
 
-def _aristas_de_trazo(d: str) -> list[_Edge]:
-    """Las aristas de un trazo `d` de SVG con `M`, `L`, `C` y `Z` (en mm)."""
-    fichas = _TOKEN.findall(d)
-    aristas: list[_Edge] = []
-    i = 0
-    inicio = actual = None
-
-    def numeros(n: int) -> list[float]:
-        nonlocal i
-        if i + n > len(fichas):
-            raise ValueError("Un trazo del contorno está incompleto.")
-        valores = [float(f) for f in fichas[i : i + n]]
-        i += n
-        return valores
-
-    def unir(destino: tuple[float, float]) -> None:
-        nonlocal actual
-        if _math.hypot(destino[0] - actual[0], destino[1] - actual[1]) > _TOL:
-            aristas.append(_Edge.make_line(_Vector(*actual, 0), _Vector(*destino, 0)))
-        actual = destino
-
-    while i < len(fichas):
-        ficha = fichas[i]
-        i += 1
-        if ficha == "M":
-            x, y = numeros(2)
-            inicio = actual = (x, y)
-        elif actual is None:
-            raise ValueError("Un trazo del contorno no empieza con M.")
-        elif ficha == "L":
-            x, y = numeros(2)
-            unir((x, y))
-        elif ficha == "C":
-            x1, y1, x2, y2, x, y = numeros(6)
-            aristas.append(
-                _Edge.make_bezier(_Vector(*actual, 0), _Vector(x1, y1, 0), _Vector(x2, y2, 0), _Vector(x, y, 0))
-            )
-            actual = (x, y)
-        elif ficha == "Z":
-            unir(inicio)
-        else:
-            raise ValueError(f"Un trazo del contorno trae «{ficha}» donde se esperaba una orden.")
-    return aristas
-
-
-def _poligono_de(alambre: _Wire) -> list[tuple[float, float]]:
-    puntos = []
-    for k in range(_MUESTRAS):
-        p = alambre.position_at(k / _MUESTRAS)
-        puntos.append((p.X, p.Y))
-    return puntos
-
-
-def _area_poligono(pts: list[tuple[float, float]]) -> float:
-    n = len(pts)
-    return abs(sum(pts[k][0] * pts[(k + 1) % n][1] - pts[(k + 1) % n][0] * pts[k][1] for k in range(n))) / 2
-
-
-def _dentro(punto: tuple[float, float], pts: list[tuple[float, float]]) -> bool:
-    """Punto en polígono (par-impar)."""
-    x, y = punto
-    dentro = False
-    n = len(pts)
-    for k in range(n):
-        x0, y0 = pts[k]
-        x1, y1 = pts[(k + 1) % n]
-        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
-            dentro = not dentro
-    return dentro
-
-
 def caras_de_contorno(nombre: str) -> list[_Face]:
     """
     Las caras planas (en XY, en mm) de un logo guardado con el diseño, de izquierda
@@ -244,35 +168,4 @@ def caras_de_contorno(nombre: str) -> list[_Face]:
     traen el suyo). Un logo de varias formas (como «)(») devuelve varias caras:
     haz una pieza con cada una. Las curvas son las del dibujo original.
     """
-    c = _contorno(nombre)
-    cerrados: list[_Wire] = []
-    for d in c["trazos"]:
-        aristas = _aristas_de_trazo(d)
-        if len(aristas) >= 1:
-            cerrados.append(_Wire(aristas))
-    if not cerrados:
-        raise ValueError(f"El contorno «{nombre}» no tiene formas cerradas.")
-
-    poligonos = [_poligono_de(a) for a in cerrados]
-    areas = [_area_poligono(p) for p in poligonos]
-    # Quién contiene a quién: la profundidad par es una forma exterior, la impar un agujero.
-    contenedores = [
-        [j for j in range(len(cerrados)) if j != i and areas[j] > areas[i] and _dentro(poligonos[i][0], poligonos[j])]
-        for i in range(len(cerrados))
-    ]
-    agujeros: dict[int, list[_Wire]] = {}
-    exteriores: list[int] = []
-    for i, cont in enumerate(contenedores):
-        if len(cont) % 2 == 0:
-            exteriores.append(i)
-            agujeros.setdefault(i, [])
-        else:
-            # El agujero es del contenedor más pequeño (el más cercano).
-            padre = min(cont, key=lambda j: areas[j])
-            agujeros.setdefault(padre, []).append(cerrados[i])
-
-    caras = []
-    for i in sorted(exteriores, key=lambda k: min(p[0] for p in poligonos[k])):
-        cara = _orientar(_Face(cerrados[i]))
-        caras.append(_con_agujeros(cara, agujeros.get(i, [])) if agujeros.get(i) else cara)
-    return caras
+    return _caras_de_trazos(_contorno(nombre)["trazos"])

@@ -110,6 +110,21 @@ plantilla:
   pasa a aviso (el conjunto cambia de medidas a propósito).
 - Un valor fuera de rango o una clave mal formada: 422 con `campo` = la clave.
 
+### Plantilla `logo` (logo corpóreo desde un contorno)
+Arma un logo a partir de un contorno sacado de un PDF (`extraer_contorno_pdf`,
+tabla `cad_contornos`): por cada forma exterior, `frontal_<n>`, `lateral_<n>` y,
+con `con_fondo`, `fondo_<n>`.
+
+- `contorno` es el **id** del contorno guardado. Los trazos viajan aparte, en
+  `contorno_datos` (JSON `{ancho_mm, alto_mm, trazos}`): no salen en el esquema
+  ni en `parametros`, porque el motor no lee la base. Los añade la app en cada
+  pedido (`paraMotor` en `lib/cad/motor.ts`), y descarta los que mande el
+  navegador. Sin datos, un `contorno` distinto de `"muestra"` da 422 en `contorno`.
+- La tira lateral se corta plana (`perímetro × profundidad`: así sale en el
+  despiece, el DXF y el costo) y en el 3D se arma curvada, como una pared por
+  dentro del borde (`Pieza.armado`). Una forma con agujeros lleva también la
+  pared de cada agujero. Si la tira mide más de 2440 mm, da el aviso `tira_larga`.
+
 ## `POST /dxf`
 Entrada: la de `/generar` más `"opciones": { "kerf_mm": 0, "separacion_mm": 5 }`
 (opcional). Devuelve `application/dxf`: todas las piezas acostadas, sin

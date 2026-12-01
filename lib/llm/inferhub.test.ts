@@ -744,3 +744,28 @@ describe("modelo sin visión", () => {
     expect(segundo).toContain("no puede verla");
   });
 });
+
+describe("modelo sin visión e imágenes de herramientas", () => {
+  it("también cambia las imágenes de las herramientas por una nota (no da por revisado el contorno)", async () => {
+    fetchFalso
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "model 'mv/x' does not accept image input" } }), { status: 400 }))
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Ok" }, "stop"), "[DONE]")]));
+
+    await todos({
+      ...PETICION,
+      mensajes: [
+        { rol: "usuario", contenido: "saca el logo" },
+        {
+          rol: "asistente",
+          contenido: "",
+          llamadas: [{ id: "c1", nombre: "extraer_contorno_pdf", argumentos: {} }],
+        },
+        { rol: "herramienta", idLlamada: "c1", contenido: '{"ok":true}', imagenes: ["data:image/jpeg;base64,AAAA"] },
+      ],
+    });
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    const segundo = String(fetchFalso.mock.calls[1][1]?.body);
+    expect(segundo).not.toContain("image_url");
+    expect(segundo).toContain("no puede verlas");
+  });
+});

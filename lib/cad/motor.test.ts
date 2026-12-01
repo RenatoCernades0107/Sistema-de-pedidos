@@ -8,6 +8,9 @@ import {
   obtenerPlantilla,
 } from "./motor";
 
+const contornoPorId = vi.fn();
+vi.mock("./libre-servidor", () => ({ contornoPorId: (id: string) => contornoPorId(id) }));
+
 const fetchFalso = vi.fn<typeof fetch>();
 
 const respuesta = (cuerpo: unknown, status = 200) =>
@@ -40,6 +43,7 @@ async function errorDe(promesa: Promise<unknown>): Promise<ErrorMotorCad> {
 
 beforeEach(() => {
   fetchFalso.mockReset();
+  contornoPorId.mockReset();
   vi.stubGlobal("fetch", fetchFalso);
   vi.stubEnv("CAD_API_BASE_URL", "http://motor.test/");
   vi.stubEnv("CAD_API_KEY", "clave-secreta");
@@ -226,5 +230,46 @@ describe("exportaciones", () => {
     );
     const e = await errorDe(exportarDxf("caja", {}));
     expect(e.codigo).toBe("geometria");
+  });
+});
+
+describe("plantilla logo: los datos del contorno", () => {
+  const ID = "3f1c2a4e-0b7d-4c1e-9a55-2b8f6d0e1a23";
+  const CONTORNO = { ancho_mm: 400, alto_mm: 430, trazos: ["M 0 0 L 10 0 L 10 10 Z"] };
+
+  it("añade los trazos del contorno guardado a cada pedido al motor", async () => {
+    contornoPorId.mockResolvedValue(CONTORNO);
+    fetchFalso.mockImplementation(async () => respuesta({}));
+    await generarDiseno("logo", { contorno: ID, profundidad: 50 });
+    await exportarDxf("logo", { contorno: ID });
+    await exportarStep("logo", { contorno: ID });
+    expect(contornoPorId).toHaveBeenCalledWith(ID);
+    for (const n of [0, 1, 2]) {
+      const { parametros } = llamada(n).cuerpo;
+      expect(parametros.contorno).toBe(ID);
+      expect(JSON.parse(parametros.contorno_datos)).toEqual(CONTORNO);
+    }
+  });
+
+  it("descarta los datos que mande el navegador", async () => {
+    fetchFalso.mockResolvedValue(respuesta({}));
+    await generarDiseno("logo", { contorno: "muestra", contorno_datos: '{"trazos":["M 0 0 Z"]}' });
+    expect(llamada().cuerpo.parametros).toEqual({ contorno: "muestra" });
+    expect(contornoPorId).not.toHaveBeenCalled();
+  });
+
+  it("un contorno que ya no existe es un error del campo, sin llamar al motor", async () => {
+    contornoPorId.mockResolvedValue(null);
+    const e = await errorDe(generarDiseno("logo", { contorno: ID }));
+    expect(e.estado).toBe(422);
+    expect(e.errores?.[0].campo).toBe("contorno");
+    expect(fetchFalso).not.toHaveBeenCalled();
+  });
+
+  it("otras plantillas no se tocan", async () => {
+    fetchFalso.mockResolvedValue(respuesta({}));
+    await generarDiseno("caja", { contorno: ID, contorno_datos: "x" });
+    expect(llamada().cuerpo.parametros).toEqual({ contorno: ID, contorno_datos: "x" });
+    expect(contornoPorId).not.toHaveBeenCalled();
   });
 });

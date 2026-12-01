@@ -522,21 +522,35 @@ const SIN_IMAGENES = /does not accept image|image input|no admite im[aá]genes/i
 const esImagen = (p: ParteLlm) => p.tipo === "imagen";
 
 function tieneImagenes(peticion: PeticionChat): boolean {
-  return peticion.mensajes.some((m) => m.rol === "usuario" && Array.isArray(m.contenido) && m.contenido.some(esImagen));
+  return peticion.mensajes.some(
+    (m) =>
+      (m.rol === "usuario" && Array.isArray(m.contenido) && m.contenido.some(esImagen)) ||
+      (m.rol === "herramienta" && !!m.imagenes?.length),
+  );
 }
 
-/** Las mismas conversaciones con cada imagen cambiada por una nota de texto. */
-function sinImagenes(mensajes: MensajeLlm[]): MensajeLlm[] {
-  return mensajes.map((m) =>
-    m.rol === "usuario" && Array.isArray(m.contenido)
-      ? {
-          ...m,
-          contenido: m.contenido.map((p): ParteLlm =>
-            esImagen(p) ? { tipo: "texto", texto: "[Imagen adjunta: este modelo no puede verla.]" } : p,
-          ),
-        }
-      : m,
-  );
+/** Lo que lee un modelo sin visión en lugar de las imágenes de una herramienta. */
+export const NOTA_IMAGEN_HERRAMIENTA =
+  "[Esta herramienta devolvió imágenes, pero este modelo no puede verlas: no des por revisado lo que había que mirar " +
+  "en ellas (un contorno, un render). Comprueba las medidas y dile a la persona que lo revise en la vista previa.]";
+
+/** Las mismas conversaciones con cada imagen cambiada por una nota de texto (también las de las herramientas). */
+export function sinImagenes(mensajes: MensajeLlm[]): MensajeLlm[] {
+  return mensajes.map((m): MensajeLlm => {
+    if (m.rol === "usuario" && Array.isArray(m.contenido)) {
+      return {
+        ...m,
+        contenido: m.contenido.map((p): ParteLlm =>
+          esImagen(p) ? { tipo: "texto", texto: "[Imagen adjunta: este modelo no puede verla.]" } : p,
+        ),
+      };
+    }
+    if (m.rol === "herramienta" && m.imagenes?.length) {
+      return { rol: "herramienta", idLlamada: m.idLlamada, contenido: `${m.contenido}
+${NOTA_IMAGEN_HERRAMIENTA}` };
+    }
+    return m;
+  });
 }
 
 async function* unIntento(

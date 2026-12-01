@@ -19,6 +19,17 @@ describe("planos con varios productos", () => {
   });
 });
 
+describe("logos de un plano", () => {
+  it("con o sin diseño libre: extraer, revisar la superposición y usar la plantilla logo", () => {
+    for (const libre of [false, true]) {
+      const p = promptDeTurno(null, { disenoLibre: libre });
+      for (const clave of ["extraer_contorno_pdf", "alto_mm", "ROJO", "`logo`", "parametros.contorno", "incluir_trazos"]) {
+        expect(p).toContain(clave);
+      }
+    }
+  });
+});
+
 describe("prompt del diseño libre", () => {
   it("sin la bandera dice que no está disponible y no explica el sandbox", () => {
     const p = promptDeTurno(null);

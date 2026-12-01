@@ -23,7 +23,17 @@ export type EventoChat =
   | { tipo: "texto"; delta: string }
   /** El asistente empezó o terminó de usar una herramienta. */
   | { tipo: "herramienta"; nombre: string; estado: "inicio" }
-  | { tipo: "herramienta"; nombre: string; estado: "fin"; ok: boolean; resumen?: string }
+  | {
+      tipo: "herramienta";
+      nombre: string;
+      estado: "fin";
+      ok: boolean;
+      resumen?: string;
+      /** Una imagen para la ficha (ruta en `cad_adjuntos`): el contorno extraído sobre el plano. */
+      imagen?: string;
+      /** Algo que mirar aunque saliera bien: la ficha va en ámbar. */
+      aviso?: string;
+    }
   /** `generar_diseno` salió bien y ya está guardado: el visor tiene que mostrarlo. */
   | {
       tipo: "diseno";

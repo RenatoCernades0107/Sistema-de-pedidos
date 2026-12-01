@@ -788,8 +788,10 @@ describe("diseño libre", () => {
     expect(r.ok).toBe(false);
     const { error } = leer(r.contenido);
     expect(error).toMatchObject({ codigo: "sandbox_no_disponible", causa: "ruta_inexistente" });
-    expect(error.mensaje).toContain("No reintentes");
-    expect(r.resumen).toBe("Diseño libre no disponible");
+    expect(error.mensaje).toContain("No vuelvas a llamarlo");
+    // Le ofrece la salida que no depende del sandbox.
+    expect(error.mensaje).toContain("«logo»");
+    expect(r.resumen).toBe("Diseño libre no disponible · tiene mal configurada la dirección");
 
     const otra = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, deps);
     expect(leer(otra.contenido).error.codigo).toBe("demasiados_intentos");
@@ -809,6 +811,17 @@ describe("diseño libre", () => {
     const r = await ejecutarHerramienta("ver_render", {}, deps);
     expect(leer(r.contenido).error.codigo).toBe("sandbox_no_disponible");
     expect(l.intentos.n).toBe(MAX_INTENTOS_LIBRE);
+  });
+
+  it("un pedido demasiado grande (413) no es que el sandbox esté caído: deja seguir", async () => {
+    const l = depsLibre({
+      ejecutarCodigo: vi.fn(async () => {
+        throw Object.assign(new Error("El pedido es demasiado grande para el sandbox."), { codigo: "muy_grande", estado: 413 });
+      }),
+    });
+    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias({ libre: l }));
+    expect(leer(r.contenido).error.codigo).toBe("muy_grande");
+    expect(l.intentos.n).toBeLessThan(MAX_INTENTOS_LIBRE);
   });
 
   it("corta tras el máximo de intentos del turno", async () => {
@@ -958,11 +971,21 @@ describe("extraer_contorno_pdf", () => {
     nombre: "hurley",
     ancho_mm: 3470,
   };
-  const bien = { ok: true as const, anchoMm: 3470, altoMm: 830, trazos: 2, segmentos: 120, previsualizacion: "data:image/png;base64,iVBOR" };
+  const SUPERPUESTA = "data:image/jpeg;base64,/9j/SUPER";
+  const SILUETA = "data:image/png;base64,iVBOR";
+  const bien = {
+    ok: true as const,
+    anchoMm: 3470,
+    altoMm: 830,
+    trazos: 2,
+    segmentos: 120,
+    imagenes: [SUPERPUESTA, SILUETA],
+    imagenRuta: "00000000-0000-4000-8000-000000000000/00000000-0000-4000-8000-000000000001.jpg",
+  };
 
-  it("pasa la petición a quien extrae, devuelve la medida y la imagen, y dice cómo usarlo", async () => {
+  it("pasa la petición a quien extrae, devuelve la medida y las imágenes, y dice cómo usarlo con la plantilla logo", async () => {
     const extraerContorno = vi.fn(async () => bien);
-    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ libre: depsLibre({ extraerContorno }) }));
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ extraerContorno }));
     expect(r.ok).toBe(true);
     expect(extraerContorno).toHaveBeenCalledWith({
       adjunto: "plano.pdf",
@@ -972,29 +995,76 @@ describe("extraer_contorno_pdf", () => {
       anchoMm: 3470,
       incluirTrazos: undefined,
     });
-    expect(r.imagenes).toEqual([bien.previsualizacion]);
+    expect(r.imagenes).toEqual([SUPERPUESTA, SILUETA]);
+    expect(r.imagenChat).toBe(bien.imagenRuta);
+    expect(r.aviso).toBeUndefined();
     const datos = leer(r.contenido);
     expect(datos).toMatchObject({ nombre: "hurley", ancho_mm: 3470, alto_mm: 830 });
-    expect(datos.uso).toContain('caras_de_contorno("hurley")');
+    expect(datos.uso.plantilla_logo).toContain('"logo"');
+    expect(datos.uso.plantilla_logo).toContain('"hurley"');
+    // Sin diseño libre no se le enseña el código.
+    expect(datos.uso.diseno_libre).toBeUndefined();
+    expect(datos.nota).toContain("ROJO");
     expect(r.contenido).not.toContain("iVBOR");
     expect(r.resumen).toContain("3470");
   });
 
+  it("con diseño libre también dice cómo pedirlo desde el código", async () => {
+    const r = await ejecutarHerramienta(
+      "extraer_contorno_pdf",
+      args,
+      dependencias({ extraerContorno: vi.fn(async () => bien), libre: depsLibre() }),
+    );
+    expect(leer(r.contenido).uso.diseno_libre).toContain('caras_de_contorno("hurley")');
+  });
+
+  it("si el alto no coincide con la cota del plano, avisa (al modelo y en la ficha)", async () => {
+    const extraerContorno = vi.fn(async () => ({ ...bien, anchoMm: 400, altoMm: 376.413 }));
+    const r = await ejecutarHerramienta(
+      "extraer_contorno_pdf",
+      { ...args, ancho_mm: 400, alto_mm: 430 },
+      dependencias({ extraerContorno }),
+    );
+    expect(r.ok).toBe(true);
+    const datos = leer(r.contenido);
+    expect(datos.alto_segun_plano_mm).toBe(430);
+    expect(datos.aviso).toContain("430");
+    expect(datos.aviso).toContain("376.413");
+    expect(r.aviso).toBe(datos.aviso);
+    expect(r.resumen).toContain("el plano dice 430");
+  });
+
+  it("si el alto coincide con la cota (dentro del 3 %), no avisa", async () => {
+    const extraerContorno = vi.fn(async () => ({ ...bien, anchoMm: 400, altoMm: 425 }));
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", { ...args, ancho_mm: 400, alto_mm: 430 }, dependencias({ extraerContorno }));
+    expect(leer(r.contenido).aviso).toBeUndefined();
+    expect(r.aviso).toBeUndefined();
+  });
+
+  it("sin imágenes lo dice, para que no lo dé por revisado", async () => {
+    const extraerContorno = vi.fn(async () => ({ ...bien, imagenes: [], imagenRuta: null }));
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ extraerContorno }));
+    expect(r.imagenes).toEqual([]);
+    expect(r.imagenChat).toBeUndefined();
+    expect(leer(r.contenido).nota).toContain("No hay imagen");
+  });
+
   it("un fallo de la extracción vuelve como resultado para que el modelo lo corrija", async () => {
     const extraerContorno = vi.fn(async () => ({ ok: false as const, codigo: "contorno_no_encontrado", mensaje: "No hay relleno vectorial." }));
-    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ libre: depsLibre({ extraerContorno }) }));
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ extraerContorno }));
     expect(r.ok).toBe(false);
     expect(leer(r.contenido).error).toMatchObject({ codigo: "contorno_no_encontrado", mensaje: "No hay relleno vectorial." });
   });
 
   it("rechaza argumentos inválidos sin extraer nada", async () => {
     const extraerContorno = vi.fn(async () => bien);
-    const deps = dependencias({ libre: depsLibre({ extraerContorno }) });
+    const deps = dependencias({ extraerContorno });
     for (const malos of [
       { ...args, nombre: "Con Espacios" },
       { ...args, region: { x0: 0.5, y0: 0.2, x1: 0.1, y1: 0.4 } },
       { ...args, region: { x0: 0, y0: 0, x1: 1.5, y1: 1 } },
       { ...args, ancho_mm: 0 },
+      { ...args, alto_mm: -3 },
       { ...args, pagina: 0 },
     ]) {
       const r = await ejecutarHerramienta("extraer_contorno_pdf", malos, deps);
@@ -1004,11 +1074,97 @@ describe("extraer_contorno_pdf", () => {
     expect(extraerContorno).not.toHaveBeenCalled();
   });
 
-  it("sin diseño libre no existe, y sin quien extraiga dice que no está disponible", async () => {
-    const sin = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias());
-    expect(leer(sin.contenido).error.codigo).toBe("diseno_libre_no_disponible");
-    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ libre: depsLibre() }));
+  it("no necesita el diseño libre; sin quien extraiga dice que no está disponible", async () => {
+    expect(herramientasDisponibles(false).map((h) => h.nombre)).toContain("extraer_contorno_pdf");
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias());
     expect(leer(r.contenido).error.codigo).toBe("no_disponible");
+  });
+});
+
+describe("generar_diseno con la plantilla logo", () => {
+  const ID = "3f1c2a4e-0b7d-4c1e-9a55-2b8f6d0e1a23";
+  const OTRO = "9d2e8b10-5c3a-4f7e-8d21-6a4b3c2d1e0f";
+  const CONTORNOS = [
+    { id: OTRO, nombre: "simbolo_probador", ancho_mm: 400, alto_mm: 928.261 },
+    { id: ID, nombre: "simbolo_probador_2", ancho_mm: 400, alto_mm: 376.413 },
+  ];
+  const generado = (parametros: ParametrosCad) => ({
+    plantilla: "logo",
+    version_plantilla: 1,
+    parametros,
+    dimensiones: { x: 400, y: 376.413, z: 65 },
+    piezas: [],
+    validaciones: [],
+    glb_base64: "",
+  });
+
+  it("cambia el nombre del contorno por su id antes de generar y guardar", async () => {
+    const generarDiseno = vi.fn(async (_p: string, parametros: ParametrosCad) => generado(parametros));
+    const deps = dependencias({ generarDiseno, contornos: vi.fn(async () => CONTORNOS) });
+    const r = await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "logo", parametros: { contorno: "simbolo_probador_2", profundidad: 50 } },
+      deps,
+    );
+    expect(r.ok).toBe(true);
+    expect(generarDiseno).toHaveBeenCalledWith("logo", { contorno: ID, profundidad: 50 });
+    expect(deps.guardarVersion).toHaveBeenCalledWith(expect.objectContaining({ parametros: { contorno: ID, profundidad: 50 } }));
+  });
+
+  it("acepta también el id (el que ve en el diseño actual)", async () => {
+    const generarDiseno = vi.fn(async (_p: string, parametros: ParametrosCad) => generado(parametros));
+    await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "logo", parametros: { contorno: ID.toUpperCase() } },
+      dependencias({ generarDiseno, contornos: vi.fn(async () => CONTORNOS) }),
+    );
+    expect(generarDiseno).toHaveBeenCalledWith("logo", { contorno: ID });
+  });
+
+  it("si no manda el contorno y el diseño ya es un logo, sigue con el mismo; nunca cae en la muestra", async () => {
+    const generarDiseno = vi.fn(async (_p: string, parametros: ParametrosCad) => generado(parametros));
+    const actual = { plantilla: "logo", parametros: { contorno: ID, profundidad: 50 }, version: 2, origen: "chat" as const };
+    await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "logo", parametros: { profundidad: 80 } },
+      dependencias({ generarDiseno, contornos: vi.fn(async () => CONTORNOS), obtenerDisenoActual: vi.fn(async () => actual) }),
+    );
+    expect(generarDiseno).toHaveBeenCalledWith("logo", { profundidad: 80, contorno: ID });
+
+    const sinNada = await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "logo", parametros: {} },
+      dependencias({ generarDiseno, contornos: vi.fn(async () => CONTORNOS) }),
+    );
+    expect(leer(sinNada.contenido).error.codigo).toBe("falta_contorno");
+    expect(leer(sinNada.contenido).error.mensaje).toContain("simbolo_probador_2");
+  });
+
+  it("un contorno que no existe no genera nada y dice cuáles hay", async () => {
+    const generarDiseno = vi.fn();
+    const r = await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "logo", parametros: { contorno: "hurley" } },
+      dependencias({ generarDiseno, contornos: vi.fn(async () => CONTORNOS) }),
+    );
+    expect(r.ok).toBe(false);
+    const { error } = leer(r.contenido);
+    expect(error.codigo).toBe("contorno_desconocido");
+    expect(error.mensaje).toContain("«simbolo_probador» (400 × 928.261 mm)");
+    expect(generarDiseno).not.toHaveBeenCalled();
+
+    const vacio = await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "logo", parametros: { contorno: "hurley" } },
+      dependencias({ generarDiseno, contornos: vi.fn(async () => []) }),
+    );
+    expect(leer(vacio.contenido).error.mensaje).toContain("extraer_contorno_pdf");
+  });
+
+  it("otras plantillas no tocan los contornos", async () => {
+    const contornos = vi.fn(async () => CONTORNOS);
+    await ejecutarHerramienta("generar_diseno", { plantilla: "caja", parametros: { largo: 200 } }, dependencias({ contornos }));
+    expect(contornos).not.toHaveBeenCalled();
   });
 });
 

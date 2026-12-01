@@ -27,7 +27,15 @@ export type ContornoVectorial = {
   /** Un `d` de SVG por subtrazado cerrado, en mm. */
   trazos: string[];
   segmentos: number;
+  /** Cómo volver de mm a la página: ver `TransformacionContorno`. */
+  transformacion: TransformacionContorno;
 };
+
+/**
+ * De milímetros del contorno a píxeles de la página (viewport a escala 1, Y hacia
+ * abajo): `x = x0 + mm_x / k`, `y = y1 − mm_y / k`.
+ */
+export type TransformacionContorno = { x0: number; y1: number; k: number };
 
 /** Un problema que se le puede explicar al modelo (región vacía, demasiado detalle…). */
 export class ErrorContorno extends Error {
@@ -120,6 +128,67 @@ function subtrazadosDe(datos: ArrayLike<number>, m: Matriz): Subtrazado[] {
   return salida.filter((s) => s.segmentos.length > 0);
 }
 
+/** Dónde una cúbica (en un eje) llega a sus extremos: los parámetros t ∈ (0, 1) donde su derivada se anula. */
+function extremosCubica(a: number, b: number, c: number, d: number): number[] {
+  // B'(t)/3 = (u − 2v + w)·t² + 2(v − u)·t + u, con u = b − a, v = c − b, w = d − c.
+  const u = b - a;
+  const v = c - b;
+  const w = d - c;
+  const qa = u - 2 * v + w;
+  const qb = 2 * (v - u);
+  const qc = u;
+  const raices: number[] = [];
+  if (Math.abs(qa) < 1e-12) {
+    if (Math.abs(qb) > 1e-12) raices.push(-qc / qb);
+  } else {
+    const disc = qb * qb - 4 * qa * qc;
+    if (disc >= 0) {
+      const r = Math.sqrt(disc);
+      raices.push((-qb + r) / (2 * qa), (-qb - r) / (2 * qa));
+    }
+  }
+  return raices.filter((t) => t > 0 && t < 1);
+}
+
+const cubica = (a: number, b: number, c: number, d: number, t: number) => {
+  const m = 1 - t;
+  return m * m * m * a + 3 * m * m * t * b + 3 * m * t * t * c + t * t * t * d;
+};
+
+/**
+ * La caja REAL de un subtrazado: la de la curva, no la de sus puntos de control
+ * (que puede ser bastante más grande en un logo de curvas abiertas). Es la que
+ * fija la escala: el contorno mide de verdad el ancho que se pidió.
+ */
+function cajaExactaDe(s: Subtrazado): [number, number, number, number] {
+  let [x0, y0] = s.inicio;
+  let [x1, y1] = s.inicio;
+  const incluir = ([x, y]: Punto) => {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  };
+  let previo: Punto = s.inicio;
+  for (const seg of s.segmentos) {
+    const fin = seg.puntos[seg.puntos.length - 1];
+    if (seg.puntos.length === 3) {
+      const [c1, c2] = seg.puntos;
+      for (const eje of [0, 1] as const) {
+        for (const t of extremosCubica(previo[eje], c1[eje], c2[eje], fin[eje])) {
+          incluir([
+            cubica(previo[0], c1[0], c2[0], fin[0], t),
+            cubica(previo[1], c1[1], c2[1], fin[1], t),
+          ]);
+        }
+      }
+    }
+    incluir(fin);
+    previo = fin;
+  }
+  return [x0, y0, x1, y1];
+}
+
 /** La caja de un subtrazado según sus puntos de control (contiene a la curva). */
 function cajaDe(s: Subtrazado): [number, number, number, number] {
   let x0 = s.inicio[0];
@@ -210,7 +279,7 @@ export async function extraerContornoVectorial(
     let x1 = -Infinity;
     let y1 = -Infinity;
     for (const s of elegidos) {
-      const c = cajaDe(s);
+      const c = cajaExactaDe(s);
       x0 = Math.min(x0, c[0]);
       y0 = Math.min(y0, c[1]);
       x1 = Math.max(x1, c[2]);
@@ -232,7 +301,13 @@ export async function extraerContornoVectorial(
       return partes.join(" ");
     });
 
-    return { anchoMm: Math.round(anchoMm * 1000) / 1000, altoMm: Math.round(alto * k * 1000) / 1000, trazos, segmentos };
+    return {
+      anchoMm: Math.round(anchoMm * 1000) / 1000,
+      altoMm: Math.round(alto * k * 1000) / 1000,
+      trazos,
+      segmentos,
+      transformacion: { x0, y1, k },
+    };
   } finally {
     await doc.destroy();
   }
@@ -255,4 +330,108 @@ export async function previsualizarContorno(c: Pick<ContornoVectorial, "anchoMm"
   ctx.fillStyle = "#111111";
   ctx.fill(new Path2D(c.trazos.join(" ")), "evenodd");
   return lienzo.toBuffer("image/png").toString("base64");
+}
+
+/** Lado mayor de la superposición, en píxeles. */
+const LADO_SUPERPOSICION = 1000;
+/** Escala máxima al rasterizar el recorte (una región diminuta no debe pedir un lienzo gigante). */
+const ESCALA_MAXIMA_SUPERPOSICION = 24;
+
+/**
+ * Un JPEG del recorte del plano alrededor de la región con el contorno extraído
+ * encima: el contorno en rojo (relleno translúcido y borde), la región pedida en
+ * azul punteado. Es lo que permite ver si la región agarró cotas o textos, o si
+ * le falta un trozo al logo: la silueta sola no tiene contra qué compararse.
+ */
+export async function previsualizarSobrePlano(
+  bytes: Uint8Array,
+  opciones: {
+    pagina: number;
+    region: RegionPagina;
+    contorno: Pick<ContornoVectorial, "anchoMm" | "altoMm" | "trazos" | "transformacion">;
+  },
+): Promise<Buffer> {
+  const { pagina, region, contorno } = opciones;
+  const [pdfjs, { createCanvas, Path2D }] = await Promise.all([
+    import("pdfjs-dist/legacy/build/pdf.mjs"),
+    import("@napi-rs/canvas"),
+  ]);
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    isEvalSupported: false,
+    useSystemFonts: false,
+    verbosity: 0,
+  }).promise;
+  try {
+    const hoja = await doc.getPage(pagina);
+    const base = hoja.getViewport({ scale: 1 });
+    const { x0: cx0, y1: cy1, k } = contorno.transformacion;
+
+    // La región pedida y la caja del contorno, en píxeles de página, con un margen alrededor.
+    const rx0 = region.x0 * base.width;
+    const ry0 = region.y0 * base.height;
+    const rx1 = region.x1 * base.width;
+    const ry1 = region.y1 * base.height;
+    const izq = Math.min(rx0, cx0);
+    const arr = Math.min(ry0, cy1 - contorno.altoMm / k);
+    const der = Math.max(rx1, cx0 + contorno.anchoMm / k);
+    const aba = Math.max(ry1, cy1);
+    const margen = Math.max(8, 0.2 * Math.max(der - izq, aba - arr));
+    const recX = Math.max(0, izq - margen);
+    const recY = Math.max(0, arr - margen);
+    const recW = Math.min(base.width, der + margen) - recX;
+    const recH = Math.min(base.height, aba + margen) - recY;
+    const escala = Math.min(ESCALA_MAXIMA_SUPERPOSICION, LADO_SUPERPOSICION / Math.max(recW, recH));
+
+    const w = Math.max(1, Math.ceil(recW * escala));
+    const h = Math.max(1, Math.ceil(recH * escala));
+    const lienzo = createCanvas(w, h);
+    const ctx = lienzo.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    // Solo el recorte: el viewport se corre para que su esquina caiga en (0, 0).
+    const vista = hoja.getViewport({ scale: escala, offsetX: -recX * escala, offsetY: -recY * escala });
+    await hoja.render({
+      canvas: lienzo as unknown as HTMLCanvasElement,
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport: vista,
+    }).promise;
+
+    // Píxeles de página → píxeles del lienzo.
+    const lx = (x: number) => (x - recX) * escala;
+    const ly = (y: number) => (y - recY) * escala;
+
+    ctx.save();
+    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = "#2563eb";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(lx(rx0), ly(ry0), (rx1 - rx0) * escala, (ry1 - ry0) * escala);
+    ctx.restore();
+
+    // El contorno, de mm a lienzo: x = lx(cx0 + mm_x / k), y = ly(cy1 − mm_y / k).
+    const s = escala / k;
+    const camino = new Path2D(contorno.trazos.join(" "));
+    ctx.save();
+    ctx.setTransform(s, 0, 0, -s, lx(cx0), ly(cy1));
+    ctx.fillStyle = "rgba(220, 38, 38, 0.28)";
+    ctx.fill(camino, "evenodd");
+    ctx.strokeStyle = "#dc2626";
+    ctx.lineWidth = 2 / s;
+    ctx.stroke(camino);
+    ctx.restore();
+
+    // La medida, en una etiqueta arriba a la izquierda.
+    const texto = `${contorno.anchoMm} × ${contorno.altoMm} mm`;
+    ctx.font = "bold 22px sans-serif";
+    const ancho = ctx.measureText(texto).width;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.fillRect(6, 6, ancho + 16, 32);
+    ctx.fillStyle = "#dc2626";
+    ctx.fillText(texto, 14, 30);
+
+    hoja.cleanup();
+    return lienzo.toBuffer("image/jpeg", 85);
+  } finally {
+    await doc.destroy();
+  }
 }

@@ -207,7 +207,9 @@ def _disenar(solicitud: Solicitud) -> Diseno:
     except ErrorParametros as e:
         raise _error(422, "parametros_invalidos", e.mensaje, errores=e.errores) from e
     except Exception as e:
-        registro.exception("fallo_geometria", plantilla=solicitud.plantilla, parametros=solicitud.parametros)
+        # Sin los datos de un contorno: pueden ser megas.
+        parametros = {k: v for k, v in solicitud.parametros.items() if k != "contorno_datos"}
+        registro.exception("fallo_geometria", plantilla=solicitud.plantilla, parametros=parametros)
         raise _error(500, "geometria", f"No se pudo construir la geometría: {e}") from e
 
 

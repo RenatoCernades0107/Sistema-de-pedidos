@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SEGUNDOS_LATIDO_VIEJO, deEjecucion, hayQueRetomar } from "./ejecuciones";
+import type { MensajeLlm } from "@/lib/llm/inferhub";
+import { IMAGENES_CONSERVADAS, SEGUNDOS_LATIDO_VIEJO, deEjecucion, hayQueRetomar, recortarImagenes } from "./ejecuciones";
 import { leerPregunta } from "./pregunta";
 
 describe("hayQueRetomar", () => {
@@ -51,5 +52,34 @@ describe("deEjecucion", () => {
     });
     expect(e.estado).toBe("error");
     expect(e.pregunta?.opciones).toHaveLength(2);
+  });
+});
+
+describe("recortarImagenes", () => {
+  const herramienta = (id: string, imagenes?: string[]): MensajeLlm => ({
+    rol: "herramienta",
+    idLlamada: id,
+    contenido: "{}",
+    ...(imagenes ? { imagenes } : {}),
+  });
+
+  it("conserva las imágenes de los últimos resultados que las traen y quita las de antes", () => {
+    const turno: MensajeLlm[] = [
+      herramienta("a", ["img-a"]),
+      { rol: "asistente", contenido: "" },
+      herramienta("b", ["img-b"]),
+      herramienta("c"),
+      herramienta("d", ["img-d1", "img-d2"]),
+    ];
+    const r = recortarImagenes(turno);
+    expect(IMAGENES_CONSERVADAS).toBe(2);
+    const imagenes = (m: MensajeLlm) => (m.rol === "herramienta" ? m.imagenes : undefined);
+    expect(imagenes(r[0])).toBeUndefined();
+    expect(r[0].rol === "herramienta" && r[0].contenido).toContain("ya no se conservan");
+    expect(imagenes(r[2])).toEqual(["img-b"]);
+    expect(imagenes(r[4])).toEqual(["img-d1", "img-d2"]);
+    expect(r[3]).toBe(turno[3]);
+    // No toca el original.
+    expect(imagenes(turno[0])).toEqual(["img-a"]);
   });
 });

@@ -121,18 +121,58 @@ async function errorDe(path: string, res: Response): Promise<ErrorSandboxCad> {
   return new ErrorSandboxCad(base.mensaje, base.codigo, res.status);
 }
 
+/**
+ * Cuánto se espera al sandbox. La Lambda corta a los 30 s; con el arranque en
+ * frío y la red, 45 s. Sin esto, un sandbox colgado deja el turno esperando.
+ */
+export const ESPERA_SANDBOX_MS = 45_000;
+/** Antes del único reintento: lo justo para que una Lambda fría termine de arrancar. */
+export const PAUSA_REINTENTO_SANDBOX_MS = 1_500;
+/** Estados que suelen ser pasajeros (arranque en frío, concurrencia agotada): se reintenta una vez. */
+const PASAJEROS = new Set([429, 500, 502, 503, 504]);
+
+const pausa = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 async function peticion(path: string, init?: RequestInit): Promise<Response> {
   if (!sandboxConfigurado()) {
     throw new ErrorSandboxCad("El diseño libre no está configurado: falta CAD_SANDBOX_BASE_URL.", "no_configurado", 503);
   }
-  let res: Response;
-  try {
-    res = await fetch(url(path), { ...init, headers: cabeceras(), cache: "no-store" });
-  } catch {
-    throw new ErrorSandboxCad("No se pudo conectar con el sandbox CAD.", "sin_conexion", 503);
+  for (let intento = 1; ; intento++) {
+    const ultimo = intento >= 2;
+    let res: Response;
+    try {
+      res = await fetch(url(path), {
+        ...init,
+        headers: cabeceras(),
+        cache: "no-store",
+        signal: AbortSignal.timeout(ESPERA_SANDBOX_MS),
+      });
+    } catch (e) {
+      if (!ultimo) {
+        await pausa(PAUSA_REINTENTO_SANDBOX_MS);
+        continue;
+      }
+      if (e instanceof Error && e.name === "TimeoutError") {
+        throw new ErrorSandboxCad("El sandbox CAD tardó demasiado en responder.", "tiempo_agotado", 504);
+      }
+      throw new ErrorSandboxCad("No se pudo conectar con el sandbox CAD.", "sin_conexion", 503);
+    }
+    if (res.ok) return res;
+    if (PASAJEROS.has(res.status) && !ultimo) {
+      await res.body?.cancel().catch(() => {});
+      await pausa(PAUSA_REINTENTO_SANDBOX_MS);
+      continue;
+    }
+    if (res.status === 413) {
+      // El límite de la Function URL (6 MB): casi siempre un contorno con demasiado detalle.
+      throw new ErrorSandboxCad(
+        "El pedido es demasiado grande para el sandbox (un contorno con demasiado detalle). Extrae el logo con una región más ajustada, sin trazos sueltos.",
+        "muy_grande",
+        413,
+      );
+    }
+    throw await errorDe(path, res);
   }
-  if (!res.ok) throw await errorDe(path, res);
-  return res;
 }
 
 async function json<T>(res: Response): Promise<T> {
