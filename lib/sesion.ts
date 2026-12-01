@@ -173,6 +173,18 @@ export async function exigirMetricas(): Promise<Perfil> {
   return perfil;
 }
 
+/**
+ * La biblioteca de procesos y puestos (`/procesos`). Hoy la leen todos los roles;
+ * va por su permiso igual que las demás para que la puerta y el menú coincidan.
+ */
+export async function exigirProcesos(): Promise<Perfil> {
+  const perfil = await exigirSesion();
+  if (!ROLES[perfil.rol].verProcesos) {
+    redirect(RUTA_PEDIDOS);
+  }
+  return perfil;
+}
+
 /** La pantalla del almacén (`/almacen`): stock, ingresos, productos y sobrantes. */
 export async function exigirAlmacen(): Promise<Perfil> {
   const perfil = await exigirSesion();

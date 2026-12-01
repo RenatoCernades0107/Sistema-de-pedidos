@@ -1,4 +1,4 @@
-import { MessagesSquare, BotMessageSquare, Box, Calculator, ChartColumn, MessageCircle, MessageSquareText, Settings, ShoppingCart, Warehouse, type LucideIcon } from "lucide-react";
+import { BookOpen, MessagesSquare, BotMessageSquare, Box, Calculator, ChartColumn, MessageCircle, MessageSquareText, Settings, ShoppingCart, Warehouse, type LucideIcon } from "lucide-react";
 
 /**
  * El icono de cada herramienta de `lib/dominio.ts`, por `href`, que es lo que la
@@ -8,6 +8,7 @@ import { MessagesSquare, BotMessageSquare, Box, Calculator, ChartColumn, Message
 export const ICONOS_HERRAMIENTA: Record<string, LucideIcon> = {
   "/chat": MessageCircle,
   "/conversaciones": MessagesSquare,
+  "/procesos": BookOpen,
   "/cotizaciones": MessageSquareText,
   "/disenos": Box,
   "/almacen": Warehouse,

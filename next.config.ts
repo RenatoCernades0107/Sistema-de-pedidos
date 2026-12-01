@@ -53,6 +53,9 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfjs-dist/standard_fonts/**/*",
       "./node_modules/@napi-rs/canvas*/**/*",
     ],
+    // Las políticas de cada proceso son Markdown que la ficha lee del disco
+    // (`lib/biblioteca/contenido-servidor.ts`): el trazado no ve esa lectura.
+    "/procesos/**": ["./contenido/procesos/**/*"],
   },
   headers() {
     return [{ source: "/:path*", headers: CABECERAS_DE_SEGURIDAD }];
