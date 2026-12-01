@@ -8,6 +8,7 @@ import { aliasEnTexto, type ReferenciaCara } from "@/lib/cad/caras";
 import type { AdjuntoCad } from "@/lib/cad/adjuntos";
 import { ChipCara, TextoConCaras } from "./chip-cara";
 import { AdjuntosMensaje } from "./adjuntos-mensaje";
+import type { AbrirAdjunto } from "./archivos-conversacion";
 
 /** Una herramienta que el asistente está usando o ya usó en un turno. */
 export interface ActividadChat {
@@ -129,6 +130,7 @@ export function ChatMensajes({
   enviando,
   error,
   onReintentar,
+  onAbrirAdjunto,
 }: {
   mensajes: MensajeChat[];
   /** El último mensaje del asistente se está escribiendo ahora. */
@@ -136,6 +138,7 @@ export function ChatMensajes({
   error: string | null;
   /** Si el turno que falló se puede volver a mandar. */
   onReintentar: (() => void) | null;
+  onAbrirAdjunto?: AbrirAdjunto;
 }) {
   const finRef = useRef<HTMLDivElement>(null);
   const ultimo = mensajes[mensajes.length - 1];
@@ -172,7 +175,7 @@ export function ChatMensajes({
                     ))}
                   </ul>
                 )}
-                <AdjuntosMensaje adjuntos={m.adjuntos ?? []} />
+                <AdjuntosMensaje adjuntos={m.adjuntos ?? []} onAbrir={onAbrirAdjunto} />
                 {m.contenido && (
                   <div className="bg-primary text-primary-foreground max-w-full min-w-0 rounded-xl px-3.5 py-2 text-sm break-words whitespace-pre-wrap">
                     <TextoConCaras texto={m.contenido} caras={m.referencias ?? []} />

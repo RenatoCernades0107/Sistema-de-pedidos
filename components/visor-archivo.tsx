@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, Download, Loader2, Share } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { PaginasPdf } from "@/components/paginas-pdf";
 
 type Carga =
   | { estado: "cargando" }
@@ -289,100 +290,6 @@ function Imagen({ archivo, onDescargar }: { archivo: File; onDescargar: () => vo
       className="mx-auto h-auto max-w-full rounded-lg border"
     />
   );
-}
-
-/**
- * Cada hoja en su `<canvas>`, una debajo de otra y al ancho de la pantalla. Se
- * dibujan con más resolución que la de la pantalla para que, al ampliar con dos
- * dedos, las medidas de una hoja de corte se sigan leyendo.
- */
-function PaginasPdf({ archivo }: { archivo: File }) {
-  const contenedorRef = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [dibujando, setDibujando] = useState(true);
-
-  useEffect(() => {
-    const contenedor = contenedorRef.current;
-    if (!contenedor) return;
-    let cancelado = false;
-    let documento: { destroy: () => Promise<void> } | null = null;
-
-    (async () => {
-      try {
-        const pdfjs = await cargarPdfjs();
-        const pdf = await pdfjs.getDocument({ data: new Uint8Array(await archivo.arrayBuffer()) }).promise;
-        documento = pdf;
-        if (cancelado) return;
-
-        const ancho = contenedor.clientWidth;
-        for (let n = 1; n <= pdf.numPages; n++) {
-          const pagina = await pdf.getPage(n);
-          if (cancelado) return;
-
-          const base = pagina.getViewport({ scale: 1 });
-          const escala = ancho / base.width;
-          const vista = pagina.getViewport({ scale: escala * resolucion(base, escala) });
-
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.floor(vista.width);
-          canvas.height = Math.floor(vista.height);
-          canvas.className = "bg-white mx-auto h-auto w-full rounded-sm border shadow-xs";
-          canvas.setAttribute("aria-label", `Página ${n} de ${pdf.numPages}`);
-
-          // Se agrega ya dibujada: un canvas en blanco bajo el "Abriendo…" confunde.
-          await pagina.render({ canvas, viewport: vista }).promise;
-          pagina.cleanup();
-          if (cancelado) return;
-          contenedor.appendChild(canvas);
-          if (n === 1) setDibujando(false);
-        }
-      } catch (e) {
-        if (!cancelado) setError(e instanceof Error ? e.message : "No se pudo leer el PDF.");
-      } finally {
-        if (!cancelado) setDibujando(false);
-      }
-    })();
-
-    return () => {
-      cancelado = true;
-      contenedor.replaceChildren();
-      void documento?.destroy();
-    };
-  }, [archivo]);
-
-  return (
-    <>
-      {dibujando && !error && <Cargando />}
-      {error && <Aviso>{error}</Aviso>}
-      {/* React no le pone hijos: los `<canvas>` los agrega el efecto. */}
-      <div ref={contenedorRef} className="mx-auto flex max-w-3xl flex-col gap-3" />
-    </>
-  );
-}
-
-/** Píxeles de la página como máximo: más que esto y Safari se queda sin memoria para el canvas. */
-const MAX_PIXELES = 6_000_000;
-
-function resolucion(base: { width: number; height: number }, escala: number): number {
-  const deseada = Math.min((window.devicePixelRatio || 1) * 1.5, 4);
-  const pixeles = base.width * base.height * escala * escala;
-  return Math.min(deseada, Math.sqrt(MAX_PIXELES / pixeles));
-}
-
-/* pdf.js pesa: se baja recién cuando alguien abre un PDF, y el worker se crea una
-   sola vez para toda la sesión. La versión `legacy` es la que sigue funcionando
-   en los iPhone que no están al día. */
-let pdfjsListo: Promise<typeof import("pdfjs-dist/legacy/build/pdf.mjs")> | null = null;
-
-function cargarPdfjs() {
-  pdfjsListo ??= import("pdfjs-dist/legacy/build/pdf.mjs").then((pdfjs) => {
-    pdfjs.GlobalWorkerOptions.workerPort = new Worker(
-      new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url),
-      { type: "module" },
-    );
-    return pdfjs;
-  });
-  return pdfjsListo;
 }
 
 function guardar(archivo: File) {

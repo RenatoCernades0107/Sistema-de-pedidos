@@ -28,8 +28,12 @@ import {
 } from "@/app/(app)/disenos/acciones";
 import { CorteConjunto } from "@/components/disenos/corte-conjunto";
 import { ChatProyecto } from "@/components/disenos/chat-proyecto";
+import { GaleriaAdjuntos } from "@/components/disenos/adjuntos-mensaje";
+import { useArchivosConversacion } from "@/components/disenos/archivos-conversacion";
 import { PreguntaAgenteTarjeta } from "@/components/disenos/pregunta-agente";
+import { COLUMNAS_AJUSTABLES, SeparadorPaneles, useAnchoPaneles } from "@/components/disenos/separador-paneles";
 import { useEjecucionesDeDisenos } from "@/components/disenos/use-ejecucion";
+import { VisorAdjunto } from "@/components/disenos/visor-adjunto";
 import { ESTADOS_EJECUCION, esActiva, type EjecucionResumen } from "@/lib/cad/ejecuciones";
 import { cn } from "@/lib/utils";
 import { textoDeResumen, type EstadoDiseno, type ResumenProyecto } from "@/lib/cad/proyectos";
@@ -111,6 +115,8 @@ export function VistaProyecto({
   const [agregando, empezarAgregar] = useTransition();
   const [editando, setEditando] = useState<string | null>(null);
   const [vistaMovil, setVistaMovil] = useState<"chat" | "disenos">("chat");
+  const { archivos, archivo, actualizar, abrir, cerrar } = useArchivosConversacion();
+  const { ancho, setAncho, estilo } = useAnchoPaneles();
   /** La pregunta de un asistente de diseño que se está contestando desde aquí. */
   const [contestando, setContestando] = useState<{ ejecucion: EjecucionResumen; nombre: string } | null>(null);
   const [enviandoRespuesta, setEnviandoRespuesta] = useState(false);
@@ -215,7 +221,7 @@ export function VistaProyecto({
   }
 
   const cabecera = (
-    <header className="flex flex-wrap items-end gap-3 border-b px-4 py-3 md:px-6">
+    <header className={cn("flex shrink-0 flex-wrap items-end gap-3 border-b px-4 py-3 md:px-6", archivo && "max-lg:hidden")}>
       <div className="min-w-0 flex-1">
         <Link href="/disenos" className="text-muted-foreground hover:text-foreground mb-1 inline-flex items-center gap-1 text-xs">
           <ArrowLeft className="size-3.5" aria-hidden />
@@ -262,6 +268,12 @@ export function VistaProyecto({
           {trabajando > 0 && ` · ${trabajando === 1 ? "1 asistente trabajando" : `${trabajando} asistentes trabajando`}`}
         </p>
       </div>
+
+      {archivos.length > 0 && (
+        <div className="order-last min-w-0 basis-full self-center sm:order-none sm:flex-[2_1_0%]">
+          <GaleriaAdjuntos adjuntos={archivos} activo={archivo?.ruta} onAbrir={abrir} enFila />
+        </div>
+      )}
 
       {puedeAprobar && (
         <AlertDialog>
@@ -417,7 +429,7 @@ export function VistaProyecto({
   return (
     <div className="flex h-[calc(100dvh-3.5rem-1px-5rem)] min-h-0 flex-col md:h-[calc(100dvh-3.5rem-1px)]">
       {cabecera}
-      <div className="flex border-b lg:hidden" role="tablist" aria-label="Vista del proyecto">
+      <div className={cn("flex shrink-0 border-b lg:hidden", archivo && "hidden")} role="tablist" aria-label="Vista del proyecto">
         {(["chat", "disenos"] as const).map((v) => (
           <button
             key={v}
@@ -435,16 +447,37 @@ export function VistaProyecto({
           </button>
         ))}
       </div>
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
-        <div className={cn("min-h-0", vistaMovil !== "chat" && "hidden lg:block")}>
-          <ChatProyecto proyectoId={proyecto.id} onCambio={alCambiarChat} avisoNuevo={avisos} />
+      <div
+        className={cn(
+          "relative grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)]",
+          archivo ? COLUMNAS_AJUSTABLES : "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]",
+        )}
+        style={archivo ? estilo : undefined}
+      >
+        <div className={cn("min-h-0 min-w-0", (archivo || vistaMovil !== "chat") && "hidden lg:block")}>
+          <ChatProyecto
+            proyectoId={proyecto.id}
+            onCambio={alCambiarChat}
+            avisoNuevo={avisos}
+            onAdjuntos={actualizar}
+            onAbrirAdjunto={abrir}
+          />
         </div>
         <aside
-          className={cn("bg-muted/20 min-h-0 overflow-y-auto lg:border-l", vistaMovil !== "disenos" && "hidden lg:block")}
+          className={cn(
+            "bg-muted/20 min-h-0 min-w-0 overflow-y-auto lg:border-l",
+            archivo ? "hidden" : vistaMovil !== "disenos" && "hidden lg:block",
+          )}
           aria-label="Diseños"
         >
           {panel}
         </aside>
+        {archivo && (
+          <>
+            <SeparadorPaneles ancho={ancho} onAncho={setAncho} />
+            <VisorAdjunto key={archivo.ruta} adjunto={archivo} onCerrar={() => cerrar()} className="lg:col-start-2" />
+          </>
+        )}
       </div>
 
       <Sheet open={contestando !== null} onOpenChange={(abierto) => !abierto && setContestando(null)}>
