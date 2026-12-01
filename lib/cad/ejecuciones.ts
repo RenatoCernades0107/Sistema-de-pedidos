@@ -4,6 +4,7 @@
  * navegador y el servidor: los estados y cómo se leen.
  */
 
+import type { MensajeLlm } from "@/lib/llm/inferhub";
 import { dePregunta, type PreguntaAgente } from "./pregunta";
 
 export type EstadoEjecucion = "corriendo" | "esperando_respuesta" | "pausada" | "completada" | "error" | "cancelada";
@@ -77,4 +78,31 @@ export function deEjecucion(f: FilaEjecucion): EjecucionResumen {
 export function hayQueRetomar(e: Pick<EjecucionResumen, "estado" | "latidoEn">, ahora = Date.now()): boolean {
   if (e.estado === "pausada") return true;
   return e.estado === "corriendo" && ahora - new Date(e.latidoEn).getTime() > SEGUNDOS_LATIDO_VIEJO * 1000;
+}
+
+/**
+ * Cuántos resultados de herramienta conservan sus imágenes en lo que se guarda
+ * del turno. Pesan (un contorno sobre el plano, un render), pero sin ellas el
+ * tramo siguiente lee «la imagen que sigue…» y no ve nada: se quedan las
+ * últimas, que son las que el modelo está revisando.
+ */
+export const IMAGENES_CONSERVADAS = 2;
+
+/** El turno con imágenes solo en los últimos `IMAGENES_CONSERVADAS` resultados que las traen. */
+export function recortarImagenes(turno: MensajeLlm[], conservar = IMAGENES_CONSERVADAS): MensajeLlm[] {
+  let quedan = conservar;
+  const salida = [...turno];
+  for (let i = salida.length - 1; i >= 0; i--) {
+    const m = salida[i];
+    if (m.rol !== "herramienta" || !m.imagenes?.length) continue;
+    if (quedan > 0) quedan--;
+    else
+      salida[i] = {
+        rol: "herramienta",
+        idLlamada: m.idLlamada,
+        contenido: `${m.contenido}
+[Sus imágenes ya no se conservan: si hace falta volver a mirarlas, vuelve a llamar a la herramienta.]`,
+      };
+  }
+  return salida;
 }

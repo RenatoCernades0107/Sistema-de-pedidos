@@ -31,7 +31,7 @@ export type MensajeGuardado = {
   id: string;
   rol: "usuario" | "asistente";
   contenido: string;
-  herramientas: { nombre: string; ok: boolean; resumen: string }[];
+  herramientas: { nombre: string; ok: boolean; resumen: string; imagen?: string; aviso?: string }[];
   referencias: ReferenciaCara[];
   adjuntos: AdjuntoCad[];
 };
@@ -135,7 +135,13 @@ export function useChatAgente(opciones: {
                   pensando: false,
                   actividad: [...m.actividad, { nombre: evento.nombre, estado: "inicio", ok: true, resumen: "" }],
                 }));
-              } else cerrarActividad(evento.nombre, { ok: evento.ok, resumen: evento.resumen ?? "" });
+              } else
+                cerrarActividad(evento.nombre, {
+                  ok: evento.ok,
+                  resumen: evento.resumen ?? "",
+                  ...(evento.imagen ? { imagen: evento.imagen } : {}),
+                  ...(evento.aviso ? { aviso: evento.aviso } : {}),
+                });
               break;
             case "pregunta":
               produjo = true;

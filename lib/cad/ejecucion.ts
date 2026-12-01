@@ -51,7 +51,7 @@ import {
 } from "./herramientas";
 import { ejecutarHerramientaProyecto, herramientasDeProyecto, type DependenciasProyecto, type DisenoDelProyecto } from "./herramientas-proyecto";
 import { generarDiseno, listarPlantillas, obtenerPlantilla } from "./motor";
-import { contornosDeDiseno, guardarVersionLibre, obtenerVersionLibre } from "./libre-servidor";
+import { contornosDeDiseno, guardarVersionLibre, listarContornos, obtenerVersionLibre } from "./libre-servidor";
 import { disenoLibreActivo, ejecutarCodigo, leerReferencia, listarReferencias, renderizar, verificarSandbox } from "./sandbox";
 import { PLANTILLA_LIBRE } from "./tipos";
 import { promptDeProyecto, promptDeTurno } from "./prompt";
@@ -62,7 +62,7 @@ import { AdjuntoNoDisponible, partesDeAdjuntos } from "./adjuntos-servidor";
 import { extraerYGuardarContorno } from "./contornos-servidor";
 import { crearDisenosEnProyecto, obtenerProyecto } from "./proyectos-servidor";
 import { NOMBRE_PREGUNTAR, leerPregunta } from "./pregunta";
-import { ESTADOS_EJECUCION, esActiva, type EjecucionResumen } from "./ejecuciones";
+import { ESTADOS_EJECUCION, esActiva, recortarImagenes, type EjecucionResumen } from "./ejecuciones";
 import {
   EjecucionOcupada,
   actualizarEjecucion,
@@ -130,7 +130,7 @@ export type ContextoEjecucion = {
   conPrecios: boolean;
   /** Primer turno de un diseño sin nombre: ponérselo al terminar. */
   ponerTitulo: boolean;
-  /** Lo que el modelo pidió y lo que respondieron las herramientas en este turno (sin imágenes). */
+  /** Lo que el modelo pidió y lo que respondieron las herramientas en este turno (con las últimas imágenes). */
   turno: MensajeLlm[];
   /** El texto que lleva escrito. */
   texto: string;
@@ -183,12 +183,6 @@ function deContexto(valor: unknown): ContextoEjecucion | null {
     ...c,
   } as ContextoEjecucion;
 }
-
-/** Las imágenes no se guardan (pesan): si el modelo las necesita otra vez, vuelve a pedir el render. */
-const sinImagenes = (m: MensajeLlm): MensajeLlm =>
-  m.rol === "herramienta" && m.imagenes?.length
-    ? { rol: "herramienta", idLlamada: m.idLlamada, contenido: m.contenido }
-    : m;
 
 /** Cómo se lanza el tramo siguiente: la sesión de quien lanzó el turno y dónde está la app. */
 export type SesionTramo = {
@@ -292,7 +286,7 @@ async function disenoActual(disenoId: string): Promise<DisenoActual | null> {
   return libre ? { ...base, codigo: libre.codigo, estado: libre.estado } : base;
 }
 
-function dependenciasLibre(disenoId: string, adjuntos: readonly AdjuntoCad[]): DependenciasLibre {
+function dependenciasLibre(disenoId: string): DependenciasLibre {
   let ultimoGlb: string | null = null;
   return {
     ejecutarCodigo: async (codigo) => {
@@ -313,7 +307,6 @@ function dependenciasLibre(disenoId: string, adjuntos: readonly AdjuntoCad[]): D
       const generado = await generarDiseno(actual.plantilla, actual.parametros);
       return renderizar({ glb_base64: generado.glb_base64 });
     },
-    extraerContorno: (peticion) => extraerYGuardarContorno(disenoId, adjuntos, peticion),
     listarReferencias,
     leerReferencia,
     intentos: { n: 0 },
@@ -360,7 +353,9 @@ function dependenciasDiseno(disenoId: string, libreActivo: boolean, conPrecios: 
         diseno.nombre,
       );
     },
-    ...(libreActivo ? { libre: dependenciasLibre(disenoId, adjuntos) } : {}),
+    extraerContorno: (peticion) => extraerYGuardarContorno(disenoId, adjuntos, peticion),
+    contornos: () => listarContornos(disenoId),
+    ...(libreActivo ? { libre: dependenciasLibre(disenoId) } : {}),
   };
 }
 
@@ -736,9 +731,13 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
           ...(resultado.imagenes?.length ? { imagenes: resultado.imagenes } : {}),
         };
         mensajes.push(deHerramienta);
-        c.turno.push(sinImagenes(deHerramienta));
-        c.usadas.push({ nombre: llamada.nombre, ok: resultado.ok, resumen: resultado.resumen });
-        emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "fin", ok: resultado.ok, resumen: resultado.resumen });
+        c.turno = recortarImagenes([...c.turno, deHerramienta]);
+        const vista = {
+          ...(resultado.imagenChat ? { imagen: resultado.imagenChat } : {}),
+          ...(resultado.aviso ? { aviso: resultado.aviso } : {}),
+        };
+        c.usadas.push({ nombre: llamada.nombre, ok: resultado.ok, resumen: resultado.resumen, ...vista });
+        emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "fin", ok: resultado.ok, resumen: resultado.resumen, ...vista });
         if (resultado.diseno) emisor.emitir({ tipo: "diseno", ...resultado.diseno });
       }
       if (perdida) break;

@@ -13,7 +13,15 @@
 
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { mensajeDeError } from "@/lib/errores";
-import { MAX_CONTORNOS, NOMBRE_CONTORNO, deFilasDeContorno, type ContornoSandbox, type ContornosSandbox } from "./contornos";
+import {
+  MAX_CONTORNOS,
+  NOMBRE_CONTORNO,
+  deFilasDeContorno,
+  esquemaContorno,
+  type ContornoGuardado,
+  type ContornoSandbox,
+  type ContornosSandbox,
+} from "./contornos";
 import type { MaterialesPorCopia } from "./materiales";
 import type { Json } from "@/lib/supabase-tipos";
 import type { MaterialDiseno, VersionLibreCad } from "./tipos";
@@ -190,4 +198,35 @@ export async function contornosDeDiseno(disenoId: string): Promise<ContornosSand
     .limit(MAX_CONTORNOS);
   if (error) throw new Error(`No se pudieron leer los contornos del diseño: ${error.message}`);
   return deFilasDeContorno(data ?? []);
+}
+
+/** Los contornos del diseño, sin trazos, del más viejo al más nuevo. */
+export async function listarContornos(disenoId: string): Promise<ContornoGuardado[]> {
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase
+    .from("cad_contornos")
+    .select("id, nombre, ancho_mm, alto_mm")
+    .eq("diseno_id", disenoId)
+    .order("creado_en", { ascending: true })
+    .limit(MAX_CONTORNOS);
+  if (error) throw new Error(`No se pudieron leer los contornos del diseño: ${error.message}`);
+  return (data ?? []).map((f) => ({ id: f.id, nombre: f.nombre, ancho_mm: Number(f.ancho_mm), alto_mm: Number(f.alto_mm) }));
+}
+
+/**
+ * Un contorno por su id, en la forma que recibe el motor o el sandbox. `null`
+ * si no existe (o no se puede leer con esta sesión). Lo usa `lib/cad/motor.ts`
+ * para la plantilla «logo», que guarda el id y no los trazos.
+ */
+export async function contornoPorId(id: string): Promise<ContornoSandbox | null> {
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase
+    .from("cad_contornos")
+    .select("ancho_mm, alto_mm, trazos")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo leer el contorno: ${error.message}`);
+  if (!data) return null;
+  const leido = esquemaContorno.safeParse({ ancho_mm: Number(data.ancho_mm), alto_mm: Number(data.alto_mm), trazos: data.trazos });
+  return leido.success ? leido.data : null;
 }

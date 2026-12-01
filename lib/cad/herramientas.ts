@@ -24,7 +24,13 @@ import { colorDe, espesorTexto, type GrupoPlancha } from "@/lib/cortes/catalogo"
 import type { ConfigCortes } from "@/lib/cortes/config";
 import type { HerramientaLlm } from "@/lib/llm/inferhub";
 import { PARAMETRO_ESPESOR, type ResultadoAcomodo } from "./acomodo";
-import { NOMBRE_CONTORNO } from "./contornos";
+import {
+  NOMBRE_CONTORNO,
+  PARAMETRO_CONTORNO,
+  PLANTILLA_LOGO,
+  esIdContorno,
+  type ContornoGuardado,
+} from "./contornos";
 import { HERRAMIENTA_PREGUNTAR } from "./pregunta";
 import { MAX_DISENOS_POR_LLAMADA } from "./proyectos";
 import { costoDiseno } from "./costo";
@@ -115,6 +121,15 @@ export interface DependenciasCad {
     /** Nombres de archivo a copiar; sin ellos, todos los de la conversación. */
     adjuntos?: string[];
   }): Promise<ResultadoCrearDisenos>;
+  /**
+   * Saca el contorno vectorial de una región de un PDF adjunto y lo guarda con el
+   * diseño (`lib/cad/contornos-servidor.ts`). Sin ella, `extraer_contorno_pdf` no
+   * está disponible. No necesita el sandbox: el contorno se usa con la plantilla
+   * «logo» (y, con el diseño libre, desde el código).
+   */
+  extraerContorno?(peticion: PeticionExtraerContorno): Promise<ResultadoExtraerContorno>;
+  /** Los contornos guardados con el diseño (sin trazos). Sin ella, la plantilla «logo» no se puede usar. */
+  contornos?(): Promise<ContornoGuardado[]>;
   /** Solo si el diseño libre está activo (`CAD_DISENO_LIBRE=1` y sandbox configurado). */
   libre?: DependenciasLibre;
 }
@@ -126,9 +141,32 @@ export type ResultadoCrearDisenos = {
   adjuntosFallidos: string[];
 };
 
-/** Lo que devuelve la extracción de un contorno: la medida y una previsualización (`data:` PNG), o por qué no se pudo. */
+/** Lo que pide el modelo al extraer un contorno. */
+export type PeticionExtraerContorno = {
+  adjunto: string;
+  pagina: number;
+  region: { x0: number; y0: number; x1: number; y1: number };
+  nombre: string;
+  anchoMm: number;
+  incluirTrazos?: boolean;
+};
+
+/**
+ * Lo que devuelve la extracción de un contorno: la medida y las imágenes para
+ * revisarlo (`data:` URL: primero el contorno en rojo sobre el recorte del
+ * plano, después la silueta sola), o por qué no se pudo. `imagenRuta` es la
+ * superposición guardada en Storage, para la ficha del chat.
+ */
 export type ResultadoExtraerContorno =
-  | { ok: true; anchoMm: number; altoMm: number; trazos: number; segmentos: number; previsualizacion: string }
+  | {
+      ok: true;
+      anchoMm: number;
+      altoMm: number;
+      trazos: number;
+      segmentos: number;
+      imagenes: string[];
+      imagenRuta?: string | null;
+    }
   | { ok: false; codigo: string; mensaje: string };
 
 /** Diseño libre: el sandbox (`lib/cad/sandbox.ts`) y la persistencia de versiones libres. */
@@ -149,19 +187,6 @@ export interface DependenciasLibre {
   ): Promise<{ version: number }>;
   /** El render 2×2 del diseño vigente (libre o de plantilla), como `data:` URL. */
   renderizarActual(): Promise<string>;
-  /**
-   * Saca el contorno vectorial de una región de un PDF adjunto y lo guarda con el
-   * diseño (`lib/cad/contornos-servidor.ts`). Sin ella, `extraer_contorno_pdf` no
-   * está disponible.
-   */
-  extraerContorno?(peticion: {
-    adjunto: string;
-    pagina: number;
-    region: { x0: number; y0: number; x1: number; y1: number };
-    nombre: string;
-    anchoMm: number;
-    incluirTrazos?: boolean;
-  }): Promise<ResultadoExtraerContorno>;
   listarReferencias(): Promise<{ nombre: string; bytes: number }[]>;
   leerReferencia(nombre: string): Promise<string | null>;
   /** Cuántas veces se ejecutó código en este turno; lo lleva quien arma las dependencias. */
@@ -189,8 +214,12 @@ export type ResultadoHerramienta = {
     /** El material propio de cada copia, si cambió. */
     materiales?: MaterialesPorCopia;
   };
-  /** Imágenes (`data:` URL) para que el modelo las mire: el render de `ver_render`. */
+  /** Imágenes (`data:` URL) para que el modelo las mire: el render de `ver_render`, el contorno extraído. */
   imagenes?: string[];
+  /** Una imagen (ruta en Storage) para que la persona la vea en la ficha del chat. */
+  imagenChat?: string;
+  /** Algo que la persona debe mirar aunque la herramienta saliera bien: la ficha va en ámbar. */
+  aviso?: string;
 };
 
 /* ── Las definiciones que ve el modelo ─────────────────────────────────────── */
@@ -205,6 +234,7 @@ export const NOMBRES_HERRAMIENTA = [
   "cambiar_piezas",
   "ver_costo",
   "crear_disenos_en_proyecto",
+  "extraer_contorno_pdf",
 ] as const;
 
 export type NombreHerramienta = (typeof NOMBRES_HERRAMIENTA)[number];
@@ -384,10 +414,60 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
       additionalProperties: false,
     },
   },
+  {
+    nombre: "extraer_contorno_pdf",
+    descripcion:
+      "Saca el contorno VECTORIAL EXACTO de un logo (o cualquier forma) de un PDF adjunto y lo guarda con el diseño con un nombre. " +
+      "Después se modela con `generar_diseno` y la plantilla «logo» (`parametros.contorno` = ese nombre): frontal, tira lateral y fondo. " +
+      "Úsala cuando el plano trae el logo del cliente y hay que reproducirlo (no lo dibujes a ojo, ni uses la tipografía de las plantillas). " +
+      "La región se da en FRACCIONES de la página (0 a 1), con el origen ARRIBA a la izquierda, tal como ves la página en la imagen: " +
+      "encierra el logo entero y nada más (ni cotas, ni textos, ni marcos). Solo cuentan los vectores; una imagen incrustada no sirve. " +
+      "Devuelve la medida y dos imágenes: el contorno en ROJO sobre el recorte del plano (la región en azul) y la silueta sola. " +
+      "Compruébalas antes de seguir; si sobra o falta algo, vuelve a extraer con otra región y OTRO nombre. Cada nombre se usa una vez por diseño.",
+    parametros: {
+      type: "object",
+      properties: {
+        adjunto: { type: "string", description: "El nombre del archivo PDF, como lo adjuntó la persona." },
+        pagina: { type: "integer", description: "Número de página, desde 1." },
+        region: {
+          type: "object",
+          description: "La caja que encierra el logo, en fracciones de la página (0 a 1), origen arriba a la izquierda.",
+          properties: {
+            x0: { type: "number", description: "Borde izquierdo." },
+            y0: { type: "number", description: "Borde de arriba." },
+            x1: { type: "number", description: "Borde derecho." },
+            y1: { type: "number", description: "Borde de abajo." },
+          },
+          required: ["x0", "y0", "x1", "y1"],
+          additionalProperties: false,
+        },
+        nombre: {
+          type: "string",
+          description: 'Con qué nombre se guarda: minúsculas, números y guion bajo, empezando por letra, hasta 40. Ej.: "hurley".',
+        },
+        ancho_mm: {
+          type: "number",
+          description: "El ancho REAL del logo en milímetros (de las cotas del plano). El alto sale en proporción.",
+        },
+        alto_mm: {
+          type: "number",
+          description:
+            "El alto REAL del logo según la cota del plano, si la hay. No estira nada: sirve para comprobar que el contorno salió bien " +
+            "(si no coincide, la respuesta trae un aviso).",
+        },
+        incluir_trazos: {
+          type: "boolean",
+          description: "Solo si el logo está dibujado con líneas (sin relleno): cuenta también los trazos. Por defecto no.",
+        },
+      },
+      required: ["adjunto", "pagina", "region", "nombre", "ancho_mm"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 /** Las herramientas del diseño libre: solo se ofrecen con el diseño libre activo. */
-export const NOMBRES_HERRAMIENTA_LIBRE = ["leer_referencia_cad", "ejecutar_build123d", "ver_render", "extraer_contorno_pdf"] as const;
+export const NOMBRES_HERRAMIENTA_LIBRE = ["leer_referencia_cad", "ejecutar_build123d", "ver_render"] as const;
 
 export type NombreHerramientaLibre = (typeof NOMBRES_HERRAMIENTA_LIBRE)[number];
 
@@ -421,49 +501,6 @@ export const HERRAMIENTAS_LIBRE: HerramientaLlm[] = [
     descripcion:
       "Devuelve una imagen del diseño vigente con cuatro vistas (isométrica, frente, planta, lateral) para comprobar que se ve como se pidió.",
     parametros: SIN_ARGUMENTOS,
-  },
-  {
-    nombre: "extraer_contorno_pdf",
-    descripcion:
-      "Saca el contorno VECTORIAL EXACTO de un logo (o cualquier forma) de un PDF adjunto y lo guarda con el diseño con un nombre. " +
-      "Después, en `ejecutar_build123d`, `from diseno import caras_de_contorno` lo da como caras planas en mm, con sus curvas reales. " +
-      "Úsala cuando el plano trae el logo del cliente y hay que reproducirlo (no lo dibujes a ojo, ni uses la tipografía de las plantillas). " +
-      "La región se da en FRACCIONES de la página (0 a 1), con el origen ARRIBA a la izquierda, tal como ves la página en la imagen: " +
-      "encierra el logo entero y nada más. Solo cuentan los rellenos vectoriales; una imagen incrustada no sirve. " +
-      "Devuelve la medida y una imagen del contorno: compruébala antes de seguir. Cada nombre se usa una sola vez por diseño.",
-    parametros: {
-      type: "object",
-      properties: {
-        adjunto: { type: "string", description: "El nombre del archivo PDF, como lo adjuntó la persona." },
-        pagina: { type: "integer", description: "Número de página, desde 1." },
-        region: {
-          type: "object",
-          description: "La caja que encierra el logo, en fracciones de la página (0 a 1), origen arriba a la izquierda.",
-          properties: {
-            x0: { type: "number", description: "Borde izquierdo." },
-            y0: { type: "number", description: "Borde de arriba." },
-            x1: { type: "number", description: "Borde derecho." },
-            y1: { type: "number", description: "Borde de abajo." },
-          },
-          required: ["x0", "y0", "x1", "y1"],
-          additionalProperties: false,
-        },
-        nombre: {
-          type: "string",
-          description: 'Cómo lo pedirá el código: minúsculas, números y guion bajo, empezando por letra, hasta 40. Ej.: "hurley".',
-        },
-        ancho_mm: {
-          type: "number",
-          description: "El ancho REAL del logo en milímetros (de las cotas del plano). El alto sale en proporción.",
-        },
-        incluir_trazos: {
-          type: "boolean",
-          description: "Solo si el logo es un contorno sin relleno (líneas): cuenta también los trazos. Por defecto no.",
-        },
-      },
-      required: ["adjunto", "pagina", "region", "nombre", "ancho_mm"],
-      additionalProperties: false,
-    },
   },
 ];
 
@@ -509,6 +546,7 @@ const esquemaExtraerContorno = z.object({
     .refine((r) => r.x0 < r.x1 && r.y0 < r.y1, { message: "La región tiene que ir de x0 < x1 y de y0 < y1 (arriba a abajo)." }),
   nombre: z.string().trim().regex(NOMBRE_CONTORNO, "Minúsculas, números y guion bajo; empieza por letra; hasta 40."),
   ancho_mm: z.number().positive().max(100_000),
+  alto_mm: z.number().positive().max(100_000).optional(),
   incluir_trazos: z.boolean().optional(),
 });
 
@@ -689,6 +727,49 @@ async function verPlantilla(args: unknown, deps: DependenciasCad): Promise<Resul
   );
 }
 
+/**
+ * Pone en `parametros.contorno` el id del contorno guardado que pidió el modelo
+ * (por nombre o por id). Si no lo mandó y el diseño ya es un logo, sigue con el
+ * mismo; nunca cae en la forma de muestra sin querer.
+ */
+async function contornoDelLogo(
+  parametros: ParametrosCad,
+  actual: DisenoActual | null,
+  deps: DependenciasCad,
+): Promise<{ parametros: ParametrosCad } | { error: ResultadoHerramienta }> {
+  if (!deps.contornos) {
+    return { error: fallo({ codigo: "no_disponible", mensaje: "La plantilla «logo» no está disponible en este momento." }) };
+  }
+  let pedido = parametros[PARAMETRO_CONTORNO];
+  if (pedido === undefined && actual?.plantilla === PLANTILLA_LOGO) pedido = actual.parametros[PARAMETRO_CONTORNO];
+  const guardados = await deps.contornos();
+  const disponibles = guardados.length
+    ? `Contornos de este diseño: ${guardados.map((c) => `«${c.nombre}» (${c.ancho_mm} × ${c.alto_mm} mm)`).join(", ")}.`
+    : "Este diseño todavía no tiene contornos: extráelo del plano con `extraer_contorno_pdf`.";
+  if (typeof pedido !== "string" || !pedido.trim()) {
+    return {
+      error: fallo(
+        { codigo: "falta_contorno", mensaje: `La plantilla «logo» necesita parametros.contorno con el nombre del contorno. ${disponibles}` },
+        "Falta el contorno del logo",
+      ),
+    };
+  }
+  const buscado = pedido.trim();
+  const encontrado = esIdContorno(buscado)
+    ? guardados.find((c) => c.id.toLowerCase() === buscado.toLowerCase())
+    : // El más nuevo con ese nombre (los nombres no se repiten, pero por si acaso).
+      [...guardados].reverse().find((c) => c.nombre === buscado.toLowerCase());
+  if (!encontrado) {
+    return {
+      error: fallo(
+        { codigo: "contorno_desconocido", mensaje: `No hay un contorno «${buscado}» en este diseño. ${disponibles}` },
+        `No hay un contorno «${buscado}»`,
+      ),
+    };
+  }
+  return { parametros: { ...parametros, [PARAMETRO_CONTORNO]: encontrado.id } };
+}
+
 async function generarDiseno(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
   const a = esquemaGenerar.safeParse(args);
   if (!a.success) return argumentosInvalidos(a.error);
@@ -696,10 +777,17 @@ async function generarDiseno(args: unknown, deps: DependenciasCad): Promise<Resu
   // Los espesores elegidos copia por copia se conservan si se sigue en la misma
   // plantilla: el modelo suele mandar solo los parámetros de la plantilla.
   const actual = await deps.obtenerDisenoActual().catch(() => null);
-  const parametros =
+  let parametros =
     actual && actual.plantilla === a.data.plantilla
       ? conservarEspesores(a.data.parametros, actual.parametros)
       : a.data.parametros;
+
+  // La plantilla «logo» guarda el id del contorno; el modelo lo pide por su nombre.
+  if (a.data.plantilla === PLANTILLA_LOGO) {
+    const resuelto = await contornoDelLogo(parametros, actual, deps);
+    if ("error" in resuelto) return resuelto.error;
+    parametros = resuelto.parametros;
+  }
 
   // Si el motor rechaza los parámetros (422) no se guarda nada: el error sale
   // por `falloDe` con el detalle por campo.
@@ -1431,21 +1519,38 @@ async function conSandbox(
   } catch (e) {
     const error = errorDeSandbox(e);
     if (!error) throw e;
+    // Demasiado grande no es que el sandbox esté caído: se arregla con un contorno más simple.
+    if (error.codigo === "muy_grande") {
+      return fallo({ codigo: "muy_grande", mensaje: error.mensaje }, "Demasiado grande para el diseño libre");
+    }
     console.error(`[cad] sandbox no disponible (${error.codigo}): ${error.mensaje}`);
     if (deps.libre) deps.libre.intentos.n = MAX_INTENTOS_LIBRE;
+    const causa = CAUSAS_SANDBOX[error.codigo] ?? "falló";
     return fallo(
       {
         codigo: "sandbox_no_disponible",
         causa: error.codigo,
         mensaje:
-          `El diseño libre no está disponible ahora (${error.mensaje}). No reintentes: dile a la persona que esa ` +
-          "parte no se pudo hacer porque el servicio de diseño personalizado no responde, que avise a soporte, " +
-          "y ofrece lo que sí se puede con las plantillas.",
+          `El diseño libre no está disponible ahora (${error.mensaje}); ya se reintentó. No vuelvas a llamarlo en este turno. ` +
+          `Si es un logo sacado del plano, modélalo con la plantilla «${PLANTILLA_LOGO}» (generar_diseno, parametros.contorno = el nombre ` +
+          "del contorno), que no necesita este servicio. Si no hay plantilla que sirva, dile a la persona qué parte no se pudo hacer " +
+          `y por qué (el servicio de diseño personalizado ${causa}).`,
       },
-      "Diseño libre no disponible",
+      `Diseño libre no disponible · ${causa}`,
     );
   }
 }
+
+/** Por qué no respondió el sandbox, dicho para la ficha del chat. */
+const CAUSAS_SANDBOX: Record<string, string> = {
+  sin_conexion: "sin conexión",
+  tiempo_agotado: "no respondió a tiempo",
+  sandbox: "devolvió un error",
+  respuesta: "respondió algo ilegible",
+  no_autorizado: "rechazó la clave",
+  ruta_inexistente: "tiene mal configurada la dirección",
+  no_configurado: "no está configurado",
+};
 
 function sinLibre(nombre: string): ResultadoHerramienta {
   return fallo(
@@ -1576,14 +1681,16 @@ async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<
   );
 }
 
+/** Cuánto puede diferir el alto extraído del de la cota del plano sin avisar. */
+export const TOLERANCIA_ALTO_CONTORNO = 0.03;
+
 async function extraerContornoPdf(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
-  if (!deps.libre) return sinLibre("extraer_contorno_pdf");
-  if (!deps.libre.extraerContorno) {
+  if (!deps.extraerContorno) {
     return fallo({ codigo: "no_disponible", mensaje: "No se pueden extraer contornos de PDF en este momento." });
   }
   const a = esquemaExtraerContorno.safeParse(args ?? {});
   if (!a.success) return argumentosInvalidos(a.error);
-  const r = await deps.libre.extraerContorno({
+  const r = await deps.extraerContorno({
     adjunto: a.data.adjunto,
     pagina: a.data.pagina,
     region: a.data.region,
@@ -1592,20 +1699,46 @@ async function extraerContornoPdf(args: unknown, deps: DependenciasCad): Promise
     incluirTrazos: a.data.incluir_trazos,
   });
   if (!r.ok) return fallo({ codigo: r.codigo, mensaje: r.mensaje }, r.mensaje);
+
+  const nombre = a.data.nombre;
+  const cota = a.data.alto_mm;
+  const desvio = cota ? Math.abs(r.altoMm - cota) / cota : 0;
+  const aviso =
+    cota && desvio > TOLERANCIA_ALTO_CONTORNO
+      ? `El plano dice ${cota} mm de alto y el contorno salió de ${r.altoMm} mm (${Math.round(desvio * 100)} % de diferencia). ` +
+        "Mira la imagen: si la región agarró cotas, textos o un marco, o le falta un trozo, vuelve a extraer con otra región. " +
+        "Si el contorno está bien, la cota del plano mide otra cosa (con el fondo, con un borde…): pregúntaselo a la persona antes de modelar."
+      : undefined;
+  const imagenes = r.imagenes.length;
   return exito(
     {
-      nombre: a.data.nombre,
+      nombre,
       ancho_mm: r.anchoMm,
       alto_mm: r.altoMm,
+      ...(cota ? { alto_segun_plano_mm: cota } : {}),
+      ...(aviso ? { aviso } : {}),
       trazos: r.trazos,
       segmentos: r.segmentos,
-      uso: `from diseno import caras_de_contorno\ncaras = caras_de_contorno("${a.data.nombre}")  # lista de caras en mm, de izquierda a derecha`,
+      uso: {
+        plantilla_logo: `generar_diseno con plantilla "${PLANTILLA_LOGO}" y parametros.${PARAMETRO_CONTORNO} = "${nombre}"`,
+        ...(deps.libre ? { diseno_libre: `from diseno import caras_de_contorno
+caras = caras_de_contorno("${nombre}")` } : {}),
+      },
       nota:
-        "La imagen que sigue es el contorno extraído (negro sobre blanco). Compruébalo: si no es el logo completo, " +
-        `vuelve a llamar con otra región y OTRO nombre (p. ej. «${a.data.nombre}_2»). Un logo de varias formas devuelve varias caras.`,
+        (imagenes > 1
+          ? "Las imágenes que siguen son: 1) el contorno extraído en ROJO sobre el recorte del plano (en azul la región que pediste) y 2) la silueta sola. "
+          : imagenes === 1
+            ? "La imagen que sigue es el contorno extraído. "
+            : "No hay imagen del contorno: no lo des por bueno sin comprobar las medidas. ") +
+        "Comprueba que el rojo cubre el logo entero y nada más (ni cotas, ni textos). Si no, vuelve a llamar con otra región y OTRO nombre " +
+        `(p. ej. «${nombre}_2»). Un logo de varias formas (como «)(») da varias piezas.`,
     },
-    `Contorno «${a.data.nombre}»: ${r.anchoMm} × ${r.altoMm} mm`,
-    { imagenes: [r.previsualizacion] },
+    `Contorno «${nombre}»: ${r.anchoMm} × ${r.altoMm} mm` + (aviso ? ` · el plano dice ${cota} de alto` : ""),
+    {
+      imagenes: r.imagenes,
+      ...(r.imagenRuta ? { imagenChat: r.imagenRuta } : {}),
+      ...(aviso ? { aviso } : {}),
+    },
   );
 }
 
@@ -1684,6 +1817,8 @@ export async function ejecutarHerramienta(
         return await verCosto(deps);
       case "crear_disenos_en_proyecto":
         return await crearDisenosEnProyectoHerramienta(argumentos, deps);
+      case "extraer_contorno_pdf":
+        return await extraerContornoPdf(argumentos, deps);
     }
     switch (nombre as NombreHerramientaLibre) {
       case "leer_referencia_cad":
@@ -1692,8 +1827,6 @@ export async function ejecutarHerramienta(
         return await conSandbox(() => ejecutarBuild123d(argumentos, deps), deps);
       case "ver_render":
         return await conSandbox(() => verRender(deps), deps);
-      case "extraer_contorno_pdf":
-        return await extraerContornoPdf(argumentos, deps);
       default:
         return fallo(
           {

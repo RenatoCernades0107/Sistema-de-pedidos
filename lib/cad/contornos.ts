@@ -16,6 +16,24 @@ export const NOMBRE_CONTORNO = /^[a-z][a-z0-9_]{0,39}$/;
 /** Cuántos contornos viajan con un diseño, como mucho. */
 export const MAX_CONTORNOS = 20;
 
+/**
+ * La plantilla del motor que arma un logo corpóreo con un contorno guardado
+ * (`cad/motor/plantillas/logo.py`). Su parámetro `contorno` lleva el id del
+ * contorno; los datos (`contorno_datos`) los añade el servidor en cada pedido al
+ * motor (`lib/cad/motor.ts`), nunca se guardan ni los manda el navegador.
+ */
+export const PLANTILLA_LOGO = "logo";
+export const PARAMETRO_CONTORNO = "contorno";
+export const PARAMETRO_DATOS_CONTORNO = "contorno_datos";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Si el valor es el id de un contorno guardado (y no un nombre como «hurley»). */
+export const esIdContorno = (v: unknown): boolean => typeof v === "string" && UUID.test(v);
+
+/** Un contorno guardado con el diseño, sin sus trazos: lo que hace falta para elegirlo. */
+export type ContornoGuardado = { id: string; nombre: string; ancho_mm: number; alto_mm: number };
+
 /** Un contorno tal como lo recibe el sandbox: trazos `d` de SVG (M, L, C, Z) en mm, Y hacia arriba. */
 export const esquemaContorno = z.object({
   ancho_mm: z.number().positive(),

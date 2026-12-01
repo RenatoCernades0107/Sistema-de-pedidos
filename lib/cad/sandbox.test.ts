@@ -184,9 +184,38 @@ describe("transporte", () => {
     expect(e.errorCodigo?.tipo).toBe("ejecucion");
   });
 
-  it("un fallo de red es sin_conexion", async () => {
+  it("un fallo de red se reintenta una vez y, si sigue, es sin_conexion", async () => {
     fetchFalso.mockRejectedValue(new TypeError("fetch failed"));
     expect((await errorDe(ejecutarCodigo("x"))).codigo).toBe("sin_conexion");
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it("un 503 pasajero (Lambda fría) se reintenta y sale bien", async () => {
+    fetchFalso
+      .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }))
+      .mockResolvedValueOnce(respuesta({ codigo: "x", glb_base64: "", piezas: [], validaciones: [], dimensiones: { x: 1, y: 1, z: 1 } }));
+    const r = await ejecutarCodigo("x");
+    expect(r.codigo).toBe("x");
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it("un tiempo agotado se dice así", async () => {
+    fetchFalso.mockRejectedValue(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }));
+    expect((await errorDe(ejecutarCodigo("x"))).codigo).toBe("tiempo_agotado");
+  });
+
+  it("un 413 (pedido demasiado grande) no se reintenta y dice qué hacer", async () => {
+    fetchFalso.mockResolvedValue(new Response("Request Entity Too Large", { status: 413 }));
+    const e = await errorDe(ejecutarCodigo("x"));
+    expect(e.codigo).toBe("muy_grande");
+    expect(e.message).toMatch(/región más ajustada/);
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it("un error del código (422) no se reintenta", async () => {
+    fetchFalso.mockResolvedValue(respuesta({ detail: { codigo: "codigo_invalido", mensaje: "x", error: { tipo: "sintaxis", mensaje: "x" } } }, 422));
+    await errorDe(ejecutarCodigo("x"));
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
   });
 
   it("el DXF manda las opciones", async () => {

@@ -39,6 +39,9 @@ export const esImagenAdjunto = (mime: string) => mime.startsWith("image/");
 /** `<uuid>/<uuid>.<ext>`: nada de `..`, barras de más ni rutas de otro sitio. */
 const RUTA = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(png|jpe?g|webp|pdf)$/i;
 
+/** Si es una ruta del bucket de adjuntos (`<diseño>/<uuid>.<ext>`). */
+export const esRutaAdjunto = (ruta: unknown): ruta is string => typeof ruta === "string" && RUTA.test(ruta);
+
 export const esquemaAdjunto = z.object({
   ruta: z.string().regex(RUTA),
   nombre: z.string().trim().min(1).max(200),

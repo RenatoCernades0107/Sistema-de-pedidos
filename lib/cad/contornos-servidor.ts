@@ -1,8 +1,11 @@
 /**
  * La herramienta `extraer_contorno_pdf`, del lado del servidor: busca el PDF
  * entre los adjuntos del diseño, saca el contorno vectorial de la región con
- * `lib/pdf-vector.ts`, lo guarda en `cad_contornos` y devuelve la medida y una
- * previsualización para que el modelo compruebe que es el logo.
+ * `lib/pdf-vector.ts`, lo guarda en `cad_contornos` y devuelve la medida y dos
+ * imágenes para que el modelo compruebe que es el logo: el contorno en rojo sobre
+ * el recorte del plano y la silueta sola. La superposición también se sube a
+ * Storage (la carpeta del diseño en `cad_adjuntos`) para que la persona la vea
+ * en la ficha del chat.
  *
  * Nunca lanza por un problema del PDF o de lo que pidió el modelo: devuelve
  * `{ ok: false, codigo, mensaje }` para que lo corrija. Lo inesperado (la base,
@@ -10,23 +13,14 @@
  */
 
 import { AdjuntoNoDisponible, descargarAdjunto } from "@/lib/cad/adjuntos-servidor";
-import type { AdjuntoCad } from "@/lib/cad/adjuntos";
+import { BUCKET_CAD_ADJUNTOS, rutaNueva, type AdjuntoCad } from "@/lib/cad/adjuntos";
+import type { PeticionExtraerContorno, ResultadoExtraerContorno } from "@/lib/cad/herramientas";
 import { ContornoRepetido, guardarContorno } from "@/lib/cad/libre-servidor";
-import { ErrorContorno, extraerContornoVectorial, previsualizarContorno, type RegionPagina } from "@/lib/pdf-vector";
+import { clienteServidor } from "@/lib/supabase-servidor";
+import { ErrorContorno, extraerContornoVectorial, previsualizarContorno, previsualizarSobrePlano } from "@/lib/pdf-vector";
 
-export type PeticionContorno = {
-  /** El nombre del archivo PDF, como lo adjuntó la persona. */
-  adjunto: string;
-  pagina: number;
-  region: RegionPagina;
-  nombre: string;
-  anchoMm: number;
-  incluirTrazos?: boolean;
-};
-
-export type ResultadoContorno =
-  | { ok: true; anchoMm: number; altoMm: number; trazos: number; segmentos: number; previsualizacion: string }
-  | { ok: false; codigo: string; mensaje: string };
+export type PeticionContorno = PeticionExtraerContorno;
+export type ResultadoContorno = ResultadoExtraerContorno;
 
 const falla = (codigo: string, mensaje: string): ResultadoContorno => ({ ok: false, codigo, mensaje });
 
@@ -91,13 +85,45 @@ export async function extraerYGuardarContorno(
     throw e;
   }
 
-  const png = await previsualizarContorno(contorno);
+  // Las imágenes ayudan a revisar, pero sin ellas el contorno sigue sirviendo: un fallo aquí no tumba la extracción.
+  const [superpuesta, silueta] = await Promise.all([
+    previsualizarSobrePlano(bytes, { pagina: peticion.pagina, region: peticion.region, contorno }).catch((e) => {
+      console.error("[cad] superponer contorno al plano", e);
+      return null;
+    }),
+    previsualizarContorno(contorno).catch((e) => {
+      console.error("[cad] previsualizar contorno", e);
+      return null;
+    }),
+  ]);
+  const imagenRuta = superpuesta ? await subirPrevisualizacion(disenoId, superpuesta) : null;
+
   return {
     ok: true,
     anchoMm: contorno.anchoMm,
     altoMm: contorno.altoMm,
     trazos: contorno.trazos.length,
     segmentos: contorno.segmentos,
-    previsualizacion: `data:image/png;base64,${png}`,
+    imagenes: [
+      ...(superpuesta ? [`data:image/jpeg;base64,${superpuesta.toString("base64")}`] : []),
+      ...(silueta ? [`data:image/png;base64,${silueta}`] : []),
+    ],
+    imagenRuta,
   };
+}
+
+/** Sube la superposición a la carpeta del diseño. `null` si no se pudo (la ficha sale sin imagen). */
+async function subirPrevisualizacion(disenoId: string, jpeg: Buffer): Promise<string | null> {
+  const ruta = rutaNueva(disenoId, "image/jpeg");
+  try {
+    const supabase = await clienteServidor();
+    const { error } = await supabase.storage
+      .from(BUCKET_CAD_ADJUNTOS)
+      .upload(ruta, jpeg, { contentType: "image/jpeg", upsert: false });
+    if (error) throw error;
+    return ruta;
+  } catch (e) {
+    console.error("[cad] subir la previsualización del contorno", e);
+    return null;
+  }
 }

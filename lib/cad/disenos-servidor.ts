@@ -11,7 +11,7 @@
  */
 
 import { clienteServidor } from "@/lib/supabase-servidor";
-import { deAdjuntos, type AdjuntoCad } from "@/lib/cad/adjuntos";
+import { deAdjuntos, esRutaAdjunto, type AdjuntoCad } from "@/lib/cad/adjuntos";
 import { mensajeDeError } from "@/lib/errores";
 import { leerMateriales, type MaterialesPorCopia } from "./materiales";
 import type { Json } from "@/lib/supabase-tipos";
@@ -40,6 +40,10 @@ export type HerramientaUsada = {
   ok: boolean;
   /** Una línea para la ficha del chat: "Caja · 200 × 150 × 100 mm". */
   resumen: string;
+  /** Una imagen para la ficha (ruta en `cad_adjuntos`): el contorno extraído sobre el plano. */
+  imagen?: string;
+  /** Algo que mirar aunque saliera bien (la ficha va en ámbar). */
+  aviso?: string;
 };
 
 export type RolMensajeCad = "usuario" | "asistente";
@@ -75,6 +79,8 @@ function deHerramientas(valor: Json | null): HerramientaUsada[] {
       nombre: h.nombre,
       ok: h.ok !== false,
       resumen: typeof h.resumen === "string" ? h.resumen : "",
+      ...(esRutaAdjunto(h.imagen) ? { imagen: h.imagen } : {}),
+      ...(typeof h.aviso === "string" && h.aviso ? { aviso: h.aviso } : {}),
     });
   }
   return salida;

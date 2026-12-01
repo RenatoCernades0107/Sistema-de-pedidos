@@ -219,6 +219,10 @@ class Pieza:
     nodos: list[str] | None = None
     #: El id de la pieza de la plantilla de la que salió, si se separó por espesor.
     origen: str | None = None
+    #: Solo para una pieza que se corta plana pero se arma curvada (la tira lateral de
+    #: un logo corpóreo): el sólido local armado según el espesor. El corte, el
+    #: despiece y el DXF siguen usando `contorno`; el 3D usa esto.
+    armado: Callable[[float], Solid] | None = None
 
     def __post_init__(self) -> None:
         if not self.ubicaciones:
@@ -260,7 +264,9 @@ class Pieza:
 
     @cached_property
     def solido_local(self) -> Solid:
-        """El contorno extruido por el espesor, sin ubicar."""
+        """El contorno extruido por el espesor, sin ubicar (o el sólido armado, si se curva)."""
+        if self.armado is not None:
+            return self.armado(self.espesor_mm)
         return Solid.extrude(self.contorno, Vector(0, 0, self.espesor_mm))
 
     def nombres_nodo(self) -> list[str]:
@@ -417,7 +423,8 @@ def aplicar_espesores(
             for i in indices:
                 u = pieza.ubicaciones[i]
                 delta = e - base
-                if abs(delta) > 1e-9:
+                # Una pieza que se arma curvada crece hacia dentro de su forma, no en su normal.
+                if abs(delta) > 1e-9 and pieza.armado is None:
                     plano = Plane(u)
                     x0, y0, x1, y1 = pieza.caja_plana
                     propio = plano.from_local_coords(((x0 + x1) / 2, (y0 + y1) / 2, base / 2))

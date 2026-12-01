@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Brain, Check, ChevronRight, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Brain, Check, ChevronRight, ImageOff, LoaderCircle, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TextoAgente } from "@/components/cotizaciones/texto-agente";
 import { aliasEnTexto, type ReferenciaCara } from "@/lib/cad/caras";
-import type { AdjuntoCad } from "@/lib/cad/adjuntos";
+import { BUCKET_CAD_ADJUNTOS, type AdjuntoCad } from "@/lib/cad/adjuntos";
+import { useUrlFirmada } from "@/components/chat/urls-firmadas";
 import { ChipCara, TextoConCaras } from "./chip-cara";
 import { AdjuntosMensaje } from "./adjuntos-mensaje";
 
@@ -15,6 +16,10 @@ export interface ActividadChat {
   estado: "inicio" | "fin";
   ok: boolean;
   resumen: string;
+  /** Una imagen que la herramienta deja para mirar (ruta en `cad_adjuntos`): el contorno sobre el plano. */
+  imagen?: string;
+  /** Salió bien pero hay algo que revisar: la ficha va en ámbar y el aviso se lee al pasar por encima. */
+  aviso?: string;
 }
 
 export interface MensajeChat {
@@ -44,6 +49,10 @@ const ETIQUETAS: Record<string, { enCurso: string; hecho: string }> = {
   crear_disenos_en_proyecto: { enCurso: "Creando diseños…", hecho: "Diseños creados" },
   asignar_tarea_diseno: { enCurso: "Encargando…", hecho: "Encargado" },
   ver_resultado_diseno: { enCurso: "Revisando el diseño…", hecho: "Diseño revisado" },
+  extraer_contorno_pdf: { enCurso: "Sacando el contorno del plano…", hecho: "Contorno extraído" },
+  ejecutar_build123d: { enCurso: "Modelando a medida…", hecho: "Modelo a medida" },
+  ver_render: { enCurso: "Mirando el modelo…", hecho: "Modelo revisado" },
+  leer_referencia_cad: { enCurso: "Consultando referencias…", hecho: "Referencias consultadas" },
 };
 
 const OTRA = { enCurso: "Trabajando…", hecho: "Hecho" };
@@ -59,17 +68,23 @@ function FichaActividad({ actividad }: { actividad: ActividadChat }) {
   const etiqueta = ETIQUETAS[actividad.nombre] ?? OTRA;
   const enCurso = actividad.estado === "inicio";
   const fallo = !enCurso && !actividad.ok;
+  const aviso = !enCurso && !fallo && actividad.aviso;
 
   return (
     <li
+      title={aviso || undefined}
       className={cn(
         "flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
-        fallo ? "border-destructive/30 text-destructive" : "text-muted-foreground",
+        fallo
+          ? "border-destructive/30 text-destructive"
+          : aviso
+            ? "border-amber-500/40 text-amber-700 dark:text-amber-400"
+            : "text-muted-foreground",
       )}
     >
       {enCurso ? (
         <LoaderCircle className="size-3 shrink-0 animate-spin" />
-      ) : fallo ? (
+      ) : fallo || aviso ? (
         <TriangleAlert className="size-3 shrink-0" />
       ) : (
         <Check className="size-3 shrink-0" />
@@ -81,6 +96,37 @@ function FichaActividad({ actividad }: { actividad: ActividadChat }) {
         )}
       </span>
     </li>
+  );
+}
+
+/**
+ * La imagen que dejó una herramienta (el contorno extraído, en rojo sobre el
+ * recorte del plano), para que la persona vea lo mismo que revisó el asistente.
+ * Al tocarla se abre en grande en otra pestaña. El bucket es privado: URL firmada.
+ */
+function VistaActividad({ actividad }: { actividad: ActividadChat & { imagen: string } }) {
+  const url = useUrlFirmada(actividad.imagen, BUCKET_CAD_ADJUNTOS);
+  const enlace = url ? { href: url, target: "_blank", rel: "noopener noreferrer" } : {};
+  return (
+    <figure className="flex w-64 max-w-full flex-col gap-1">
+      <a
+        {...enlace}
+        aria-label={`Abrir en grande: ${actividad.resumen}`}
+        className="bg-muted grid aspect-[4/3] place-items-center overflow-hidden rounded-lg border"
+      >
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage, de vida corta
+          <img src={url} alt={actividad.resumen} className="size-full object-contain" />
+        ) : url === null ? (
+          <ImageOff className="text-muted-foreground size-5" aria-hidden />
+        ) : (
+          <span className="bg-muted size-full animate-pulse" />
+        )}
+      </a>
+      <figcaption className={cn("text-2xs", actividad.aviso ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+        {actividad.aviso ?? actividad.resumen}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -193,6 +239,11 @@ export function ChatMensajes({
                     <FichaActividad key={j} actividad={a} />
                   ))}
                 </ul>
+              )}
+              {m.actividad.some((a) => a.imagen) && (
+                <div className="flex flex-wrap gap-2">
+                  {m.actividad.map((a, j) => (a.imagen ? <VistaActividad key={j} actividad={{ ...a, imagen: a.imagen }} /> : null))}
+                </div>
               )}
               {/* Solo el asistente escribe Markdown; lo de la persona va tal cual. */}
               {m.contenido && (

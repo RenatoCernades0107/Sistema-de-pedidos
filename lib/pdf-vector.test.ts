@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { PDFDocument, rgb } from "pdf-lib";
-import { ErrorContorno, extraerContornoVectorial, previsualizarContorno } from "./pdf-vector";
+import { ErrorContorno, extraerContornoVectorial, previsualizarContorno, previsualizarSobrePlano } from "./pdf-vector";
 
 /** Una página de 400 × 300 pt: un logo con un agujero, una curva, una cota y objetos que no son del logo. */
 async function pdfDePrueba(): Promise<Uint8Array> {
@@ -69,5 +69,43 @@ describe("previsualizarContorno", () => {
     const c = await extraerContornoVectorial(await pdfDePrueba(), { pagina: 1, region: REGION, anchoMm: 500 });
     const png = Buffer.from(await previsualizarContorno(c), "base64");
     expect(png.subarray(1, 4).toString()).toBe("PNG");
+  });
+});
+
+describe("la escala sale de la curva, no de sus puntos de control", () => {
+  /** Una sola media luna: sus puntos de control se salen 40 pt de la curva por la izquierda. */
+  async function pdfMediaLuna(): Promise<Uint8Array> {
+    const d = await PDFDocument.create();
+    const p = d.addPage([400, 300]);
+    // Una curva de (100, 250) a (100, 50) con controles en x = 60 (la curva llega a x = 70), y vuelta recta.
+    p.drawSvgPath("M 40 0 C 0 50 0 150 40 200 L 100 200 L 100 0 Z", { x: 60, y: 250, color: rgb(0, 0, 0) });
+    return d.save();
+  }
+
+  it("el ancho pedido es el de la forma de verdad", async () => {
+    const region = { x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.95 };
+    const c = await extraerContornoVectorial(await pdfMediaLuna(), { pagina: 1, region, anchoMm: 400 });
+    // x(t) = 40·(1−t)³ + 40·t³ llega a 10 en t = ½: la forma mide 90 pt (no los 100 de los controles).
+    expect(c.anchoMm).toBe(400);
+    expect(c.altoMm).toBeCloseTo((200 / 90) * 400, 2);
+    expect(c.transformacion.k).toBeCloseTo(400 / 90, 6);
+  });
+});
+
+describe("previsualizarSobrePlano", () => {
+  it("devuelve un JPEG del recorte del plano con el contorno encima", async () => {
+    const pdf = await pdfDePrueba();
+    const c = await extraerContornoVectorial(pdf, { pagina: 1, region: REGION, anchoMm: 500 });
+    const jpeg = await previsualizarSobrePlano(pdf, { pagina: 1, region: REGION, contorno: c });
+    expect(jpeg.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    expect(jpeg.length).toBeGreaterThan(1000);
+  });
+
+  it("solo rasteriza el recorte: una región diminuta no pide un lienzo gigante", async () => {
+    const pdf = await pdfDePrueba();
+    const region = { x0: 0.12, y0: 0.16, x1: 0.2, y1: 0.24 };
+    const c = await extraerContornoVectorial(pdf, { pagina: 1, region: REGION, anchoMm: 500 });
+    const jpeg = await previsualizarSobrePlano(pdf, { pagina: 1, region, contorno: c });
+    expect(jpeg.length).toBeLessThan(2_000_000);
   });
 });
