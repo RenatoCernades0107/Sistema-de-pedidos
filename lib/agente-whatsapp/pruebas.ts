@@ -5,6 +5,7 @@
  */
 
 import { deAdjuntos } from "@/lib/cad/adjuntos";
+import { leerAdjuntosAsesor } from "./adjuntos-asesor";
 import type { Json } from "@/lib/supabase-tipos";
 import { leerEstado, type EstadoConversacion } from "./estado";
 import { leerAdjuntosWhatsapp } from "./webhook";
@@ -132,6 +133,11 @@ export function mensajeDeFila(f: {
   creado_en: string;
 }): MensajePrueba {
   const rol = leerRol(f.rol);
+  const delAsesor = rol === "asesor"
+    ? leerAdjuntosAsesor(f.adjuntos).map((a, i): AdjuntoClientePrueba => ({
+        ...a, url: `/api/whatsapp/media/${f.id}/${i}`,
+      }))
+    : [];
   // Los que llegaron por WhatsApp se ven por la ruta que los baja de Kapso.
   const deWhatsapp = leerAdjuntosWhatsapp(f.adjuntos).map(
     (a, i): AdjuntoClientePrueba => ({
@@ -148,7 +154,7 @@ export function mensajeDeFila(f: {
     contenido: f.contenido,
     // La columna `adjuntos` guarda lo del agente o lo del cliente, según quién escribió.
     adjuntos: rol === "agente" ? leerAdjuntos(f.adjuntos) : [],
-    adjuntosCliente: rol === "cliente" ? [...deAdjuntos(f.adjuntos), ...deWhatsapp] : rol === "asesor" ? deWhatsapp : [],
+    adjuntosCliente: rol === "cliente" ? [...deAdjuntos(f.adjuntos), ...deWhatsapp] : rol === "asesor" ? [...deWhatsapp, ...delAsesor] : [],
     traza: leerTraza(f.traza),
     derivado: f.derivado,
     autorId: f.autor_id ?? null,

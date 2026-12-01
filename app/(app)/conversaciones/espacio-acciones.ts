@@ -20,6 +20,7 @@ import { tokenSeguimiento } from "@/lib/compartir-servidor";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { cargarCatalogoTerminados } from "@/lib/terminados-servidor";
 import { responderComoAsesor } from "./acciones";
+import { esquemaAdjuntosAsesor } from "@/lib/agente-whatsapp/adjuntos-asesor";
 
 const fallo = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "No se pudo completar la acción." });
 const idValido = z.uuid();
@@ -36,7 +37,7 @@ async function accesoWhatsApp(conversacionId: string) {
 
 export async function cargarEspacioWhatsApp(conversacionId: string) {
   try {
-    const { supabase, id } = await accesoWhatsApp(conversacionId);
+    const { supabase, id, perfil } = await accesoWhatsApp(conversacionId);
     const { data, error } = await supabase.from("whatsapp_borradores").select("tipo, datos").eq("conversacion_id", id);
     if (error) throw new Error("No se pudo leer el espacio de trabajo.");
     const borradores = new Map((data ?? []).map((b) => [b.tipo, b.datos]));
@@ -47,7 +48,8 @@ export async function cargarEspacioWhatsApp(conversacionId: string) {
       ok: true as const, cliente,
       mensaje: esquemaMensajeBorrador.safeParse(borradores.get("mensaje")).data ?? null,
       borradores: [...borradores.keys()],
-      envio: envio ? { partes: envio.partes } : null,
+      envio: envio ? { pendientes: envio.partes.length + envio.archivos.length } : null,
+      usuarioId: perfil.id,
     };
   } catch (e) {
     return fallo(e);
@@ -153,26 +155,31 @@ async function cotizacionParaWhatsApp(id: string) {
 }
 
 const iniciarEnvio = z.object({
-  texto: z.string().trim().min(1).max(MAX_ENVIO_WHATSAPP),
+  texto: z.string().trim().max(MAX_ENVIO_WHATSAPP),
   cotizaciones: z.array(z.uuid()).max(20).default([]),
-});
+  archivos: esquemaAdjuntosAsesor.default([]),
+}).refine((v) => !!v.texto || v.archivos.length > 0, "Escribe un mensaje o adjunta un archivo.");
 
 export async function crearEnvioWhatsApp(conversacionId: string, entrada: unknown) {
   try {
-    const { id, supabase } = await accesoWhatsApp(conversacionId);
-    const { texto, cotizaciones } = iniciarEnvio.parse(entrada);
+    const { id, supabase, perfil } = await accesoWhatsApp(conversacionId);
+    const { texto, cotizaciones, archivos } = iniciarEnvio.parse(entrada);
+    if (archivos.some((a) => !a.ruta.startsWith(`${perfil.id}/${id}/`))) {
+      throw new Error("Uno de los archivos no pertenece a esta conversación.");
+    }
     const versiones = await Promise.all([...new Set(cotizaciones)].map(cotizacionParaWhatsApp));
     if (versiones.some((c) => !texto.includes(c.texto))) {
       throw new Error("Una cotización cambió. Vuelve al chat para revisar el texto actualizado.");
     }
     const datos: EnvioWhatsApp = {
       partes: partesWhatsApp(texto),
+      archivos,
       cotizaciones: versiones.filter((v) => v.c.estado === "borrador").map((v) => v.c.id),
       procesando: null,
     };
     const { error } = await supabase.from("whatsapp_borradores").insert({ conversacion_id: id, tipo: "envio", datos });
     if (error) throw new Error(error.code === "23505" ? "Ya hay un envío pendiente en esta conversación." : "No se pudo preparar el envío.");
-    return { ok: true as const, partes: datos.partes };
+    return { ok: true as const, pendientes: datos.partes.length + archivos.length };
   } catch (e) {
     return fallo(e);
   }
@@ -189,13 +196,18 @@ export async function enviarSiguienteWhatsApp(conversacionId: string) {
     if (!candado.data) throw new Error("Otro envío está en curso.");
 
     const [primera, ...partes] = actual.partes;
-    const respuesta = primera ? await responderComoAsesor({ id, texto: primera }) : null;
+    const [archivo, ...restoArchivos] = actual.archivos;
+    const archivos = primera ? actual.archivos : restoArchivos;
+    const respuesta = primera
+      ? await responderComoAsesor({ id, texto: primera })
+      : archivo ? await responderComoAsesor({ id, archivo }) : null;
     if (respuesta && !respuesta.ok) {
       await escribirDatosWhatsApp(id, "envio", actual);
       return respuesta;
     }
     const avisos = respuesta?.aviso ? [respuesta.aviso] : [];
-    if (!partes.length) {
+    const pendientes = partes.length + archivos.length;
+    if (!pendientes) {
       for (const cotizacion of actual.cotizaciones) {
         try {
           const c = await cargarCotizacion(cotizacion);
@@ -210,9 +222,9 @@ export async function enviarSiguienteWhatsApp(conversacionId: string) {
       await quitarDatosWhatsApp(id, "mensaje");
       await quitarDatosWhatsApp(id, "envio");
     } else {
-      await escribirDatosWhatsApp(id, "envio", { ...actual, partes });
+      await escribirDatosWhatsApp(id, "envio", { ...actual, partes, archivos });
     }
-    return { ok: true as const, partes, mensaje: respuesta?.mensaje ?? null, avisos };
+    return { ok: true as const, pendientes, mensaje: respuesta?.mensaje ?? null, avisos };
   } catch (e) {
     return fallo(e);
   }
@@ -222,7 +234,7 @@ export async function cancelarEnvioWhatsApp(conversacionId: string) {
   try {
     const { id, supabase } = await accesoWhatsApp(conversacionId);
     const actual = esquemaEnvio.safeParse(await datosWhatsApp(id, "envio")).data;
-    if (!actual) return { ok: true as const };
+    if (!actual) return { ok: true as const, archivos: null };
     const bloqueo = actual.procesando;
     if (bloqueo !== null && Date.now() - bloqueo < 120_000) {
       throw new Error("Hay un envío en curso. Revisa el historial antes de descartarlo.");
@@ -231,7 +243,9 @@ export async function cancelarEnvioWhatsApp(conversacionId: string) {
     const { data } = await (bloqueo === null ? consulta.is("datos->>procesando", null) : consulta.eq("datos->>procesando", String(bloqueo)))
       .select("tipo").maybeSingle();
     if (!data) throw new Error("El envío acaba de cambiar. Revisa el historial.");
-    return { ok: true as const };
+    const borrador = esquemaMensajeBorrador.safeParse(await datosWhatsApp(id, "mensaje")).data;
+    if (borrador) await escribirDatosWhatsApp(id, "mensaje", { ...borrador, archivos: actual.archivos });
+    return { ok: true as const, archivos: actual.archivos };
   } catch (e) {
     return fallo(e);
   }

@@ -16,6 +16,7 @@
  */
 
 import { WhatsAppClient } from "@kapso/whatsapp-cloud-api";
+import { esFotoWhatsApp, type AdjuntoAsesor } from "./adjuntos-asesor";
 import type { Anuncio, MensajeAgente } from "./tipos";
 
 export type ProveedorWhatsApp = "kapso" | "meta";
@@ -91,4 +92,25 @@ export async function enviarRespuesta(
       });
     }
   }
+}
+
+type TransporteArchivo = {
+  media: Pick<WhatsAppClient["media"], "upload">;
+  messages: Pick<WhatsAppClient["messages"], "sendImage" | "sendDocument">;
+};
+
+/** WhatsApp descarga los bytes de su propio almacenamiento por ID. */
+export async function enviarArchivoWhatsApp(
+  cliente: TransporteArchivo,
+  destino: { phoneNumberId: string; to: string },
+  archivo: Pick<AdjuntoAsesor, "nombre" | "mime">,
+  blob: Blob,
+) {
+  const media = await cliente.media.upload({
+    phoneNumberId: destino.phoneNumberId, type: archivo.mime, file: blob, fileName: archivo.nombre,
+  });
+  if (!media.id) throw new Error("WhatsApp no devolvió el ID del archivo.");
+  return esFotoWhatsApp(archivo.mime)
+    ? cliente.messages.sendImage({ ...destino, image: { id: media.id } })
+    : cliente.messages.sendDocument({ ...destino, document: { id: media.id, filename: archivo.nombre } });
 }

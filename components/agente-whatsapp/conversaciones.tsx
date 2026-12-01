@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BotMessageSquare, CheckCheck, Headset, Megaphone, MessagesSquare, SendHorizontal } from "lucide-react";
+import { ArrowLeft, BotMessageSquare, CheckCheck, Headset, Megaphone, MessagesSquare, SendHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   devolverAlAgente,
+  eliminarMensajeAsesor,
   leerConversacion,
   marcarResuelta,
   responderComoAsesor,
@@ -19,6 +20,10 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Burbuja, FONDO_CHAT, TarjetaAnuncio, Traza, esNotaDerivacion, motivoDeDerivacion } from "./burbujas";
 import { EspacioWhatsApp } from "./espacio-whatsapp";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 const FILTROS: EstadoConversacion[] = ["necesita_atencion", "agente", "asesor", "resuelta"];
 
@@ -57,11 +62,13 @@ export function EtiquetaEstado({ estado }: { estado: EstadoConversacion }) {
  * devolverla al agente o cerrarla.
  */
 export function Conversaciones({
+  usuarioId,
   conversaciones,
   anuncios,
   abiertaInicial,
   filtroInicial,
 }: {
+  usuarioId: string;
   conversaciones: ConversacionResumen[];
   anuncios: AnuncioConfigurado[];
   abiertaInicial: string | null;
@@ -74,9 +81,11 @@ export function Conversaciones({
   const [cargando, setCargando] = useState(abiertaInicial !== null);
   const [respuesta, setRespuesta] = useState("");
   const [ocupado, iniciar] = useTransition();
+  const [porEliminar, setPorEliminar] = useState<string | null>(null);
   const [ahora, setAhora] = useState(() => Date.now());
   const fondo = useRef<HTMLDivElement>(null);
   const vigente = useRef<string | null>(abiertaInicial);
+  const eliminados = useRef(new Set<string>());
 
   const cuenta = (e: EstadoConversacion) => conversaciones.filter((c) => c.estado === e).length;
   const lista = conversaciones.filter((c) => c.estado === filtro);
@@ -85,7 +94,7 @@ export function Conversaciones({
     leerConversacion(id).then((r) => {
       if (vigente.current !== id) return;
       setCargando(false);
-      if (r.ok) setDetalle({ conversacion: r.conversacion, mensajes: r.mensajes });
+      if (r.ok) setDetalle({ conversacion: r.conversacion, mensajes: r.mensajes.filter((m) => !eliminados.current.has(m.id)) });
       else toast.error("No se abrió la conversación", { description: r.error });
     });
 
@@ -94,6 +103,7 @@ export function Conversaciones({
     setAbierta(id);
     setDetalle(null);
     setRespuesta("");
+    setPorEliminar(null);
     setCargando(id !== null);
     if (id) cargar(id);
     const url = new URL(window.location.href);
@@ -156,6 +166,24 @@ export function Conversaciones({
       await cargar(abierta);
     });
 
+  const eliminar = () => {
+    if (!abierta || !porEliminar) return;
+    const mensajeId = porEliminar;
+    iniciar(async () => {
+      const r = await eliminarMensajeAsesor({ conversacionId: abierta, mensajeId })
+        .catch(() => ({ ok: false as const, error: "No se pudo eliminar el mensaje. Revisa la conexión." }));
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      eliminados.current.add(mensajeId);
+      setDetalle((d) => d && { ...d, mensajes: d.mensajes.filter((m) => m.id !== mensajeId) });
+      setPorEliminar(null);
+      if (r.aviso) toast.warning(r.aviso);
+      else toast.success("Mensaje eliminado de la app.");
+    });
+  };
+
   const cabecera = (controles?: ReactNode) => conversacion && (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-2xl border-b bg-[#f0f2f5] px-3 py-2.5 sm:px-4 dark:bg-[#202c33]">
       <Button variant="ghost" size="icon-sm" className={whatsapp ? undefined : "lg:hidden"}
@@ -194,7 +222,15 @@ export function Conversaciones({
       <div className="mx-auto flex max-w-2xl flex-col gap-2">
         {conversacion.anuncio && <TarjetaAnuncio anuncio={conversacion.anuncio} anuncios={anuncios} />}
         {cargando && <p className="text-muted-foreground py-8 text-center text-sm">Abriendo…</p>}
-        {detalle?.mensajes.map((m) => <Burbuja key={m.id} mensaje={m} />)}
+        {detalle?.mensajes.map((m) => m.rol === "asesor" && m.autorId === usuarioId ? (
+          <div key={m.id} className="group flex items-start gap-1">
+            <Burbuja mensaje={m} />
+            <Button type="button" variant="ghost" size="icon-sm" title="Eliminar mensaje de la app"
+              aria-label="Eliminar mensaje de la app" disabled={ocupado}
+              className="text-muted-foreground bg-background/80 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
+              onClick={() => setPorEliminar(m.id)}><Trash2 /></Button>
+          </div>
+        ) : <Burbuja key={m.id} mensaje={m} />)}
         <div ref={fondo} />
       </div>
     </div>
@@ -334,6 +370,23 @@ export function Conversaciones({
           Elige una conversación para verla.
         </section>
       )}
+      <AlertDialog open={porEliminar !== null} onOpenChange={(abierto) => { if (!abierto && !ocupado) setPorEliminar(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar este mensaje de la app?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {whatsapp ? "Se quitará del historial de Conversaciones. El cliente conservará su copia en WhatsApp." :
+                "Se quitará del historial de esta conversación."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={ocupado}>Conservar</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={ocupado} onClick={eliminar}>
+              {ocupado ? "Eliminando…" : "Eliminar de la app"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { AtSign, PanelRight, SendHorizontal } from "lucide-react";
+import { AtSign, FileText, ImageIcon, Paperclip, PanelRight, SendHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { cancelarEnvioWhatsApp, cargarEspacioWhatsApp, elegirClienteWhatsApp, crearEnvioWhatsApp, enviarSiguienteWhatsApp, prepararMensajeWhatsApp } from "@/app/(app)/conversaciones/espacio-acciones";
 import { eliminarBorradorWhatsApp } from "@/app/(app)/conversaciones/borradores-acciones";
@@ -16,10 +16,14 @@ import { aGuardado, aliasLibre, aPantalla, partnerDeCliente, recortar, referenci
 import { MAX_REFERENCIAS, MAX_TEXTO, type ContextoReferencia } from "@/lib/chat/tipos";
 import type { ClienteOdoo } from "@/lib/odoo/tipos";
 import { useBorrador } from "@/lib/use-borrador";
+import { ACEPTA_ADJUNTOS_ASESOR, BUCKET_ADJUNTOS_ASESOR, datosArchivoWhatsApp, esFotoWhatsApp, MAX_ADJUNTOS_ASESOR, type AdjuntoAsesor } from "@/lib/agente-whatsapp/adjuntos-asesor";
+import { clienteNavegador } from "@/lib/supabase-cliente";
+import { useAvisoSalida } from "@/lib/use-aviso-salida";
 import { cn } from "@/lib/utils";
 import { PanelConversacion, type Herramienta } from "./panel-conversacion";
 
 const VACIO: MensajeBorrador = { texto: "", referencias: [] };
+const SIN_ARCHIVOS: AdjuntoAsesor[] = [];
 type Carga = Awaited<ReturnType<typeof cargarEspacioWhatsApp>>;
 
 type Props = {
@@ -66,17 +70,70 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
   const [panelMovil, setPanelMovil] = useState(false);
   const [borradores, setBorradores] = useState(new Set(inicial.borradores));
   const [previa, setPrevia] = useState<{ texto: string; cotizaciones: { id: string; texto: string }[] } | null>(null);
-  const [envio, setEnvio] = useState(inicial.envio?.partes ?? null);
+  const [envio, setEnvio] = useState(inicial.envio?.pendientes ?? null);
+  const [subiendo, setSubiendo] = useState(false);
+  const subiendoRef = useRef(false);
+  const montado = useRef(true);
   const [pendiente, iniciar] = useTransition();
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const inputArchivos = useRef<HTMLInputElement>(null);
+  const archivos = mensaje.archivos ?? SIN_ARCHIVOS;
+  const tieneMensaje = !!mensaje.texto.trim() || archivos.length > 0;
+  useAvisoSalida(subiendo);
+  useEffect(() => {
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
   const guardado = useBorrador({
     tipo: "mensaje", enConversacion: id, idInicial: inicial.mensaje ? id : null,
     datos: mensaje, conContenido: modificado, activo: envio === null,
   });
 
   const cambiarMensaje = (texto: string, referencias: MensajeBorrador["referencias"]) => {
-    setMensaje({ texto, referencias });
+    setMensaje((m) => ({ ...m, texto, referencias }));
     setModificado(true);
+  };
+
+  const agregarArchivos = async (lista: File[]) => {
+    if (subiendoRef.current || pendiente || envio !== null || !lista.length) return;
+    const espacios = MAX_ADJUNTOS_ASESOR - archivos.length;
+    if (lista.length > espacios) toast.info(`Puedes adjuntar hasta ${MAX_ADJUNTOS_ASESOR} archivos a la vez.`);
+    if (espacios <= 0) return;
+    subiendoRef.current = true;
+    setSubiendo(true);
+    const bucket = clienteNavegador().storage.from(BUCKET_ADJUNTOS_ASESOR);
+    try {
+      for (const archivo of lista.slice(0, espacios)) {
+        const datos = datosArchivoWhatsApp(archivo);
+        if (!datos.ok) {
+          toast.error(archivo.name || "Archivo inválido", { description: datos.error });
+          continue;
+        }
+        const ruta = `${inicial.usuarioId}/${id}/${crypto.randomUUID()}`;
+        const subida = await bucket.upload(ruta, archivo, { contentType: datos.mime }).catch(() => null);
+        if (!subida || subida.error) {
+          toast.error(`No se pudo adjuntar ${archivo.name}.`);
+          continue;
+        }
+        if (!montado.current) {
+          await bucket.remove([ruta]).catch(() => {});
+          return;
+        }
+        const nombre = archivo.name.replace(/[\p{Cc}/\\]/gu, "").slice(0, 200).trim() || "Archivo";
+        const adjunto = { ruta, nombre, mime: datos.mime, tamano: datos.tamano };
+        setMensaje((m) => ({ ...m, archivos: [...(m.archivos ?? []), adjunto] }));
+        setModificado(true);
+      }
+    } finally {
+      subiendoRef.current = false;
+      setSubiendo(false);
+    }
+  };
+
+  const quitarArchivo = (ruta: string) => {
+    setMensaje((m) => ({ ...m, archivos: m.archivos?.filter((a) => a.ruta !== ruta) }));
+    setModificado(true);
+    void clienteNavegador().storage.from(BUCKET_ADJUNTOS_ASESOR).remove([ruta]).catch(() => {});
   };
 
   const guardarCliente = (partner: number, elegido?: ClienteOdoo) => {
@@ -127,8 +184,8 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
     });
   };
 
-  const despachar = async (partes: string[]) => {
-    setEnvio(partes);
+  const despachar = async (pendientes: number) => {
+    setEnvio(pendientes);
     do {
       const r = await enviarSiguienteWhatsApp(id);
       if (!r.ok) {
@@ -137,9 +194,9 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
       }
       alEnviar(r.mensaje);
       for (const aviso of r.avisos) toast.warning(aviso);
-      partes = r.partes;
-      setEnvio(partes);
-    } while (partes.length);
+      pendientes = r.pendientes;
+      setEnvio(pendientes);
+    } while (pendientes > 0);
     setEnvio(null);
     setMensaje(VACIO);
     setModificado(false);
@@ -147,18 +204,19 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
 
   const enviar = async (texto: string, cotizaciones: string[]) => {
     await guardado.guardarAhora();
-    const r = await crearEnvioWhatsApp(id, { texto, cotizaciones });
+    const r = await crearEnvioWhatsApp(id, { texto, cotizaciones, archivos });
     if (!r.ok) return toast.error(r.error);
     setPrevia(null);
-    await despachar(r.partes);
+    await despachar(r.pendientes);
   };
 
   const revisar = () => {
-    if (pendiente || envio !== null || !mensaje.texto.trim()) return;
+    if (pendiente || subiendoRef.current || envio !== null || !tieneMensaje) return;
     iniciar(async () => {
       try {
         if (!mensaje.referencias.length) {
-          await enviar(mensaje.texto, []);
+          if (archivos.length) setPrevia({ texto: mensaje.texto, cotizaciones: [] });
+          else await enviar(mensaje.texto, []);
           return;
         }
         const r = await prepararMensajeWhatsApp(id, mensaje, window.location.origin);
@@ -185,7 +243,7 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
         <div className="relative rounded-b-2xl border-t bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]">
           {envio !== null ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <p role="status">{pendiente ? "Enviando…" : envio.length === 1 ? "1 mensaje pendiente" : `${envio.length} mensajes pendientes`}</p>
+              <p role="status">{pendiente ? "Enviando…" : envio === 1 ? "1 mensaje pendiente" : `${envio} mensajes pendientes`}</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" disabled={pendiente} onClick={() => iniciar(async () => {
                   const r = await cancelarEnvioWhatsApp(id);
@@ -193,6 +251,7 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
                     toast.error(r.error);
                     return;
                   }
+                  if (r.archivos) setMensaje((m) => ({ ...m, archivos: r.archivos ?? [] }));
                   setEnvio(null);
                 })}>Cancelar envío pendiente</Button>
                 <Button size="sm" disabled={pendiente} onClick={() => iniciar(async () => {
@@ -201,26 +260,48 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
               </div>
             </div>
           ) : (
-            <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); revisar(); }}>
-              <Button type="button" variant="ghost" size="icon-sm" title="Insertar referencia" aria-label="Insertar referencia"
-                disabled={pendiente} onClick={abrirArroba}><AtSign /></Button>
-              <CampoConReferencias whatsapp valor={mensaje.texto} referencias={mensaje.referencias} clienteContexto={contexto}
-                textoFicha={fichaWhatsApp}
-                ref={textarea} onCambio={cambiarMensaje} onEnviar={revisar} disabled={pendiente}
-                placeholder="Responder como asesor… (@ para buscar)"
-                className="rounded-xl"
-                alElegirReferencia={(r) => {
-                  if (r.tipo !== "cliente") return;
-                  const partner = partnerDeCliente(r.id);
-                  if (partner) guardarCliente(partner);
-                  else {
-                    limpiarCliente();
-                    setClienteTemporal({ tipo: "cliente", id: r.id, etiqueta: r.etiqueta });
-                  }
-                }} />
-              <Button type="submit" size="icon-lg" title={mensaje.referencias.length ? "Revisar envío" : "Enviar respuesta"}
-                aria-label={mensaje.referencias.length ? "Revisar envío" : "Enviar respuesta"} disabled={pendiente || !mensaje.texto.trim()}
-                className="shrink-0 rounded-full bg-[#007b65] text-white hover:bg-[#006452]"><SendHorizontal /></Button>
+            <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); revisar(); }}>
+              {archivos.length > 0 && <ul aria-label="Archivos adjuntos" className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+                {archivos.map((a) => {
+                  const Icono = esFotoWhatsApp(a.mime) ? ImageIcon : FileText;
+                  return <li key={a.ruta} className="bg-background flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border pl-2 text-xs">
+                    <Icono className="text-muted-foreground size-4 shrink-0" aria-hidden />
+                    <span className="max-w-36 truncate" title={a.nombre}>{a.nombre}</span>
+                    <Button size="icon-xs" type="button" variant="ghost" onClick={() => quitarArchivo(a.ruta)}
+                      disabled={pendiente || subiendo} aria-label={`Quitar ${a.nombre}`}><X /></Button>
+                  </li>;
+                })}
+              </ul>}
+              {subiendo && <p role="status" className="text-muted-foreground text-xs">Adjuntando archivos…</p>}
+              <div className="flex items-end gap-1 sm:gap-2">
+                <Button type="button" variant="ghost" size="icon-sm" title="Insertar referencia" aria-label="Insertar referencia"
+                  disabled={pendiente} onClick={abrirArroba}><AtSign /></Button>
+                <Button type="button" variant="ghost" size="icon-sm" title="Adjuntar fotos o archivos" aria-label="Adjuntar fotos o archivos"
+                  disabled={pendiente || subiendo} onClick={() => inputArchivos.current?.click()}><Paperclip /></Button>
+                <input ref={inputArchivos} type="file" multiple accept={ACEPTA_ADJUNTOS_ASESOR} className="sr-only" tabIndex={-1}
+                  aria-label="Elegir fotos o archivos" onChange={(e) => {
+                    void agregarArchivos(Array.from(e.currentTarget.files ?? []));
+                    e.currentTarget.value = "";
+                  }} />
+                <CampoConReferencias whatsapp valor={mensaje.texto} referencias={mensaje.referencias} clienteContexto={contexto}
+                  textoFicha={fichaWhatsApp}
+                  ref={textarea} onCambio={cambiarMensaje} onEnviar={revisar} disabled={pendiente}
+                  onPegarArchivos={(f) => void agregarArchivos(f)}
+                  placeholder="Responder como asesor… (@ para buscar)"
+                  className="rounded-xl"
+                  alElegirReferencia={(r) => {
+                    if (r.tipo !== "cliente") return;
+                    const partner = partnerDeCliente(r.id);
+                    if (partner) guardarCliente(partner);
+                    else {
+                      limpiarCliente();
+                      setClienteTemporal({ tipo: "cliente", id: r.id, etiqueta: r.etiqueta });
+                    }
+                  }} />
+                <Button type="submit" size="icon-lg" title={mensaje.referencias.length || archivos.length ? "Revisar envío" : "Enviar respuesta"}
+                  aria-label={mensaje.referencias.length || archivos.length ? "Revisar envío" : "Enviar respuesta"} disabled={pendiente || subiendo || !tieneMensaje}
+                  className="shrink-0 rounded-full bg-[#007b65] text-white hover:bg-[#006452]"><SendHorizontal /></Button>
+              </div>
             </form>
           )}
           {envio === null && modificado && <div className="flex justify-end pt-1">
@@ -244,6 +325,9 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
           <Textarea aria-label="Texto que recibirá el cliente" disabled={pendiente} value={previa.texto}
             maxLength={MAX_ENVIO_WHATSAPP} onChange={(e) => setPrevia({ ...previa, texto: e.target.value })}
             className="min-h-28 max-h-[38dvh] resize-none" />
+          {archivos.length > 0 && <ul aria-label="Archivos que recibirá el cliente" className="space-y-1 text-sm">
+            {archivos.map((a) => <li key={a.ruta} className="break-all">{a.nombre}</li>)}
+          </ul>}
           {partesPrevias.length > 1 && <details className="rounded-lg border px-3 py-2">
             <summary className="cursor-pointer text-sm">{partesPrevias.length} mensajes · Ver cómo se dividen</summary>
             <ol className="mt-2 max-h-48 space-y-2 overflow-y-auto">
@@ -252,7 +336,7 @@ function TrabajoWhatsApp({ conversacion, cabecera, children, alEnviar, inicial }
           </details>}
           <DialogFooter>
             <Button variant="outline" disabled={pendiente} onClick={() => setPrevia(null)}>Volver</Button>
-            <Button disabled={pendiente || !previa.texto.trim()} onClick={() => iniciar(async () => {
+            <Button disabled={pendiente || (!previa.texto.trim() && !archivos.length)} onClick={() => iniciar(async () => {
               await enviar(previa.texto, previa.cotizaciones.filter((c) => previa.texto.includes(c.texto)).map((c) => c.id))
                 .catch(() => toast.error("No se pudo confirmar el envío. Revisa el historial."));
             })}>{pendiente ? "Enviando…" : "Enviar por WhatsApp"}</Button>
