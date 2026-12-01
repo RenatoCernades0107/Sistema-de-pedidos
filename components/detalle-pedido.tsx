@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   CalendarClock,
   Check,
+  ChevronLeft,
+  ChevronRight,
   History,
   IdCard,
   Layers,
@@ -519,6 +521,35 @@ function NavegadorPedido({
   const botones = useRef(new Map<string, HTMLButtonElement>());
   const [conFoco, setConFoco] = useState(false);
 
+  const idTira = useId();
+  const tira = useRef<HTMLDivElement>(null);
+  const [desborde, setDesborde] = useState({ izquierda: false, derecha: false });
+
+  const medirTira = useCallback(() => {
+    const el = tira.current;
+    if (!el) return;
+    const izquierda = el.scrollLeft > 1;
+    const derecha = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+    setDesborde((previo) => previo.izquierda === izquierda && previo.derecha === derecha
+      ? previo
+      : { izquierda, derecha });
+  }, []);
+
+  useEffect(() => {
+    const el = tira.current;
+    if (!el || ancho) return;
+    const observador = new ResizeObserver(medirTira);
+    observador.observe(el);
+    for (const ficha of el.children) observador.observe(ficha);
+    medirTira();
+    return () => observador.disconnect();
+  }, [ancho, lineas, medirTira]);
+
+  const desplazarTira = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = tira.current;
+    if (el) el.scrollBy({ left: Number(e.currentTarget.value) * el.clientWidth * 0.75 });
+  };
+
   // Al moverse con el teclado, el foco sigue a la selección.
   useEffect(() => {
     if (conFoco) botones.current.get(actual)?.focus();
@@ -572,13 +603,16 @@ function NavegadorPedido({
   };
 
   return (
-    <nav aria-label="Contenido del pedido" className={cn("min-w-0", className)}>
+    <nav aria-label="Contenido del pedido" className={cn("relative isolate min-w-0", className)}>
       <div
+        ref={tira}
+        id={idTira}
         role="tablist"
+        onScroll={medirTira}
         aria-orientation={ancho ? "vertical" : "horizontal"}
         onKeyDown={teclas}
         className={cn(
-          "flex min-w-0 gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible",
+          "flex min-w-0 gap-2 overflow-x-auto pb-1 motion-safe:scroll-smooth lg:flex-col lg:gap-0.5 lg:overflow-visible",
           incrustado ? "lg:p-0" : "lg:bg-card lg:rounded-xl lg:border lg:p-1.5",
         )}
       >
@@ -653,6 +687,25 @@ function NavegadorPedido({
           "Actividad: historial de estados y cambios",
         )}
       </div>
+      {!ancho && ([
+        { mostrar: desborde.izquierda, lado: "left-0", direccion: -1, Icono: ChevronLeft, etiqueta: "Desplazar ítems a la izquierda" },
+        { mostrar: desborde.derecha, lado: "right-0", direccion: 1, Icono: ChevronRight, etiqueta: "Desplazar ítems a la derecha" },
+      ] as const).map(({ mostrar, lado, direccion, Icono, etiqueta }) => mostrar && (
+        <Button
+          key={direccion}
+          type="button"
+          variant="outline"
+          size="icon-lg"
+          aria-label={etiqueta}
+          aria-controls={idTira}
+          title={etiqueta}
+          className={cn("bg-card absolute top-1/2 z-10 -translate-y-1/2 rounded-full shadow-md lg:hidden", lado)}
+          value={direccion}
+          onClick={desplazarTira}
+        >
+          <Icono aria-hidden />
+        </Button>
+      ))}
     </nav>
   );
 }
