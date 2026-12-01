@@ -49,7 +49,7 @@ describe("gruposDe", () => {
 
   it("a Administración le da las tres secciones en orden", () => {
     expect(resumen("administracion")).toEqual([
-      ["principal", ["Cotizaciones", "Chat", "Conversaciones"]],
+      ["principal", ["Cotizaciones", "Chat", "Conversaciones", "Procesos"]],
       ["taller", ["Diseños", "Almacén"]],
       ["gestion", ["Compras", "Costos y precios", "Métricas", "Agente de WhatsApp", "Configuración"]],
     ]);
@@ -57,7 +57,7 @@ describe("gruposDe", () => {
 
   it("a Logística le da Compras en Gestión, sin costos ni métricas", () => {
     expect(resumen("logistica")).toEqual([
-      ["principal", ["Chat"]],
+      ["principal", ["Chat", "Procesos"]],
       ["taller", ["Diseños", "Almacén"]],
       ["gestion", ["Compras"]],
     ]);
@@ -65,7 +65,7 @@ describe("gruposDe", () => {
 
   it("a Ventas le da Cotizaciones, Chat, Conversaciones, Diseños y Almacén: ni Métricas ni Configuración", () => {
     expect(resumen("ventas")).toEqual([
-      ["principal", ["Cotizaciones", "Chat", "Conversaciones"]],
+      ["principal", ["Cotizaciones", "Chat", "Conversaciones", "Procesos"]],
       ["taller", ["Diseños", "Almacén"]],
     ]);
   });
@@ -79,9 +79,14 @@ describe("gruposDe", () => {
     expect([v.verMontos, v.verEnvioCompleto]).toEqual([true, true]);
   });
 
-  it("sin el Chat, que en el celular tiene pestaña propia, el grupo principal desaparece", () => {
+  it("sin el Chat, que en el celular tiene pestaña propia, al grupo principal le queda Procesos", () => {
     expect(resumen("operaciones", ["/chat"])).toEqual([
+      ["principal", ["Procesos"]],
       ["taller", ["Diseños", "Almacén"]],
     ]);
+  });
+
+  it("la biblioteca de procesos la leen todos los roles", () => {
+    expect(Object.values(ROLES).every((r) => r.verProcesos)).toBe(true);
   });
 });

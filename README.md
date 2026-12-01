@@ -222,6 +222,15 @@ El proceso de compras (nacional e importación, con sus costos) está en
     varias (por plancha, kg o m²) y el margen en el tiempo, filtrando material → color → espesor →
     medida.
   - Migraciones `20261218000100` y `20261220000100`; prueba en `supabase/tests/compras_costos.sql`.
+- **Procesos** (`/procesos`, todos los roles, solo lectura): la biblioteca de procesos y puestos, es
+  decir el manual de procedimientos (MAPRO) y el de organización y funciones (MOF). Tiene el mapa de
+  los 14 procesos, la ficha de cada uno (SIPOC, diagrama de carriles, procedimiento, RACI,
+  indicadores, control de versiones), los puestos (Área × Nivel N1–N5), la matriz RACI global y una
+  guía. Todo es dato tipado en `lib/biblioteca/`: el diagrama sale de los pasos y las funciones de
+  un puesto salen del RACI. El texto libre (políticas, guía) va en Markdown en
+  `contenido/procesos/`. `lib/biblioteca/validar.test.ts` comprueba las reglas: una sola A y al
+  menos una R por actividad, que todo actor exista y que los códigos sean coherentes. Un puesto aquí
+  no es un rol de la app: cada puesto *cita* su rol y no cambia ningún permiso.
 
 - `app/(app)/` — las vistas por rol. El layout carga los pedidos una vez y las cuatro páginas
   filtran sobre el mismo conjunto; `acciones.ts` son las Server Actions, el único camino de

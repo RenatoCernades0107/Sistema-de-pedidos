@@ -362,6 +362,12 @@ export interface PermisosRol {
    * cerrarlas. Como `atiende_conversaciones()` en la base.
    */
   atenderConversaciones: boolean;
+  /**
+   * Consultar la biblioteca de procesos y puestos en `/procesos` (mapa de procesos,
+   * procedimientos, RACI, fichas de puesto). Es de lectura y la ven todos: es el
+   * manual de la empresa.
+   */
+  verProcesos: boolean;
 }
 
 export const ROLES: Record<Rol, PermisosRol> = {
@@ -397,6 +403,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarCad: true,
     usarAgenteWhatsapp: true,
     atenderConversaciones: true,
+    verProcesos: true,
   },
   logistica: {
     nombre: "Logística",
@@ -431,6 +438,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarCad: true,
     usarAgenteWhatsapp: false,
     atenderConversaciones: false,
+    verProcesos: true,
   },
   operaciones: {
     nombre: "Operaciones",
@@ -465,6 +473,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarCad: true,
     usarAgenteWhatsapp: false,
     atenderConversaciones: false,
+    verProcesos: true,
   },
   ventas: {
     nombre: "Ventas",
@@ -500,6 +509,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarCad: true,
     usarAgenteWhatsapp: false,
     atenderConversaciones: true,
+    verProcesos: true,
   },
 };
 
@@ -727,6 +737,7 @@ export const HERRAMIENTAS: ConfigHerramienta[] = [
     permiso: "atenderConversaciones",
     grupo: "principal",
   },
+  { titulo: "Procesos", href: "/procesos", permiso: "verProcesos", grupo: "principal" },
   { titulo: "Diseños", href: "/disenos", permiso: "usarCad", grupo: "taller" },
   {
     titulo: "Almacén",
