@@ -19,6 +19,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
 /**
@@ -149,4 +150,52 @@ export function IndicadorBorrador({ estado }: { estado: "sin-guardar" | "guardan
       {texto}
     </p>
   );
+}
+
+export function ControlesBorradorConversacion({ borrador, alDescartar }: {
+  borrador: {
+    estado: Parameters<typeof IndicadorBorrador>[0]["estado"];
+    guardarAhora: () => Promise<boolean>;
+    terminar: () => Promise<boolean>;
+  };
+  alDescartar: () => void | Promise<void>;
+}) {
+  return <div className="flex flex-wrap items-center gap-2">
+    <IndicadorBorrador estado={borrador.estado} />
+    {borrador.estado === "error" && <Button type="button" variant="outline" size="xs" onClick={() => void borrador.guardarAhora()}>
+      Reintentar guardado
+    </Button>}
+    <DescartarBorrador descripcion="Se perderá el avance de este formulario."
+      descartar={borrador.terminar} alDescartar={alDescartar} />
+  </div>;
+}
+
+export function DescartarBorrador({ descripcion, descartar, alDescartar, variante = "ghost" }: {
+  descripcion: string;
+  descartar: () => Promise<boolean>;
+  alDescartar: () => void | Promise<void>;
+  variante?: "ghost" | "secondary";
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [pendiente, iniciar] = useTransition();
+  return <AlertDialog open={abierto} onOpenChange={(v) => { if (!pendiente) setAbierto(v); }}>
+    <AlertDialogTrigger render={<Button type="button" variant={variante} size="xs" />}>Descartar borrador</AlertDialogTrigger>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>¿Descartar el borrador?</AlertDialogTitle>
+        <AlertDialogDescription>{descripcion}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={pendiente}>Conservar</AlertDialogCancel>
+        <AlertDialogAction type="button" variant="destructive" disabled={pendiente} onClick={() => iniciar(async () => {
+          if (!(await descartar().catch(() => false))) {
+            toast.error("No se pudo descartar el borrador.");
+            return;
+          }
+          setAbierto(false);
+          await alDescartar();
+        })}>Descartar</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>;
 }

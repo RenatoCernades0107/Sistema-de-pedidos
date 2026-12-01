@@ -102,7 +102,8 @@ export interface Participante {
 
 // ── Referencias (@) ──────────────────────────────────────────────────────────
 
-export type TipoReferencia = "cliente" | "pedido" | "plancha" | "diseno" | "usuario";
+const esquemaTipo = z.enum(["cliente", "pedido", "plancha", "diseno", "usuario", "accesorio", "cotizacion"]);
+export type TipoReferencia = z.infer<typeof esquemaTipo>;
 
 export const TIPOS_REFERENCIA: Record<TipoReferencia, { nombre: string; comando: string; ayuda: string }> = {
   cliente: { nombre: "Cliente", comando: "cliente", ayuda: "Por nombre, teléfono o DNI/RUC" },
@@ -110,11 +111,13 @@ export const TIPOS_REFERENCIA: Record<TipoReferencia, { nombre: string; comando:
   plancha: { nombre: "Plancha", comando: "plancha", ayuda: "Material › color › espesor › formato, o código" },
   diseno: { nombre: "Diseño 3D", comando: "diseno3D", ayuda: "Por nombre, o cliente › pedido › ítem" },
   usuario: { nombre: "Usuario", comando: "usuario", ayuda: "Por nombre" },
+  accesorio: { nombre: "Accesorio", comando: "accesorio", ayuda: "Por nombre o código" },
+  cotizacion: { nombre: "Cotización", comando: "cotización", ayuda: "Por referencia o cliente" },
 };
 
 export const ORDEN_TIPOS: TipoReferencia[] = ["cliente", "pedido", "plancha", "diseno", "usuario"];
 
-const esquemaTipo = z.enum(["cliente", "pedido", "plancha", "diseno", "usuario"]);
+export const TIPOS_WHATSAPP: readonly TipoReferencia[] = ["plancha", "accesorio", "cliente", "pedido", "diseno", "cotizacion"];
 
 /** La entidad de la que "cuelga" una referencia al encadenar: `@cliente X @pedido`. */
 export const esquemaContexto = z.object({

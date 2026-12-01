@@ -11,14 +11,16 @@ export interface PeticionReferencias {
   consulta: string;
   contexto: ContextoReferencia[];
   nivel: NivelReferencia;
+  whatsapp?: boolean;
 }
 
 /** La URL de una búsqueda. Sin `q` es la misma lista del nivel. */
-export function urlReferencias({ tipo, consulta, contexto, nivel }: PeticionReferencias, conConsulta = true) {
+export function urlReferencias({ tipo, consulta, contexto, nivel, whatsapp }: PeticionReferencias, conConsulta = true) {
   const p = new URLSearchParams({ tipo });
   if (conConsulta && consulta.trim()) p.set("q", consulta.trim().slice(0, 120));
   if (contexto.length) p.set("contexto", JSON.stringify(contexto));
   if (nivel.migas.length || Object.keys(nivel).length > 1) p.set("nivel", JSON.stringify(nivel));
+  if (whatsapp) p.set("canal", "whatsapp");
   return `${RUTA_REFERENCIAS}?${p}`;
 }
 
@@ -49,7 +51,7 @@ export function useOpcionesReferencia(peticion: PeticionReferencias | null, demo
 
     const temporizador = setTimeout(
       async () => {
-        if (enMemoria) {
+        if (enMemoria && !peticion?.whatsapp) {
           setEstado({ url, lista, respuesta: enMemoria, error: null });
           return;
         }
@@ -59,7 +61,7 @@ export function useOpcionesReferencia(peticion: PeticionReferencias | null, demo
           if (!res.ok) {
             setEstado({ url, lista, respuesta: null, error: json.error ?? "No se pudo buscar." });
           } else {
-            memoria.current.set(url, json);
+            if (!peticion?.whatsapp) memoria.current.set(url, json);
             setEstado({ url, lista, respuesta: json, error: null });
           }
         } catch {
@@ -75,7 +77,7 @@ export function useOpcionesReferencia(peticion: PeticionReferencias | null, demo
       clearTimeout(temporizador);
       ctrl.abort();
     };
-  }, [url, lista, demora]);
+  }, [url, lista, demora, peticion?.whatsapp]);
 
   const vigente = url !== null && estado.lista === lista;
   return {

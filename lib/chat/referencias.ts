@@ -56,6 +56,7 @@ export interface OpcionReferencia {
   /** El nivel al que se baja desde aquí ("ver sus formatos", "ver sus pedidos"). */
   navegable?: NivelReferencia;
   miniatura?: string | null;
+  stock?: "disponible" | "agotado" | "desconocido";
 }
 
 export interface RespuestaReferencias {
@@ -116,6 +117,10 @@ const COMANDOS: Record<string, TipoReferencia> = {
   disenos3d: "diseno",
   usuario: "usuario",
   usuarios: "usuario",
+  accesorio: "accesorio",
+  accesorios: "accesorio",
+  cotizacion: "cotizacion",
+  cotizaciones: "cotizacion",
 };
 
 /** "diseño3D" → `"diseno3d"`. Sin tildes ni mayúsculas, y la eñe como ene. */
@@ -126,10 +131,10 @@ export const tipoDeComando = (palabra: string): TipoReferencia | null =>
   COMANDOS[comandoNormalizado(palabra)] ?? null;
 
 /** Los tipos que empiezan por lo escrito tras la arroba: `pe` → pedido. Vacío → todos. */
-export function tiposQueEmpiezan(filtro: string): TipoReferencia[] {
+export function tiposQueEmpiezan(filtro: string, tipos: readonly TipoReferencia[] = ORDEN_TIPOS): TipoReferencia[] {
   const f = comandoNormalizado(filtro);
-  if (!f) return [...ORDEN_TIPOS];
-  return ORDEN_TIPOS.filter(
+  if (!f) return [...tipos];
+  return tipos.filter(
     (t) =>
       Object.entries(COMANDOS).some(([c, tipo]) => tipo === t && c.startsWith(f)) ||
       comandoNormalizado(TIPOS_REFERENCIA[t].nombre).startsWith(f),
@@ -154,14 +159,18 @@ export interface Pantalla {
 export const textoDeFicha = (r: Pick<Referencia, "etiqueta">) => `@${r.etiqueta}`;
 
 /** Lo guardado (`Mira @r1`) a lo que se ve (`Mira @Juan Pérez`). */
-export function aPantalla(guardado: string, referencias: Referencia[]): Pantalla {
+export function aPantalla(
+  guardado: string,
+  referencias: Referencia[],
+  representar: (referencia: Referencia) => string = textoDeFicha,
+): Pantalla {
   let texto = "";
   const fichas: Ficha[] = [];
   for (const trozo of partirReferencias(guardado, referencias)) {
     if (typeof trozo === "string") {
       texto += trozo;
     } else {
-      const visible = textoDeFicha(trozo);
+      const visible = representar(trozo);
       fichas.push({ inicio: texto.length, fin: texto.length + visible.length, referencia: trozo });
       texto += visible;
     }
@@ -285,8 +294,9 @@ export function insertarFicha(
   desde: number,
   hasta: number,
   referencia: Referencia,
+  representar: (referencia: Referencia) => string = textoDeFicha,
 ): { pantalla: Pantalla; cursor: number } {
-  const visible = textoDeFicha(referencia);
+  const visible = representar(referencia);
   const espacio = /^[ \t]/.test(p.texto.slice(hasta)) ? "" : " ";
   const sinComando = reemplazar(p, desde, hasta, visible + espacio);
   const ficha: Ficha = { inicio: desde, fin: desde + visible.length, referencia };
@@ -363,7 +373,7 @@ export function contextoEncadenado(p: Pantalla, inicio: number): ContextoReferen
 }
 
 /** Lo que el menú propone primero con contexto: "Pedidos de Juan Pérez", "Diseños del pedido P2611-001". */
-export function sugerenciasDeContexto(contexto: ContextoReferencia[]): { tipo: TipoReferencia; texto: string }[] {
+export function sugerenciasDeContexto(contexto: ContextoReferencia[], whatsapp = false): { tipo: TipoReferencia; texto: string }[] {
   const pedido = contexto.find((c) => c.tipo === "pedido");
   const cliente = contexto.find((c) => c.tipo === "cliente");
   if (pedido) return [{ tipo: "diseno", texto: `Diseños del pedido ${pedido.etiqueta}` }];
@@ -371,6 +381,7 @@ export function sugerenciasDeContexto(contexto: ContextoReferencia[]): { tipo: T
     return [
       { tipo: "pedido", texto: `Pedidos de ${cliente.etiqueta}` },
       { tipo: "diseno", texto: `Diseños de ${cliente.etiqueta}` },
+      ...(whatsapp ? [{ tipo: "cotizacion" as const, texto: `Cotizaciones de ${cliente.etiqueta}` }] : []),
     ];
   }
   return [];
@@ -378,7 +389,8 @@ export function sugerenciasDeContexto(contexto: ContextoReferencia[]): { tipo: T
 
 /** Si un tipo usa el contexto encadenado (a los demás no les cambia nada). */
 export const usaContexto = (tipo: TipoReferencia, contexto: ContextoReferencia[]) =>
-  (tipo === "pedido" && contexto.some((c) => c.tipo === "cliente")) || (tipo === "diseno" && contexto.length > 0);
+  ((tipo === "pedido" || tipo === "cotizacion") && contexto.some((c) => c.tipo === "cliente")) ||
+  (tipo === "diseno" && contexto.length > 0);
 
 /** El texto que ocupa un comando elegido en el menú: `@pedido `. */
 export const textoDeComando = (tipo: TipoReferencia) => `@${TIPOS_REFERENCIA[tipo].comando} `;

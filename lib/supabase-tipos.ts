@@ -139,6 +139,18 @@ export type Database = {
           },
         ]
       }
+      whatsapp_borradores: {
+        Row: { conversacion_id: string; usuario_id: string; tipo: string; datos: Json }
+        Insert: { conversacion_id: string; usuario_id?: string; tipo: string; datos: Json }
+        Update: { conversacion_id?: string; usuario_id?: string; tipo?: string; datos?: Json }
+        Relationships: []
+      }
+      cad_enlaces_publicos: {
+        Row: { token: string; diseno_id: string; version: number; nombre: string; modelo: string; creado_por: string | null }
+        Insert: { token?: string; diseno_id: string; version: number; nombre: string; modelo: string; creado_por?: string | null }
+        Update: { token?: string; diseno_id?: string; version?: number; nombre?: string; modelo?: string; creado_por?: string | null }
+        Relationships: []
+      }
       agente_pruebas: {
         Row: {
           actualizado_en: string
@@ -653,6 +665,7 @@ export type Database = {
       }
       cad_disenos: {
         Row: {
+          conversacion_id: string | null
           actualizado_en: string
           creado_en: string
           creado_por: string | null
@@ -663,6 +676,7 @@ export type Database = {
           version_actual: number
         }
         Insert: {
+          conversacion_id?: string | null
           actualizado_en?: string
           creado_en?: string
           creado_por?: string | null
@@ -673,6 +687,7 @@ export type Database = {
           version_actual?: number
         }
         Update: {
+          conversacion_id?: string | null
           actualizado_en?: string
           creado_en?: string
           creado_por?: string | null
@@ -4291,6 +4306,9 @@ export type Database = {
         Returns: { anuncio: Json | null; conversacion_id: string; duplicado: boolean; estado: string }[]
       }
       atiende_conversaciones: { Args: never; Returns: boolean }
+      abrir_diseno_whatsapp: { Args: { p_conversacion_id: string }; Returns: string }
+      descartar_diseno_whatsapp: { Args: { p_conversacion_id: string }; Returns: undefined }
+      modelo_diseno_publico: { Args: { p_token: string }; Returns: { nombre: string; modelo: string }[] }
       prueba_de_ruta_adjunto: { Args: { p_ruta: string }; Returns: string }
       buscar_fragmentos_agente: {
         Args: {

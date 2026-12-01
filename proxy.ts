@@ -19,7 +19,7 @@ const PUBLICAS = ["/login", "/olvide-contrasena"];
  * seguimiento de su pedido. El permiso es el token de la URL. A diferencia del
  * login, quien tiene sesión también entra (para revisar el enlace que manda).
  */
-const ABIERTAS = ["/c", "/seguimiento"];
+const ABIERTAS = ["/c", "/seguimiento", "/ver-diseno"];
 
 /**
  * Los enlaces de los correos de Auth (recuperar contraseña, confirmar el correo).

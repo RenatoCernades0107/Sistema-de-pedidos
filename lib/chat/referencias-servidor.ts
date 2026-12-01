@@ -53,6 +53,7 @@ export interface EntradaReferencias {
   contexto: ContextoReferencia[];
   /** Dónde está parado el menú al navegar por niveles. */
   nivel: NivelReferencia;
+  whatsapp?: boolean;
 }
 
 interface FilaPedido {
@@ -93,6 +94,8 @@ export async function buscarReferencias(perfil: Perfil, e: EntradaReferencias): 
       return buscarDisenosRef(supabase, perfil, e);
     case "usuario":
       return buscarUsuariosRef(supabase, perfil, e.q);
+    default:
+      return respuesta([]);
   }
 }
 
@@ -320,7 +323,7 @@ async function opcionesDeItems(
 }
 
 /** Los diseños por su nombre, los más recientes primero. Con la RLS de quien busca. */
-async function disenosPorNombre(supabase: Supabase, q: string): Promise<OpcionReferencia[]> {
+async function disenosPorNombre(supabase: Supabase, q: string, whatsapp?: boolean): Promise<OpcionReferencia[]> {
   const { data, error } = await supabase
     .from("cad_disenos")
     .select("id, nombre, version_actual, actualizado_en")
@@ -345,7 +348,10 @@ async function disenosPorNombre(supabase: Supabase, q: string): Promise<OpcionRe
     etiqueta: d.nombre,
     detalle: `v${d.version_actual}`,
     miniatura: foto.get(`${d.id}:${d.version_actual}`) ?? null,
-    referencia: { tipo: "diseno", id: d.id, etiqueta: recortar(d.nombre), detalle: `v${d.version_actual}` },
+    referencia: {
+      tipo: "diseno", id: d.id, etiqueta: recortar(d.nombre), detalle: `v${d.version_actual}`,
+      ...(whatsapp ? { datos: { version: d.version_actual } } : {}),
+    },
   }));
 }
 
@@ -390,7 +396,7 @@ async function buscarDisenosRef(supabase: Supabase, perfil: Perfil, e: EntradaRe
   }
 
   const [porNombre, clientes, pedidos] = await Promise.all([
-    disenosPorNombre(supabase, e.q),
+    disenosPorNombre(supabase, e.q, e.whatsapp),
     e.q ? buscarClientesRef(supabase, perfil, e.q) : null,
     e.q ? buscarPedidosRef(supabase, e.q) : null,
   ]);

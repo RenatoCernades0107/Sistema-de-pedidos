@@ -40,7 +40,7 @@ import { Seccion } from "@/components/ui/seccion";
 import { useBorrador } from "@/lib/use-borrador";
 import { resumenDe, type BorradorAbierto, type DatosBorradorCotizacion } from "@/lib/borradores";
 import type { BorradorCorte } from "@/lib/borradores-editores";
-import { IndicadorBorrador } from "@/components/borradores/lista-borradores";
+import { ControlesBorradorConversacion, IndicadorBorrador } from "@/components/borradores/lista-borradores";
 import { Textarea } from "@/components/ui/textarea";
 import { BuscadorCliente } from "./buscador-cliente";
 import { BarraAgregar } from "./barra-agregar";
@@ -64,6 +64,10 @@ export function FormCotizacion({
   lineaInicial = null,
   borrador = null,
   edicion = null,
+  enConversacion,
+  clienteInicial,
+  alCrear,
+  alDescartar,
 }: {
   catalogo: GrupoPlancha[];
   config: ConfigCortes;
@@ -78,6 +82,10 @@ export function FormCotizacion({
   lineaInicial?: { linea: Omit<LineaTerminado, "tipo" | "clave">; disenoId: string } | null;
   /** El borrador que se retoma: el formulario arranca tal como quedó. */
   borrador?: BorradorAbierto<DatosBorradorCotizacion> | null;
+  enConversacion?: string;
+  clienteInicial?: ClienteOdoo | null;
+  alCrear?: (id: string) => void;
+  alDescartar?: () => void;
   /**
    * Editar una cotización que sigue en borrador, en vez de crear una. Los
    * productos de Odoo se editan aquí; un corte o un producto terminado se
@@ -97,8 +105,8 @@ export function FormCotizacion({
 }) {
   const router = useRouter();
   const previo = borrador?.datos ?? null;
-  const [canal, setCanal] = useState<Canal>(edicion?.canal ?? previo?.canal ?? "tienda");
-  const [cliente, setCliente] = useState<ClienteOdoo | null>(edicion?.cliente ?? previo?.cliente ?? null);
+  const [canal, setCanal] = useState<Canal>(edicion?.canal ?? previo?.canal ?? (enConversacion ? "whatsapp" : "tienda"));
+  const [cliente, setCliente] = useState<ClienteOdoo | null>(edicion?.cliente ?? (previo ? previo.cliente : clienteInicial ?? null));
   const [contacto, setContacto] = useState<ContactoOdoo | null>(edicion?.contacto ?? previo?.contacto ?? null);
   const [arranque] = useState(() =>
     lineaInicial ? ponerTerminado(previo?.lineas ?? [], lineaInicial.linea) : null,
@@ -196,6 +204,7 @@ export function FormCotizacion({
   // Mientras se llena, todo queda guardado como borrador (solo lo ve quien lo crea).
   const autoguardado = useBorrador({
     tipo: "cotizacion",
+    enConversacion,
     idInicial: borrador?.id ?? null,
     datos: {
       version: 1,
@@ -212,7 +221,8 @@ export function FormCotizacion({
       editor: editorEnCurso,
     },
     resumen: resumenDe(cliente, lineas, editorEnCurso),
-    conContenido: !!cliente || lineas.length > 0 || notas.trim() !== "" || !!editorEnCurso,
+    conContenido: !!borrador || !!cliente || (enConversacion && canal !== "whatsapp") === true ||
+      lineas.length > 0 || notas.trim() !== "" || !!editorEnCurso,
     // Editar una cotización no es llenar una nueva: no hay borrador que guardar.
     activo: !creada && !edicion,
   });
@@ -275,7 +285,8 @@ export function FormCotizacion({
       setCreada(true);
       // Ya es una cotización: el borrador sobra.
       await autoguardado.terminar();
-      router.push(`/cotizaciones/${r.id}`);
+      if (alCrear) alCrear(r.id);
+      else router.push(`/cotizaciones/${r.id}`);
     });
   };
 
@@ -290,7 +301,7 @@ export function FormCotizacion({
       }}
     >
       <CabeceraFormulario
-        volverA={edicion ? `/cotizaciones/${edicion.id}` : "/cotizaciones"}
+        volverA={enConversacion ? null : edicion ? `/cotizaciones/${edicion.id}` : "/cotizaciones"}
         volverTexto={edicion ? edicion.referencia : "Cotizaciones"}
         titulo={edicion ? `Editar ${edicion.referencia}` : "Nueva cotización"}
         subtitulo={
@@ -300,7 +311,9 @@ export function FormCotizacion({
         }
         lateral={
           <div className="flex flex-col items-end gap-0.5">
-          {!edicion && <IndicadorBorrador estado={autoguardado.estado} />}
+          {!edicion && (alDescartar
+            ? <ControlesBorradorConversacion borrador={autoguardado} alDescartar={alDescartar} />
+            : <IndicadorBorrador estado={autoguardado.estado} />)}
           <p className="text-muted-foreground hidden text-xs md:block">
             Crear sin soltar el teclado:{" "}
             <kbd className="kbd">Ctrl</kbd>{" "}
