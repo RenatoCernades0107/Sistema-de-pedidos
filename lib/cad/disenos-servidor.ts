@@ -157,6 +157,7 @@ export async function crearOReusarBorrador(usuarioId: string): Promise<{ id: str
     .eq("version_actual", 0)
     // Los de un proyecto no se reutilizan: pertenecen a su proyecto.
     .is("proyecto_id", null)
+    .is("conversacion_id", null)
     .order("creado_en", { ascending: false });
   if (error) throw new Error(mensajeDeError(error));
 

@@ -64,7 +64,7 @@ function errorDeWhatsapp(e: unknown): string {
  * verdad al cliente (por Kapso) antes de guardarse. La conversación queda "con un
  * asesor": el agente no vuelve a responder hasta que alguien la devuelva.
  */
-export async function responderComoAsesor(entrada: unknown): Promise<Resultado<{ mensaje: MensajePrueba }>> {
+export async function responderComoAsesor(entrada: unknown): Promise<Resultado<{ mensaje: MensajePrueba | null; aviso?: string }>> {
   const perfil = await exigirConversaciones();
   const datos = esquemaRespuesta.safeParse(entrada);
   if (!datos.success) return fallo(datos.error.issues[0]?.message ?? "Los datos no son válidos.");
@@ -107,13 +107,19 @@ export async function responderComoAsesor(entrada: unknown): Promise<Resultado<{
     })
     .select("id, rol, contenido, adjuntos, traza, derivado, autor_id, creado_en")
     .single();
-  if (error || !data) return fallo(mensajeDeError(error));
+  if (error || !data) {
+    if (conversacion.canal !== "whatsapp") return fallo(mensajeDeError(error));
+    await cambiarEstado(datos.data.id, "asesor_responde", perfil.id);
+    refresh();
+    return { ok: true, mensaje: null, aviso: "WhatsApp aceptó el mensaje, pero no se pudo incorporarlo al historial." };
+  }
 
   const r = await cambiarEstado(datos.data.id, "asesor_responde", perfil.id);
-  if (!r.ok) return r;
+  if (!r.ok && conversacion.canal !== "whatsapp") return r;
   refresh();
   return {
     ok: true,
+    aviso: r.ok ? undefined : "WhatsApp aceptó el mensaje, pero no se pudo actualizar el estado de la conversación.",
     mensaje: {
       id: data.id,
       rol: "asesor",

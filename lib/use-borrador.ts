@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { eliminarBorrador, guardarBorrador } from "@/app/(app)/borradores/acciones";
+import { eliminarBorradorWhatsApp, guardarBorradorWhatsApp } from "@/app/(app)/conversaciones/borradores-acciones";
+import type { DatosClienteBorrador, MensajeBorrador } from "@/lib/agente-whatsapp/espacio";
 import type { DatosBorrador, ResumenBorrador, TipoBorrador } from "@/lib/borradores";
 import { useAvisoSalida } from "@/lib/use-aviso-salida";
 
@@ -28,14 +30,16 @@ export function useBorrador({
   resumen,
   conContenido,
   activo,
+  enConversacion,
 }: {
-  tipo: TipoBorrador;
+  tipo: TipoBorrador | "cliente" | "mensaje";
   idInicial: string | null;
   cotizacionId?: string | null;
-  datos: DatosBorrador;
-  resumen: ResumenBorrador;
+  datos: DatosBorrador | DatosClienteBorrador | MensajeBorrador;
+  resumen?: ResumenBorrador;
   conContenido: boolean;
   activo: boolean;
+  enConversacion?: string;
 }) {
   const [estado, setEstado] = useState<EstadoBorrador>(idInicial ? "guardado" : "sin-guardar");
   const id = useRef<string | null>(idInicial);
@@ -58,26 +62,29 @@ export function useBorrador({
       return;
     }
     const enviar = async () => {
-      pendiente.current = null;
+      if (pendiente.current === enviar) pendiente.current = null;
       // De a uno: si hay otro en vuelo, este espera y sale con el id que dejó.
       if (enVuelo.current) await enVuelo.current;
       if (apagado.current || guardado.current === json) return;
       const tarea = (async () => {
         setEstado("guardando");
         try {
-          const r = await guardarBorrador({ id: id.current, tipo, cotizacionId, datos, resumen });
-          if (!r.ok) return setEstado("error");
+          const r = enConversacion
+            ? await guardarBorradorWhatsApp(enConversacion, tipo, datos)
+            : await guardarBorrador({ id: id.current, tipo, cotizacionId, datos, resumen });
+          if (!r.ok) throw new Error(r.error);
           const nuevo = id.current !== r.id;
           id.current = r.id;
           guardado.current = json;
           setGuardadoJson(json);
           setEstado("guardado");
-          if (nuevo) {
+          if (nuevo && !enConversacion) {
             const url = new URL(window.location.href);
             url.searchParams.set("borrador", r.id);
             window.history.replaceState(window.history.state, "", url);
           }
         } catch {
+          if (!apagado.current && !pendiente.current) pendiente.current = enviar;
           setEstado("error");
         }
       })();
@@ -110,7 +117,15 @@ export function useBorrador({
     apagado.current = true;
     pendiente.current = null;
     if (enVuelo.current) await enVuelo.current.catch(() => {});
-    if (id.current) await eliminarBorrador(id.current).catch(() => {});
+    const resultado = await (
+      enConversacion ? eliminarBorradorWhatsApp(enConversacion, tipo) :
+        id.current ? eliminarBorrador(id.current) : Promise.resolve({ ok: true })
+    ).catch(() => ({ ok: false }));
+    if (!resultado.ok) {
+      apagado.current = false;
+      setEstado("error");
+    }
+    return resultado.ok;
   };
 
   /** Guarda ya lo pendiente (botón "Guardar borrador"). `true` si lo de pantalla quedó guardado. */
@@ -124,7 +139,7 @@ export function useBorrador({
   return {
     terminar,
     guardarAhora,
-    estado: hayCambios && estado !== "guardando" ? ("sin-guardar" as const) : estado,
+    estado: hayCambios && estado !== "guardando" && estado !== "error" ? ("sin-guardar" as const) : estado,
     /** El id del borrador, si ya se guardó alguna vez. */
     id: () => id.current,
   };

@@ -3,6 +3,7 @@ import type { Canal } from "@/lib/cotizaciones";
 import type { ClienteOdoo, ContactoOdoo } from "@/lib/odoo/tipos";
 import { totalReferencial, type Linea } from "@/lib/lineas-cotizacion";
 import { claseEnCurso, esquemaEditorEnCurso, type ClaseEnCurso, type EditorEnCurso } from "@/lib/borradores-editores";
+import { MIME_ADJUNTOS } from "@/lib/adjuntos";
 
 /**
  * Borradores de "Nuevo pedido" y "Nueva cotización": el formulario entero, que
@@ -60,9 +61,18 @@ export interface DatosBorradorPedido {
   disenosDeLinea: Record<string, string>;
   /** Los archivos que tenía adjuntos: no se guardan, se avisa al retomar. */
   archivosOmitidos: string[];
+  /** Rutas privadas de los archivos de cada ítem en un borrador de WhatsApp. */
+  archivosWhatsApp?: Record<string, ArchivoBorradorPedido[]>;
   /** El editor de corte o de producto terminado que quedó abierto a medias. */
   editor?: EditorEnCurso | null;
 }
+
+const esquemaArchivoBorrador = z.object({
+  ruta: z.string().max(120),
+  nombre: z.string().max(300),
+  mime: z.enum(MIME_ADJUNTOS),
+});
+export type ArchivoBorradorPedido = z.infer<typeof esquemaArchivoBorrador>;
 
 /** Un ítem del editor de compra tal como se escribe (todo texto). */
 export interface FilaBorradorCompra {
@@ -150,6 +160,7 @@ export const esquemaDatosPedido = z.object({
   conObservaciones: z.boolean(),
   disenosDeLinea: esquemaClaves,
   archivosOmitidos: z.array(z.string().max(300)).max(200),
+  archivosWhatsApp: z.record(z.string().max(100), z.array(esquemaArchivoBorrador).max(200)).optional(),
   editor: esquemaEditorEnCurso.nullish(),
 });
 

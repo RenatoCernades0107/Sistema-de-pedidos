@@ -44,14 +44,15 @@ import {
   reemplazar,
   sugerenciasDeContexto,
   textoDeComando,
+  textoDeFicha,
   tiposQueEmpiezan,
   usaContexto,
   type NivelReferencia,
   type OpcionReferencia,
   type Pantalla,
 } from "@/lib/chat/referencias";
-import type { Referencia, TipoReferencia } from "@/lib/chat/tipos";
-import { MAX_TEXTO, TIPOS_REFERENCIA, referenciasUsadas } from "@/lib/chat/tipos";
+import type { ContextoReferencia, Referencia, TipoReferencia } from "@/lib/chat/tipos";
+import { MAX_REFERENCIAS, MAX_TEXTO, ORDEN_TIPOS, TIPOS_REFERENCIA, TIPOS_WHATSAPP, referenciasUsadas } from "@/lib/chat/tipos";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { FONDO_CAMPO, ICONO_MENU, ICONO_REFERENCIA } from "./estilos";
@@ -80,6 +81,10 @@ export interface PropsCampoConReferencias {
   ref?: Ref<HTMLTextAreaElement>;
   /** Hacia dónde se abre el menú de @. Arriba por defecto: el compositor va al pie. */
   ladoMenu?: "arriba" | "abajo";
+  whatsapp?: boolean;
+  clienteContexto?: ContextoReferencia | null;
+  alElegirReferencia?: (referencia: Referencia) => void;
+  textoFicha?: (referencia: Referencia) => string;
 }
 
 /** Una fila del menú: un tipo para elegir o una opción del buscador. */
@@ -117,13 +122,17 @@ export function CampoConReferencias({
   className,
   ref,
   ladoMenu = "arriba",
+  whatsapp = false,
+  clienteContexto = null,
+  alElegirReferencia,
+  textoFicha = textoDeFicha,
 }: PropsCampoConReferencias) {
   const idBase = useId();
   const idLista = `${idBase}-lista`;
   const area = useRef<HTMLTextAreaElement | null>(null);
   const capa = useRef<HTMLDivElement>(null);
 
-  const pantalla = useMemo(() => aPantalla(valor, referencias), [valor, referencias]);
+  const pantalla = useMemo(() => aPantalla(valor, referencias, textoFicha), [valor, referencias, textoFicha]);
 
   /** Dónde está el caret (sin selección). `null` si no hay foco: el menú no se abre. */
   const [cursor, setCursor] = useState<number | null>(null);
@@ -135,13 +144,19 @@ export function CampoConReferencias({
   /** El caret que hay que poner cuando el texto nuevo llegue de vuelta en `valor`. */
   const caretPendiente = useRef<number | null>(null);
 
-  const comando = cursor === null || disabled ? null : comandoEnCurso(pantalla, cursor);
+  const tipos = whatsapp ? TIPOS_WHATSAPP : ORDEN_TIPOS;
+  const detectado = cursor === null || disabled ? null : comandoEnCurso(pantalla, cursor);
+  const comando = detectado?.modo === "buscar" && !tipos.includes(detectado.tipo) ? null : detectado;
   const visible = comando !== null && comando.inicio !== cerradoEn;
   const contexto = useMemo(
-    () => (comando ? contextoEncadenado(pantalla, comando.inicio) : []),
+    () => {
+      if (!comando) return [];
+      const cadena = contextoEncadenado(pantalla, comando.inicio);
+      return !cadena.length && clienteContexto ? [clienteContexto] : cadena;
+    },
     // El contexto solo cambia con la arroba o el texto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pantalla, comando?.inicio],
+    [pantalla, comando?.inicio, clienteContexto],
   );
 
   const clavePila = comando?.modo === "buscar" ? `${comando.inicio}:${comando.tipo}` : "";
@@ -155,6 +170,7 @@ export function CampoConReferencias({
           consulta: comando.consulta,
           contexto: usaContexto(comando.tipo, contexto) ? contexto : [],
           nivel,
+          whatsapp,
         }
       : null;
   const { respuesta, error, cargando } = useOpcionesReferencia(peticion);
@@ -162,9 +178,9 @@ export function CampoConReferencias({
   // ── Las filas del menú ────────────────────────────────────────────────────
   const filas: Fila[] = [];
   if (visible && comando.modo === "tipos") {
-    const filtrados = tiposQueEmpiezan(comando.filtro);
+    const filtrados = tiposQueEmpiezan(comando.filtro, tipos);
     if (!comando.filtro) {
-      for (const s of sugerenciasDeContexto(contexto)) {
+      for (const s of sugerenciasDeContexto(contexto, whatsapp)) {
         filas.push({ clase: "tipo", clave: `s:${s.tipo}`, tipo: s.tipo, texto: s.texto, ayuda: "" });
       }
     }
@@ -244,10 +260,12 @@ export function CampoConReferencias({
       if (o.navegable) bajar(o.navegable);
       return;
     }
+    if (referencias.length >= MAX_REFERENCIAS) return;
     const referencia: Referencia = { ...o.referencia, alias: aliasLibre(valor, referencias) };
-    const { pantalla: nueva, cursor: caret } = insertarFicha(pantalla, comando.inicio, comando.fin, referencia);
+    const { pantalla: nueva, cursor: caret } = insertarFicha(pantalla, comando.inicio, comando.fin, referencia, textoFicha);
     setPila({ clave: "", niveles: [] });
     cambiar(nueva, caret);
+    alElegirReferencia?.(referencia);
   };
 
   const elegir = (f: Fila | undefined) => {
@@ -410,6 +428,15 @@ export function CampoConReferencias({
                       </span>
                     )}
                   </span>
+                  {o?.stock && (
+                    <span className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                      o.stock === "disponible" ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300" :
+                        o.stock === "agotado" ? "bg-amber-500/15 text-amber-800 dark:text-amber-300" : "bg-muted text-muted-foreground",
+                    )}>
+                      {{ disponible: "Disponible", agotado: "Sin stock", desconocido: "Stock no disponible" }[o.stock]}
+                    </span>
+                  )}
                   {f.clase === "tipo" && <span className="shrink-0 text-xs text-muted-foreground">@{TIPOS_REFERENCIA[f.tipo].comando}</span>}
                   {o?.navegable &&
                     (soloNavega ? (

@@ -9,6 +9,8 @@ import { esquemaNuevoClienteOdoo, type FormNuevoClienteOdoo, type NuevoClienteOd
 import { rucValido, soloDigitos, tipoDeDocumento } from "@/lib/busqueda-inteligente";
 import type { ClienteOdoo, ContactoOdoo } from "@/lib/odoo/tipos";
 import { rucEnRegla, type RespuestaRuc } from "@/lib/ruc";
+import { useBorrador } from "@/lib/use-borrador";
+import { ControlesBorradorConversacion } from "@/components/borradores/lista-borradores";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Campo } from "@/components/ui/campo";
@@ -65,27 +67,54 @@ export function CrearCliente({
           </DialogDescription>
         </DialogHeader>
         {/* Se monta de nuevo con cada apertura: así el prellenado es el de ahora. */}
-        {abierto && <Formulario textoInicial={textoInicial} alCrear={alCrear} />}
+        {abierto && <FormularioCliente textoInicial={textoInicial} alCrear={alCrear} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Formulario({
+export function FormularioCliente({
   textoInicial,
   alCrear,
+  datosIniciales,
+  conversacion,
+  alDescartar,
 }: {
   textoInicial: string;
   alCrear: (cliente: ClienteOdoo, contacto?: ContactoOdoo | null) => void;
+  datosIniciales?: FormNuevoClienteOdoo | null;
+  conversacion?: { id: string; telefono: string | null };
+  alDescartar?: () => void;
 }) {
   const [pendiente, iniciar] = useTransition();
-  const valores = prellenado(textoInicial);
+  const valores = datosIniciales ?? { ...prellenado(textoInicial), telefono: conversacion?.telefono ?? "" };
   const form = useForm<FormNuevoClienteOdoo, unknown, NuevoClienteOdoo>({
     resolver: zodResolver(esquemaNuevoClienteOdoo),
     mode: "onTouched",
     defaultValues: valores,
   });
   const errores = form.formState.errors;
+  const campos = useWatch({ control: form.control });
+  const autoguardado = useBorrador({
+    tipo: "cliente",
+    enConversacion: conversacion?.id,
+    idInicial: datosIniciales && conversacion ? conversacion.id : null,
+    datos: {
+      nombre: campos.nombre ?? "",
+      documento: campos.documento ?? "",
+      direccion: campos.direccion ?? "",
+      telefono: campos.telefono ?? "",
+      email: campos.email ?? "",
+      contacto: {
+        nombre: campos.contacto?.nombre ?? "",
+        cargo: campos.contacto?.cargo ?? "",
+        telefono: campos.contacto?.telefono ?? "",
+        email: campos.contacto?.email ?? "",
+      },
+    },
+    conContenido: !!datosIniciales || form.formState.isDirty,
+    activo: !!conversacion,
+  });
 
   /* Con 11 dígitos válidos se pregunta por el RUC y se completan nombre y
      dirección. Lo que el usuario ya escribió no se pisa. Si la consulta falla,
@@ -156,6 +185,7 @@ function Formulario({
           description: `${r.errorContacto} Agrégalo después desde la empresa.`,
         });
       }
+      if (conversacion && !r.errorContacto) await autoguardado.terminar();
       alCrear(r.cliente, r.contacto);
     }),
   );
@@ -221,12 +251,15 @@ function Formulario({
         </>
       )}
 
-      <DialogFooter>
+      {conversacion ? <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3">
+        {alDescartar && <ControlesBorradorConversacion borrador={autoguardado} alDescartar={alDescartar} />}
+        <Button type="submit" disabled={pendiente}>{pendiente ? "Creando en Odoo…" : "Crear cliente"}</Button>
+      </div> : <DialogFooter>
         <DialogClose render={<Button variant="outline" type="button" />}>Cancelar</DialogClose>
         <Button type="submit" disabled={pendiente}>
           {pendiente ? "Creando en Odoo…" : "Crear cliente"}
         </Button>
-      </DialogFooter>
+      </DialogFooter>}
     </form>
   );
 }

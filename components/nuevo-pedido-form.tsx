@@ -39,9 +39,10 @@ import { CabeceraFormulario } from "@/components/ui/cabecera-formulario";
 import { Seccion } from "@/components/ui/seccion";
 import { useAvisoSalida } from "@/lib/use-aviso-salida";
 import { useBorrador } from "@/lib/use-borrador";
+import { useAdjuntosBorrador } from "@/lib/agente-whatsapp/use-adjuntos-borrador";
 import { resumenDe, type BorradorAbierto, type DatosBorradorPedido } from "@/lib/borradores";
 import type { BorradorCorte } from "@/lib/borradores-editores";
-import { IndicadorBorrador } from "@/components/borradores/lista-borradores";
+import { ControlesBorradorConversacion, IndicadorBorrador } from "@/components/borradores/lista-borradores";
 import { Input } from "@/components/ui/input";
 import { Campo, Opciones } from "@/components/ui/campo";
 import { Textarea } from "@/components/ui/textarea";
@@ -146,6 +147,11 @@ export function NuevoPedidoForm({
   diseno,
   desdeCotizacion,
   borrador = null,
+  enConversacion,
+  usuarioBorrador,
+  clienteInicial,
+  alCrear,
+  alDescartar,
 }: {
   catalogo: GrupoPlancha[];
   config: ConfigCortes;
@@ -154,15 +160,20 @@ export function NuevoPedidoForm({
   /** Para diseñar los productos terminados con el motor CAD (la vista de /disenos). */
   diseno: DatosDiseno;
   desdeCotizacion?: DesdeCotizacion;
-  /** El borrador que se retoma: el formulario arranca tal como quedó (menos los archivos). */
+  /** El borrador que se retoma, incluidos los adjuntos cuando proviene de WhatsApp. */
   borrador?: BorradorAbierto<DatosBorradorPedido> | null;
+  enConversacion?: string;
+  usuarioBorrador?: string;
+  clienteInicial?: ClienteOdoo | null;
+  alCrear?: (codigo: string) => void;
+  alDescartar?: () => void;
 }) {
   const router = useRouter();
   const volverA = desdeCotizacion ? `/cotizaciones/${desdeCotizacion.id}` : "/pedidos";
   const { permisos, registrarPedido, trabajadores, ubigeo, pendiente, pedidos } = useStore();
 
   const previo = borrador?.datos ?? null;
-  const [cliente, setCliente] = useState<ClienteOdoo | null>(previo?.cliente ?? null);
+  const [cliente, setCliente] = useState<ClienteOdoo | null>(previo ? previo.cliente : clienteInicial ?? null);
   const [contacto, setContacto] = useState<ContactoOdoo | null>(previo?.contacto ?? null);
   const [lineas, setLineas] = useState<Linea[]>(previo?.lineas ?? []);
   const [corte, setCorte] = useState<{ clave: string | null; borrador?: BorradorCorte } | null>(() =>
@@ -186,10 +197,12 @@ export function NuevoPedidoForm({
   const temporizador = useRef<ReturnType<typeof setTimeout>>(undefined);
   const bloqueTrabajo = useRef<HTMLElement>(null);
 
-  /* Los archivos de cada ítem, por su clave. Se quedan en memoria hasta que el
-     pedido exista: la carpeta del bucket cuelga de su uuid, y el uuid lo pone
-     Postgres al registrarlo. */
-  const [archivos, setArchivos] = useState<Record<string, File[]>>({});
+  // Los adjuntos de WhatsApp se guardan mientras se prepara el pedido.
+  const adjuntos = useAdjuntosBorrador(
+    enConversacion && usuarioBorrador ? { conversacionId: enConversacion, usuarioId: usuarioBorrador } : null,
+    previo?.archivosWhatsApp,
+  );
+  const { archivos } = adjuntos;
   /* Las indicaciones de cada ítem para el taller, por su clave. */
   const [indicaciones, setIndicaciones] = useState<Record<string, string>>(previo?.indicaciones ?? {});
   const [conObservaciones, setConObservaciones] = useState(previo?.conObservaciones ?? false);
@@ -275,9 +288,7 @@ export function NuevoPedidoForm({
     setLineas(siguientes);
     setErrorLineas(null);
     // Los archivos de un ítem que se quitó se van con él.
-    setArchivos((previos) =>
-      Object.fromEntries(Object.entries(previos).filter(([clave]) => siguientes.some((l) => l.clave === clave))),
-    );
+    adjuntos.conservarLineas(new Set(siguientes.map((l) => l.clave)));
   };
 
   const marcar = (clave: string) => {
@@ -367,15 +378,15 @@ export function NuevoPedidoForm({
 
   const nombresArchivos = Object.values(archivos).flatMap((a) => a.map((f) => f.name));
   const hayArchivos = nombresArchivos.length > 0;
-  // Los archivos no entran al borrador: son lo único que se perdería al salir.
   useAvisoSalida(!registrado && hayArchivos);
 
-  /* Mientras se llena, todo (menos los archivos) queda guardado como borrador;
+  /* Mientras se llena, los cambios se guardan como borrador;
      solo lo ve quien lo crea. */
   const campos = form.watch();
   const editorEnCurso = corteEnCurso ?? terminadosCad.enCurso;
   const autoguardado = useBorrador({
     tipo: "pedido",
+    enConversacion,
     idInicial: borrador?.id ?? null,
     cotizacionId: desdeCotizacion?.id ?? null,
     datos: {
@@ -391,6 +402,7 @@ export function NuevoPedidoForm({
       ),
       // Hasta que se adjunte algo, se sigue avisando de los que tenía.
       archivosOmitidos: hayArchivos ? nombresArchivos : (previo?.archivosOmitidos ?? []),
+      ...(enConversacion ? { archivosWhatsApp: adjuntos.rutas, archivosOmitidos: [] } : {}),
       // El corte o el producto terminado que se está armando, si cerrarlo perdería algo.
       editor: editorEnCurso,
     },
@@ -436,12 +448,13 @@ export function NuevoPedidoForm({
     <ArchivosDeItem
       nombre={nombre}
       archivos={archivos[clave] ?? []}
-      alCambiar={(siguientes) => setArchivos((previos) => ({ ...previos, [clave]: siguientes }))}
+      alCambiar={(siguientes) => adjuntos.cambiar(clave, siguientes)}
     />
   );
 
   const onSubmit = form.handleSubmit(
     async (v) => {
+      if (adjuntos.cargando) return;
       const problema = problemaDeTrabajo();
       if (problema) {
         setErrorLineas(problema);
@@ -519,7 +532,9 @@ export function NuevoPedidoForm({
         }
       }
 
-      router.push(`/pedidos/${resultado.codigo}`);
+      void adjuntos.terminar();
+      if (alCrear) alCrear(resultado.codigo);
+      else router.push(`/pedidos/${resultado.codigo}`);
     },
     (errores) => {
       const problema = problemaDeTrabajo();
@@ -549,7 +564,7 @@ export function NuevoPedidoForm({
   return (
     <div className="px-4 py-5 md:px-6 md:py-6">
       <CabeceraFormulario
-        volverA={volverA}
+        volverA={enConversacion ? null : volverA}
         volverTexto={desdeCotizacion ? `Volver a ${desdeCotizacion.referencia}` : "Pedidos"}
         eyebrow={
           desdeCotizacion && (
@@ -567,7 +582,9 @@ export function NuevoPedidoForm({
         }
         lateral={
           <div className="text-right">
-            <IndicadorBorrador estado={autoguardado.estado} />
+            {alDescartar
+              ? <ControlesBorradorConversacion borrador={autoguardado} alDescartar={() => { void adjuntos.terminar(); alDescartar(); }} />
+              : <IndicadorBorrador estado={autoguardado.estado} />}
             <p className="eyebrow">Código que se generará</p>
             <p className="tnum mt-1 inline-block bg-brand-soft text-brand-foreground rounded-md px-2 py-0.5 text-sm font-semibold">
               {codigoPreview}
@@ -576,6 +593,10 @@ export function NuevoPedidoForm({
         }
       />
 
+      {adjuntos.cargando && <p role="status" className="text-muted-foreground mb-3 text-sm">Recuperando los archivos del borrador…</p>}
+      {adjuntos.faltantes.length > 0 && (
+        <p role="alert" className="text-destructive mb-3 text-sm">Vuelve a adjuntar {adjuntos.faltantes.join(", ")} antes de registrar el pedido.</p>
+      )}
       {(previo?.archivosOmitidos.length ?? 0) > 0 && !hayArchivos && (
         <p
           role="alert"
@@ -1179,7 +1200,7 @@ export function NuevoPedidoForm({
         problema={faltante}
         texto="Registrar pedido"
         textoPendiente="Registrando en Odoo…"
-        pendiente={form.formState.isSubmitting || pendiente}
+        pendiente={form.formState.isSubmitting || pendiente || adjuntos.cargando}
       />
 
       {corte && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, BotMessageSquare, CheckCheck, Headset, Megaphone, MessagesSquare, SendHorizontal } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Burbuja, FONDO_CHAT, TarjetaAnuncio, Traza, esNotaDerivacion, motivoDeDerivacion } from "./burbujas";
+import { EspacioWhatsApp } from "./espacio-whatsapp";
 
 const FILTROS: EstadoConversacion[] = ["necesita_atencion", "agente", "asesor", "resuelta"];
 
@@ -121,6 +122,15 @@ export function Conversaciones({
 
   const conversacion = detalle?.conversacion ?? conversaciones.find((c) => c.id === abierta) ?? null;
   const ultimaNota = [...(detalle?.mensajes ?? [])].reverse().find(esNotaDerivacion) ?? null;
+  const whatsapp = conversacion?.canal === "whatsapp";
+
+  const agregarAlHistorial = (id: string, mensaje: MensajePrueba | null) => {
+    setDetalle((d) => {
+      if (!d || d.conversacion.id !== id) return d;
+      const mensajes = mensaje && !d.mensajes.some((m) => m.id === mensaje.id) ? [...d.mensajes, mensaje] : d.mensajes;
+      return { conversacion: { ...d.conversacion, estado: "asesor" }, mensajes };
+    });
+  };
 
   const responder = () =>
     iniciar(async () => {
@@ -130,10 +140,8 @@ export function Conversaciones({
         toast.error("No se envió", { description: r.error });
         return;
       }
-      setRespuesta("");
-      setDetalle((d) =>
-        d && { conversacion: { ...d.conversacion, estado: "asesor" }, mensajes: [...d.mensajes, r.mensaje] },
-      );
+      if (vigente.current === abierta) setRespuesta("");
+      agregarAlHistorial(abierta, r.mensaje);
     });
 
   const accion = (hacer: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>, exito: string) =>
@@ -148,10 +156,62 @@ export function Conversaciones({
       await cargar(abierta);
     });
 
+  const cabecera = (controles?: ReactNode) => conversacion && (
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-2xl border-b bg-[#f0f2f5] px-3 py-2.5 sm:px-4 dark:bg-[#202c33]">
+      <Button variant="ghost" size="icon-sm" className={whatsapp ? undefined : "lg:hidden"}
+        aria-label="Volver a conversaciones" title="Volver a conversaciones" onClick={() => abrir(null)}>
+        <ArrowLeft />
+      </Button>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{conversacion.titulo}</p>
+        <p className="flex flex-wrap items-center gap-1.5 text-xs">
+          <EtiquetaEstado estado={conversacion.estado} />
+          {conversacion.motivoAtencion && <span className="text-muted-foreground">Motivo: {conversacion.motivoAtencion}</span>}
+          <Badge variant="outline" className="h-5 text-[10px]">
+            {whatsapp ? `WhatsApp · ${conversacion.telefono ?? ""}` : "Prueba"}
+          </Badge>
+        </p>
+      </div>
+      {controles}
+      <div className="flex flex-wrap gap-1.5">
+        {conversacion.estado !== "agente" && (
+          <Button size="sm" variant="outline" disabled={ocupado}
+            onClick={() => accion(devolverAlAgente, "El agente vuelve a responder en esta conversación")}>
+            <BotMessageSquare data-icon="inline-start" /> Devolver al agente
+          </Button>
+        )}
+        {conversacion.estado !== "resuelta" && (
+          <Button size="sm" variant="outline" disabled={ocupado} onClick={() => accion(marcarResuelta, "Conversación resuelta")}>
+            <CheckCheck data-icon="inline-start" /> Marcar resuelta
+          </Button>
+        )}
+      </div>
+    </header>
+  );
+
+  const historial = conversacion && <>
+    <div className={cn("min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6", FONDO_CHAT)}>
+      <div className="mx-auto flex max-w-2xl flex-col gap-2">
+        {conversacion.anuncio && <TarjetaAnuncio anuncio={conversacion.anuncio} anuncios={anuncios} />}
+        {cargando && <p className="text-muted-foreground py-8 text-center text-sm">Abriendo…</p>}
+        {detalle?.mensajes.map((m) => <Burbuja key={m.id} mensaje={m} />)}
+        <div ref={fondo} />
+      </div>
+    </div>
+    {ultimaNota && conversacion.estado === "necesita_atencion" && (
+      <details className="border-t px-4 py-2 text-sm">
+        <summary className="text-muted-foreground cursor-pointer text-xs select-none">
+          ¿Por qué no respondió el agente? {motivoDeDerivacion(ultimaNota) ? `(${motivoDeDerivacion(ultimaNota)})` : ""}
+        </summary>
+        <div className="max-h-56 overflow-y-auto"><Traza mensaje={ultimaNota} /></div>
+      </details>
+    )}
+  </>;
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className={cn("grid gap-4", whatsapp ? "h-[calc(100dvh-10.5rem)] min-h-96 lg:h-[calc(100dvh-9rem)]" : "lg:grid-cols-[340px_minmax(0,1fr)]")}>
       {/* ── La lista ── */}
-      <aside className={cn("flex flex-col gap-3", abierta && "hidden lg:flex")}>
+      {!whatsapp && <aside className={cn("flex flex-col gap-3", abierta && "hidden lg:flex")}>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por estado">
           {FILTROS.map((e) => (
             <button
@@ -223,67 +283,18 @@ export function Conversaciones({
             </li>
           )}
         </ul>
-      </aside>
+      </aside>}
 
       {/* ── La conversación ── */}
-      {conversacion ? (
+      {conversacion && whatsapp ? (
+        <EspacioWhatsApp key={conversacion.id} conversacion={conversacion} cabecera={cabecera}
+          alEnviar={(mensaje) => agregarAlHistorial(conversacion.id, mensaje)}>
+          {historial}
+        </EspacioWhatsApp>
+      ) : conversacion ? (
         <section className="bg-card flex h-[min(80vh,760px)] min-h-[480px] flex-col overflow-hidden rounded-xl border">
-          <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[#f0f2f5] px-3 py-2.5 sm:px-4 dark:bg-[#202c33]">
-            <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Volver a la lista" onClick={() => abrir(null)}>
-              <ArrowLeft />
-            </Button>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{conversacion.titulo}</p>
-              <p className="flex flex-wrap items-center gap-1.5 text-xs">
-                <EtiquetaEstado estado={conversacion.estado} />
-                {conversacion.motivoAtencion && (
-                  <span className="text-muted-foreground">Motivo: {conversacion.motivoAtencion}</span>
-                )}
-                <Badge variant="outline" className="h-5 text-[10px]">
-                  {conversacion.canal === "whatsapp" ? `WhatsApp · ${conversacion.telefono ?? ""}` : "Prueba"}
-                </Badge>
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {conversacion.estado !== "agente" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={ocupado}
-                  onClick={() => accion(devolverAlAgente, "El agente vuelve a responder en esta conversación")}
-                >
-                  <BotMessageSquare data-icon="inline-start" />
-                  Devolver al agente
-                </Button>
-              )}
-              {conversacion.estado !== "resuelta" && (
-                <Button size="sm" variant="outline" disabled={ocupado} onClick={() => accion(marcarResuelta, "Conversación resuelta")}>
-                  <CheckCheck data-icon="inline-start" />
-                  Marcar resuelta
-                </Button>
-              )}
-            </div>
-          </header>
-
-          <div className={cn("flex-1 overflow-y-auto px-3 py-4 sm:px-6", FONDO_CHAT)}>
-            <div className="mx-auto flex max-w-2xl flex-col gap-2">
-              {conversacion.anuncio && <TarjetaAnuncio anuncio={conversacion.anuncio} anuncios={anuncios} />}
-              {cargando && <p className="text-muted-foreground py-8 text-center text-sm">Abriendo…</p>}
-              {detalle?.mensajes.map((m) => <Burbuja key={m.id} mensaje={m} />)}
-              <div ref={fondo} />
-            </div>
-          </div>
-
-          {ultimaNota && conversacion.estado === "necesita_atencion" && (
-            <details className="border-t px-4 py-2 text-sm">
-              <summary className="text-muted-foreground cursor-pointer text-xs select-none">
-                ¿Por qué no respondió el agente? {motivoDeDerivacion(ultimaNota) ? `(${motivoDeDerivacion(ultimaNota)})` : ""}
-              </summary>
-              <div className="max-h-56 overflow-y-auto">
-                <Traza mensaje={ultimaNota} />
-              </div>
-            </details>
-          )}
+          {cabecera()}
+          {historial}
 
           <form
             className="flex items-end gap-2 border-t bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]"

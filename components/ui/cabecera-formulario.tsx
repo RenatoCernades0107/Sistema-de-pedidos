@@ -16,7 +16,7 @@ export function CabeceraFormulario({
   lateral,
   className,
 }: {
-  volverA: string;
+  volverA: string | null;
   volverTexto: string;
   eyebrow?: React.ReactNode;
   titulo: string;
@@ -27,13 +27,13 @@ export function CabeceraFormulario({
 }) {
   return (
     <header className={cn("max-w-3xl pb-5", className)}>
-      <Link
+      {volverA && <Link
         href={volverA}
         className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 -ml-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
       >
         <ArrowLeft className="size-3.5" />
         {volverTexto}
-      </Link>
+      </Link>}
       <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0">
           {eyebrow && <p className="eyebrow flex items-center gap-1.5">{eyebrow}</p>}

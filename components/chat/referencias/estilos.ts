@@ -1,4 +1,4 @@
-import { Box, Layers, Package, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Box, FileText, Layers, Package, Puzzle, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { TipoReferencia } from "@/lib/chat/tipos";
 
 /**
@@ -11,6 +11,8 @@ export const ICONO_REFERENCIA: Record<TipoReferencia, LucideIcon> = {
   plancha: Layers,
   diseno: Box,
   usuario: UserRound,
+  accesorio: Puzzle,
+  cotizacion: FileText,
 };
 
 /** El resaltado detrás del texto del campo (el texto lo pinta el textarea encima). */
@@ -20,6 +22,8 @@ export const FONDO_CAMPO: Record<TipoReferencia, string> = {
   plancha: "bg-emerald-500/20",
   diseno: "bg-violet-500/20",
   usuario: "bg-rose-500/20",
+  accesorio: "bg-teal-500/20",
+  cotizacion: "bg-indigo-500/20",
 };
 
 /** La ficha dentro de una burbuja ajena (fondo neutro). */
@@ -29,6 +33,8 @@ export const FICHA_TEXTO: Record<TipoReferencia, string> = {
   plancha: "bg-emerald-500/12 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300",
   diseno: "bg-violet-500/12 text-violet-800 hover:bg-violet-500/20 dark:text-violet-300",
   usuario: "bg-rose-500/12 text-rose-800 hover:bg-rose-500/20 dark:text-rose-300",
+  accesorio: "bg-teal-500/12 text-teal-800 hover:bg-teal-500/20 dark:text-teal-300",
+  cotizacion: "bg-indigo-500/12 text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300",
 };
 
 /**
@@ -44,4 +50,6 @@ export const ICONO_MENU: Record<TipoReferencia, string> = {
   plancha: "text-emerald-600 dark:text-emerald-400",
   diseno: "text-violet-600 dark:text-violet-400",
   usuario: "text-rose-600 dark:text-rose-400",
+  accesorio: "text-teal-600 dark:text-teal-400",
+  cotizacion: "text-indigo-600 dark:text-indigo-400",
 };
