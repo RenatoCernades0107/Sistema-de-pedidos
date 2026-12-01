@@ -38,6 +38,7 @@ export async function cargarConversaciones(): Promise<ConversacionResumen[]> {
   const { data, error } = await supabase
     .from("agente_pruebas")
     .select(`${COLUMNAS_RESUMEN}, agente_pruebas_mensajes(rol, contenido, creado_en)`)
+    .is("agente_pruebas_mensajes.eliminado_en", null)
     .order("actualizado_en", { ascending: false })
     .order("creado_en", { referencedTable: "agente_pruebas_mensajes", ascending: false })
     .limit(1, { referencedTable: "agente_pruebas_mensajes" })
@@ -79,6 +80,7 @@ export async function cargarMensajesDePrueba(pruebaId: string): Promise<MensajeP
     .from("agente_pruebas_mensajes")
     .select(COLUMNAS_MENSAJE)
     .eq("prueba_id", pruebaId)
+    .is("eliminado_en", null)
     .order("creado_en", { ascending: true });
   if (error) throw new Error(`No se pudieron leer los mensajes: ${error.message}`);
   return conEnlaces((data ?? []).map(mensajeDeFila));

@@ -14,9 +14,11 @@ import { exigirConversaciones } from "@/lib/sesion";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { mensajeDeError } from "@/lib/errores";
 import { leerEstado, siguienteEstado, type EventoConversacion } from "@/lib/agente-whatsapp/estado";
-import type { MensajePrueba, PruebaResumen } from "@/lib/agente-whatsapp/pruebas";
+import { mensajeDeFila, type MensajePrueba, type PruebaResumen } from "@/lib/agente-whatsapp/pruebas";
 import { cargarConversacion, cargarMensajesDePrueba } from "@/lib/agente-whatsapp/pruebas-servidor";
-import { clienteWhatsApp } from "@/lib/agente-whatsapp/canal";
+import { clienteWhatsApp, enviarArchivoWhatsApp } from "@/lib/agente-whatsapp/canal";
+import { BUCKET_ADJUNTOS_ASESOR, esquemaAdjuntoAsesor, leerAdjuntosAsesor } from "@/lib/agente-whatsapp/adjuntos-asesor";
+import { claveDelAgente } from "@/lib/agente-whatsapp/secreto";
 
 type Resultado<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -46,8 +48,9 @@ async function cambiarEstado(conversacionId: string, evento: EventoConversacion,
 
 const esquemaRespuesta = z.object({
   id,
-  texto: z.string().trim().min(1, "Escribe la respuesta").max(4000, "La respuesta es demasiado larga"),
-});
+  texto: z.string().trim().max(4000, "La respuesta es demasiado larga").default(""),
+  archivo: esquemaAdjuntoAsesor.optional(),
+}).refine((v) => v.archivo ? !v.texto : !!v.texto, "Escribe una respuesta o elige un archivo.");
 
 /** Lo que dice WhatsApp cuando no deja escribir, en palabras de la pantalla. */
 function errorDeWhatsapp(e: unknown): string {
@@ -77,36 +80,43 @@ export async function responderComoAsesor(entrada: unknown): Promise<Resultado<{
     .maybeSingle();
   if (!conversacion) return fallo("La conversación ya no existe.");
 
+  const { archivo, texto } = datos.data;
+  const bucket = supabase.storage.from(BUCKET_ADJUNTOS_ASESOR);
+  let blob: Blob | null = null;
+  if (archivo) {
+    if (conversacion.canal !== "whatsapp" || !archivo.ruta.startsWith(`${perfil.id}/${datos.data.id}/`)) {
+      return fallo("El archivo no pertenece a esta conversación.");
+    }
+    const descarga = await bucket.download(archivo.ruta).catch(() => null);
+    blob = descarga?.data ?? null;
+    if (!blob || descarga?.error || blob.size !== archivo.tamano || blob.type.split(";")[0] !== archivo.mime) {
+      return fallo("No se pudo leer el archivo. Quítalo y vuelve a adjuntarlo.");
+    }
+  }
+
   let wamid: string | null = null;
   if (conversacion.canal === "whatsapp") {
     const whatsapp = clienteWhatsApp();
-    if (!whatsapp) return fallo("Falta la clave de Kapso (KAPSO_API_KEY): no se puede escribir por WhatsApp.");
+    if (!whatsapp) return fallo("El proveedor de WhatsApp no está configurado.");
     if (!conversacion.telefono || !conversacion.phone_number_id) return fallo("La conversación no tiene número.");
     try {
-      const enviado = await whatsapp.messages.sendText({
-        phoneNumberId: conversacion.phone_number_id,
-        to: conversacion.telefono,
-        body: datos.data.texto,
-      });
+      const destino = { phoneNumberId: conversacion.phone_number_id, to: conversacion.telefono };
+      const enviado = archivo && blob
+        ? await enviarArchivoWhatsApp(whatsapp, destino, archivo, blob)
+        : await whatsapp.messages.sendText({ ...destino, body: texto });
       wamid = enviado.messages?.[0]?.id ?? null;
     } catch (e) {
       return fallo(errorDeWhatsapp(e));
     }
   }
 
-  const { data, error } = await supabase
-    .from("agente_pruebas_mensajes")
-    .insert({
-      prueba_id: datos.data.id,
-      rol: "asesor",
-      contenido: datos.data.texto,
-      adjuntos: null,
-      traza: null,
-      derivado: false,
-      wamid,
-    })
-    .select("id, rol, contenido, adjuntos, traza, derivado, autor_id, creado_en")
-    .single();
+  const { data, error } = await supabase.rpc("registrar_mensaje_asesor", {
+    p_conversacion: datos.data.id,
+    p_texto: texto,
+    p_wamid: wamid,
+    p_adjuntos: archivo ? [archivo] : null,
+    p_clave: wamid ? claveDelAgente() ?? undefined : undefined,
+  }).maybeSingle();
   if (error || !data) {
     if (conversacion.canal !== "whatsapp") return fallo(mensajeDeError(error));
     await cambiarEstado(datos.data.id, "asesor_responde", perfil.id);
@@ -120,19 +130,28 @@ export async function responderComoAsesor(entrada: unknown): Promise<Resultado<{
   return {
     ok: true,
     aviso: r.ok ? undefined : "WhatsApp aceptó el mensaje, pero no se pudo actualizar el estado de la conversación.",
-    mensaje: {
-      id: data.id,
-      rol: "asesor",
-      contenido: data.contenido,
-      adjuntos: [],
-      adjuntosCliente: [],
-      traza: [],
-      derivado: false,
-      autorId: data.autor_id,
-      autorNombre: perfil.nombre,
-      creadoEn: data.creado_en,
-    },
+    mensaje: { ...mensajeDeFila(data), autorNombre: perfil.nombre },
   };
+}
+
+export async function eliminarMensajeAsesor(entrada: unknown): Promise<Resultado<{ aviso?: string }>> {
+  const perfil = await exigirConversaciones();
+  const validado = z.object({ conversacionId: id, mensajeId: z.uuid() }).safeParse(entrada);
+  if (!validado.success) return fallo("El mensaje no es válido.");
+  const { conversacionId, mensajeId } = validado.data;
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase.rpc("eliminar_mensaje_asesor", { p_conversacion: conversacionId, p_mensaje: mensajeId });
+  if (error) return fallo("No se pudo eliminar el mensaje.");
+  if (!data) return fallo("Solo puedes eliminar tus propios mensajes.");
+  const rutas = leerAdjuntosAsesor(data).map((a) => a.ruta)
+    .filter((ruta) => ruta.startsWith(`${perfil.id}/${conversacionId}/`));
+  let aviso: string | undefined;
+  if (rutas.length) {
+    const removidos = await supabase.storage.from(BUCKET_ADJUNTOS_ASESOR).remove(rutas).catch(() => null);
+    if (!removidos || removidos.error) aviso = "El mensaje se eliminó del historial. El archivo interno quedó pendiente de limpieza.";
+  }
+  refresh();
+  return { ok: true, aviso };
 }
 
 /** El agente vuelve a responder en esa conversación. */

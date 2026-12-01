@@ -41,6 +41,7 @@ export default async function Page({ searchParams }: PageProps<"/conversaciones"
         </p>
       </header>
       <Conversaciones
+        usuarioId={perfil.id}
         conversaciones={conversaciones}
         anuncios={ajustes.anuncios}
         abiertaInicial={abierta?.id ?? null}

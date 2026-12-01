@@ -2,10 +2,12 @@ import { z } from "zod";
 import { leerDatos, type BorradorAbierto, type DatosBorradorCotizacion, type DatosBorradorPedido } from "@/lib/borradores";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import type { Json } from "@/lib/supabase-tipos";
+import { esquemaAdjuntosAsesor } from "./adjuntos-asesor";
 import { esquemaClienteBorrador, esquemaContextoBorrador, esquemaMensajeBorrador, MAX_ENVIO_WHATSAPP, type TipoBorradorWhatsApp } from "./espacio";
 
 export const esquemaEnvio = z.object({
   partes: z.array(z.string().min(1).max(4000)).max(100),
+  archivos: esquemaAdjuntosAsesor.default([]),
   cotizaciones: z.array(z.uuid()).max(20),
   procesando: z.number().nullable().default(null),
 });

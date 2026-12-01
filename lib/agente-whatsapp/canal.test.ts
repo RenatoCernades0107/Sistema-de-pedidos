@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { anuncioDeReferral, envioDe } from "./canal";
+import { describe, expect, it, vi } from "vitest";
+import { anuncioDeReferral, enviarArchivoWhatsApp, envioDe } from "./canal";
+import { datosArchivoWhatsApp } from "./adjuntos-asesor";
 import { leerAnuncio } from "./pruebas";
 
 describe("anuncioDeReferral", () => {
@@ -44,5 +45,31 @@ describe("envioDe", () => {
     expect(
       envioDe({ tipo: "archivo", adjunto: { documentoId: "zz", nombre: "x", mime: "image/png", tipo: "foto" } }, enlaces),
     ).toBeNull();
+  });
+});
+
+describe("archivos del asesor", () => {
+  it("sube una foto y un PDF con su MIME y envía cada uno por su ID", async () => {
+    const media = { upload: vi.fn().mockResolvedValueOnce({ id: "imagen1" }).mockResolvedValueOnce({ id: "documento2" }) };
+    const messages = { sendImage: vi.fn(), sendDocument: vi.fn() };
+    const destino = { phoneNumberId: "1000", to: "51988887777" };
+    const foto = new Blob(["foto"], { type: "image/png" });
+    const pdf = new Blob(["pdf"], { type: "application/pdf" });
+    await enviarArchivoWhatsApp({ media, messages }, destino, { nombre: "foto.png", mime: "image/png" }, foto);
+    await enviarArchivoWhatsApp({ media, messages }, destino, { nombre: "presupuesto.pdf", mime: "application/pdf" }, pdf);
+    expect(media.upload.mock.calls).toEqual([
+      [{ phoneNumberId: "1000", type: "image/png", file: foto, fileName: "foto.png" }],
+      [{ phoneNumberId: "1000", type: "application/pdf", file: pdf, fileName: "presupuesto.pdf" }],
+    ]);
+    expect(messages.sendImage).toHaveBeenCalledWith({ ...destino, image: { id: "imagen1" } });
+    expect(messages.sendDocument).toHaveBeenCalledWith({ ...destino, document: { id: "documento2", filename: "presupuesto.pdf" } });
+  });
+
+  it("aplica los límites y reconoce archivos sin MIME", () => {
+    expect(datosArchivoWhatsApp({ name: "plano.PDF", type: "", size: 12 })).toMatchObject({ ok: true, mime: "application/pdf" });
+    expect(datosArchivoWhatsApp({ name: "foto.jpeg", type: "", size: 5 * 1024 * 1024 + 1 })).toMatchObject({ ok: false });
+    expect(datosArchivoWhatsApp({ name: "formulario.html", type: "text/html", size: 12 })).toMatchObject({ ok: false });
+    expect(datosArchivoWhatsApp({ name: "cotizacion.xlsx", type: "application/octet-stream", size: 12 }))
+      .toMatchObject({ ok: true, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   });
 });

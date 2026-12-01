@@ -2,6 +2,7 @@ import { z } from "zod";
 import { tipoDeDocumento } from "@/lib/busqueda-inteligente";
 import { MAX_TEXTO, esquemaReferencias, type Referencia } from "@/lib/chat/tipos";
 import type { FormNuevoClienteOdoo } from "@/lib/esquemas";
+import { esquemaAdjuntosAsesor } from "./adjuntos-asesor";
 
 export const esquemaClienteBorrador = z.object({
   nombre: z.string().max(300),
@@ -20,6 +21,7 @@ export const esquemaClienteBorrador = z.object({
 export const esquemaMensajeBorrador = z.object({
   texto: z.string().max(MAX_TEXTO),
   referencias: esquemaReferencias,
+  archivos: esquemaAdjuntosAsesor.optional(),
 });
 export type MensajeBorrador = z.infer<typeof esquemaMensajeBorrador>;
 export type DatosClienteBorrador = FormNuevoClienteOdoo;

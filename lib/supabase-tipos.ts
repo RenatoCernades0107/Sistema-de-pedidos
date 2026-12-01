@@ -236,6 +236,7 @@ export type Database = {
           contenido: string
           creado_en: string
           derivado: boolean
+          eliminado_en: string | null
           id: string
           prueba_id: string
           rol: string
@@ -248,6 +249,7 @@ export type Database = {
           contenido?: string
           creado_en?: string
           derivado?: boolean
+          eliminado_en?: string | null
           id?: string
           prueba_id: string
           rol: string
@@ -260,6 +262,7 @@ export type Database = {
           contenido?: string
           creado_en?: string
           derivado?: boolean
+          eliminado_en?: string | null
           id?: string
           prueba_id?: string
           rol?: string
@@ -4265,6 +4268,11 @@ export type Database = {
           p_traza: Json | null
         }
         Returns: boolean
+      }
+      eliminar_mensaje_asesor: { Args: { p_conversacion: string; p_mensaje: string }; Returns: Json }
+      registrar_mensaje_asesor: {
+        Args: { p_conversacion: string; p_texto: string; p_wamid: string | null; p_adjuntos: Json; p_clave?: string }
+        Returns: Database["public"]["Tables"]["agente_pruebas_mensajes"]["Row"][]
       }
       wa_historial: {
         Args: { p_clave: string; p_conversacion: string }
