@@ -58,6 +58,7 @@ export default async function Page({ params, searchParams }: PageProps<"/disenos
         avisoMotor={aviso}
         nombreDiseno={diseno.nombre}
         vigenteConFoto={diseno.miniatura !== null}
+        conArchivos
         conHistorial
         abrirHistorial={consulta.historial === "1"}
         verVersion={versionDeUrl(consulta.version)}

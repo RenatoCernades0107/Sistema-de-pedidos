@@ -13,6 +13,7 @@ import { FolderKanban, ListChecks, Sparkles, Upload, type LucideIcon } from "luc
 import { toast } from "sonner";
 import { cargarMensajesProyecto } from "@/app/(app)/disenos/acciones";
 import type { AdjuntoCad } from "@/lib/cad/adjuntos";
+import { usePublicarAdjuntos, type AbrirAdjunto } from "./archivos-conversacion";
 import { filtrarArchivos, liberarVistaPrevia, subirAdjuntos, type AdjuntoLocal } from "./adjuntos-navegador";
 import { ChatCompositor } from "./chat-compositor";
 import { ChatMensajes } from "./chat-mensajes";
@@ -30,8 +31,12 @@ export function ChatProyecto({
   proyectoId,
   onCambio,
   avisoNuevo,
+  onAdjuntos,
+  onAbrirAdjunto,
 }: {
   proyectoId: string;
+  onAdjuntos: (archivos: AdjuntoCad[]) => void;
+  onAbrirAdjunto: AbrirAdjunto;
   /** Terminó un turno del agente (pudo crear diseños o encargar trabajo). */
   onCambio?: () => void;
   /** Cambia cuando un diseño terminó su encargo: se vuelve a leer la conversación. */
@@ -48,6 +53,7 @@ export function ChatProyecto({
     alTerminar: useCallback(() => onCambioRef.current?.(), []),
   });
   const { recargar } = chat;
+  usePublicarAdjuntos(chat.mensajes, onAdjuntos);
 
   // Cuando un diseño termina su encargo, su aviso ya está en la conversación guardada.
   useEffect(() => {
@@ -143,6 +149,7 @@ export function ChatProyecto({
       ) : (
         <ChatMensajes
           mensajes={chat.mensajes}
+          onAbrirAdjunto={onAbrirAdjunto}
           enviando={chat.enviando}
           error={chat.error}
           onReintentar={

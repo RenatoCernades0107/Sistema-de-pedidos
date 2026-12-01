@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { cargarMensajes } from "@/app/(app)/disenos/acciones";
 import { aliasEnTexto, type ReferenciaCara } from "@/lib/cad/caras";
 import type { AdjuntoCad } from "@/lib/cad/adjuntos";
+import { usePublicarAdjuntos, type AbrirAdjunto } from "./archivos-conversacion";
 import {
   filtrarArchivos,
   liberarVistaPrevia,
@@ -47,6 +48,8 @@ const SUGERENCIAS: { texto: string; icono: LucideIcon }[] = [
 
 export function PanelChat(props: {
   disenoId: string;
+  onAdjuntos?: (archivos: AdjuntoCad[]) => void;
+  onAbrirAdjunto?: AbrirAdjunto;
   /** El servidor le puso nombre al diseño tras el primer mensaje. */
   onNombre?: (nombre: string) => void;
 }) {
@@ -178,6 +181,7 @@ export function PanelChat(props: {
     alEvento,
   });
   const { mensajes, fase, enviando, error, pendiente, sinConfigurar, enviar } = chat;
+  usePublicarAdjuntos(mensajes, props.onAdjuntos);
 
   const enviarTexto = async () => {
     if ((!texto.trim() && adjuntos.length === 0) || enviando || subiendo) return;
@@ -274,6 +278,7 @@ export function PanelChat(props: {
       ) : (
         <ChatMensajes
           mensajes={mensajes}
+          onAbrirAdjunto={props.onAbrirAdjunto}
           enviando={enviando}
           error={error}
           onReintentar={
