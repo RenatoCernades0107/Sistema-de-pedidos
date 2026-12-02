@@ -165,7 +165,7 @@ function AltaRegistro({
   const { catalogo, config, terminados, diseno } = carga;
   const props = { catalogo, config, terminados, diseno, enConversacion: conversacionId, clienteInicial: cliente, alDescartar: alCerrar };
   return carga.tipo === "pedido"
-    ? <NuevoPedidoForm {...props} usuarioBorrador={carga.usuarioId} borrador={carga.borrador}
+    ? <NuevoPedidoForm {...props} usuarioBorrador={carga.usuarioId} borrador={carga.borrador} cuentasCobro={carga.cuentasCobro}
         alCrear={(codigo) => setCreado({ id: codigo, etiqueta: `Pedido ${codigo} registrado` })} />
     : <FormCotizacion {...props} borrador={carga.borrador}
         alCrear={(id) => setCreado({ id, etiqueta: "Cotización registrada" })} />;

@@ -150,6 +150,16 @@ function sembrar() {
     // Los PDF de los comprobantes, y el asistente de "Enviar e imprimir" (18+) que los genera.
     "ir.attachment": [] as Registro[],
     "account.move.send.wizard": [] as Registro[],
+    // Los diarios de cobro, como en el Odoo de la empresa: los bancos se llaman como su número de cuenta.
+    "account.journal": [
+      { id: 6, name: "1912401358040", type: "bank", code: "BNK1", bank_acc_number: false },
+      { id: 7, name: "001101170100077724", type: "bank", code: "BNK2", bank_acc_number: false },
+      { id: 8, name: "Banco", type: "bank", code: "BNK3", bank_acc_number: "191-2411016-1-06" },
+      { id: 9, name: "Efectivo", type: "cash", code: "CSH1", bank_acc_number: false },
+      { id: 10, name: "Ventas", type: "sale", code: "INV", bank_acc_number: false },
+    ] as Registro[],
+    "account.payment.register": [] as Registro[],
+    "account.payment": [] as Registro[],
     // Como en Odoo: un plazo es una o varias líneas, cada una a tantos días.
     "account.payment.term": [
       { id: 1, name: "Pago inmediato", line_ids: [1] },
@@ -236,8 +246,11 @@ const CAMPOS: Record<string, string[]> = {
   "account.move": [
     "name", "state", "move_type", "partner_id", "invoice_origin", "amount_total", "invoice_date", "invoice_date_due",
     "invoice_payment_term_id", "payment_state", "ref", "l10n_latam_document_type_id", "l10n_pe_edi_status",
-    "invoice_pdf_report_id",
+    "invoice_pdf_report_id", "amount_residual",
   ],
+  "account.journal": ["name", "type", "code", "bank_acc_number"],
+  "account.payment.register": ["journal_id", "amount", "payment_date", "communication"],
+  "account.payment": ["name", "journal_id", "amount", "date", "memo", "state", "move_id"],
   "ir.attachment": ["name", "datas", "mimetype", "res_model", "res_id", "res_field"],
   "account.move.send.wizard": ["move_id", "sending_methods"],
   "account.payment.term": ["name", "line_ids"],
@@ -758,6 +771,15 @@ export async function crearOdooFalso(
       return id;
     }
 
+    if (modelo === "account.payment.register") {
+      const factura = ((contextoActual ?? {}).active_ids as number[])?.[0];
+      if (!tabla("account.journal").some((j) => j.id === vals.journal_id)) {
+        throw new ErrorRpc("odoo.exceptions.MissingError", "El diario no existe.");
+      }
+      t.push({ id, factura, ...vals });
+      return id;
+    }
+
     if (modelo === "account.move.send.wizard") {
       const factura = (vals.move_id as number | undefined) ?? ((contextoActual ?? {}).active_ids as number[])?.[0];
       t.push({ id, move_id: [factura, ""], sending_methods: vals.sending_methods ?? ["email"] });
@@ -992,6 +1014,26 @@ export async function crearOdooFalso(
         }
         return true;
       }
+      case "action_create_payments": {
+        if (modelo !== "account.payment.register") break;
+        if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+        const [w] = tabla(modelo).filter((r) => (args[0] as number[]).includes(r.id));
+        const factura = tabla("account.move").find((f) => f.id === w.factura);
+        if (!factura || factura.state !== "posted") {
+          throw new ErrorRpc("odoo.exceptions.UserError", "Solo se registran pagos de facturas publicadas.");
+        }
+        const pagos = tabla("account.payment");
+        const idPago = siguienteId(pagos);
+        const diario = tabla("account.journal").find((j) => j.id === w.journal_id)!;
+        pagos.push({
+          id: idPago, name: `P${idPago}`, journal_id: [diario.id, diario.name], amount: w.amount, date: w.payment_date,
+          memo: w.communication ?? false, state: "posted", move_id: [factura.id, factura.name],
+        });
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        factura.amount_residual = r2(Math.max(0, Number(factura.amount_residual) - Number(w.amount)));
+        factura.payment_state = factura.amount_residual === 0 ? (diario.type === "bank" ? "in_payment" : "paid") : "partial";
+        return { type: "ir.actions.act_window", res_model: "account.payment", res_id: idPago };
+      }
       case "action_send_and_print": {
         if (modelo !== "account.move.send.wizard") break;
         if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
@@ -1025,7 +1067,8 @@ export async function crearOdooFalso(
             const idFactura = siguienteId(facturas);
             facturas.push({
               id: idFactura, name: "/", state: "draft", move_type: "out_invoice", partner_id: orden.partner_id,
-              invoice_origin: orden.name, amount_total: orden.amount_total, invoice_date: false, invoice_date_due: false,
+              invoice_origin: orden.name, amount_total: orden.amount_total, amount_residual: orden.amount_total,
+              invoice_date: false, invoice_date_due: false,
               invoice_payment_term_id: false, payment_state: "not_paid", ref: false,
               l10n_latam_document_type_id: [1, "Factura"], l10n_pe_edi_status: false,
             });
@@ -1421,6 +1464,7 @@ export async function crearOdooFalso(
     productos: datos["product.product"],
     facturas: datos["account.move"],
     adjuntos: datos["ir.attachment"],
+    pagos: datos["account.payment"],
     correos,
     ordenes: datos["sale.order"].map((o): Registro & { lineas: Registro[]; entregas: EntregaFalsa[] } => ({
       ...o,

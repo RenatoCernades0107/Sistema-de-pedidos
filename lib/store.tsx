@@ -43,7 +43,13 @@ interface Store {
   ) => Promise<Resultado>;
   cambiarUbicacion: (codigo: string, ubicacion: Ubicacion) => Promise<Resultado>;
   asignarResponsable: (codigo: string, responsableId: string | null) => Promise<Resultado>;
-  registrarAbono: (codigo: string, monto: number, metodo: MetodoPago) => Promise<Resultado>;
+  /** `cuenta` es la cuenta donde entró (su id y cómo se muestra), si no fue en efectivo. */
+  registrarAbono: (
+    codigo: string,
+    monto: number,
+    metodo: MetodoPago,
+    cuenta?: { id: string; titulo: string } | null,
+  ) => Promise<Resultado>;
   editarDatos: (codigo: string, cambios: DatosEditables) => Promise<Resultado>;
   editarEnvio: (codigo: string, cambios: DatosEnvio) => Promise<Resultado>;
 }
@@ -256,7 +262,7 @@ export function StoreProvider({
   );
 
   const registrarAbono = useCallback(
-    (codigo: string, monto: number, metodo: MetodoPago) => {
+    (codigo: string, monto: number, metodo: MetodoPago, cuenta?: { id: string; titulo: string } | null) => {
       const actual = buscar(codigo);
       if (!actual) return Promise.resolve(sinCambios());
 
@@ -266,17 +272,31 @@ export function StoreProvider({
           codigo,
           cambios: {
             montoPagado: actual.montoPagado + monto,
-            abonos: [...actual.abonos, { fecha: hoy(), monto, metodo, usuario }],
+            abonos: [
+              ...actual.abonos,
+              {
+                id: `nuevo-${actual.abonos.length}`,
+                fecha: hoy(),
+                monto,
+                metodo,
+                usuario,
+                cuenta: cuenta?.titulo ?? null,
+                enOdoo: false,
+                errorOdoo: null,
+              },
+            ],
           },
         },
-        () => acciones.registrarAbono({ codigo, monto, metodo }),
-        () =>
+        () => acciones.registrarAbono({ codigo, monto, metodo, cuentaId: cuenta?.id ?? null }),
+        (r) => {
           toast.success(`Abono de ${soles(monto)} registrado`, {
             description:
               restante > 0
                 ? `${METODOS[metodo]} · queda un saldo de ${soles(restante)}`
                 : `${METODOS[metodo]} · el pedido queda pagado`,
-          }),
+          });
+          if (r.aviso) toast.warning("Odoo", { description: r.aviso, duration: 12_000 });
+        },
       );
     },
     [buscar, mutar, usuario],

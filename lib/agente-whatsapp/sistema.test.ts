@@ -74,6 +74,7 @@ describe("cuentasParaAgente", () => {
     retiradaEn: null,
     retiradaPor: null,
     enPdf: true,
+    recibeYapePlin: false,
     ...o,
   });
   const ahora = new Date("2026-11-24T00:00:00Z");

@@ -85,6 +85,7 @@ export function EmitirComprobante({
             : r.nombre,
         });
         setAbierto(false);
+        if (r.aviso) toast.warning("Pagos en Odoo", { description: r.aviso, duration: 12_000 });
       } else toast.error("Odoo no la emitió", { description: r.error });
     });
   };

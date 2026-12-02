@@ -8,6 +8,7 @@ import { clienteServidor } from "@/lib/supabase-servidor";
 import { tokenSeguimiento } from "@/lib/compartir-servidor";
 import { perfilActual } from "@/lib/sesion";
 import { leerChatInicial } from "@/lib/chat/consultas";
+import { cargarCuentasCobro } from "@/lib/cuentas-bancarias-servidor";
 
 /**
  * El pedido en sí sale del layout, que ya cargó la lista entera. Lo que se lee
@@ -21,7 +22,7 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
   const abrirChat = (await searchParams).chat === "1";
   const supabase = await clienteServidor();
 
-  const [lineas, odoo, sobrantes, retazo, token, chat, documento, almacenes, catalogo, faltantes] = await Promise.all([
+  const [lineas, odoo, sobrantes, retazo, token, chat, documento, almacenes, catalogo, faltantes, cuentasCobro] = await Promise.all([
     cargarLineasDePedido(codigo).catch((e) => {
       console.error("[pedidos] líneas", e);
       return null;
@@ -59,6 +60,11 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
       console.error("[pedidos] faltantes", e);
       return [];
     }),
+    // Dónde puede entrar un abono: decide el diario del pago en Odoo.
+    cargarCuentasCobro().catch((e) => {
+      console.error("[pedidos] cuentas", e);
+      return [];
+    }),
   ]);
 
   return (
@@ -74,6 +80,7 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
       tokenSeguimiento={token}
       chat={chat && { ...chat, abrir: abrirChat }}
       documentoCliente={documento}
+      cuentasCobro={cuentasCobro}
     />
   );
 }
