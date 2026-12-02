@@ -40,6 +40,9 @@ export interface FilaGrupo {
   espesor_mm: number;
   rotable: boolean;
   sobrantes_activo: boolean;
+  /** Ausentes si la base aún no tiene la migración de la tienda online. */
+  laser?: boolean;
+  publicar_en_tienda?: boolean;
   formatos_plancha: {
     id: string;
     codigo_odoo: string;
@@ -69,15 +72,36 @@ export const deGrupo = (g: FilaGrupo): GrupoPlancha => ({
   espesorMm: Number(g.espesor_mm),
   rotable: g.rotable,
   sobrantesActivo: g.sobrantes_activo,
+  laser: g.laser === true,
+  publicarEnTienda: g.publicar_en_tienda === true,
   formatos: (g.formatos_plancha ?? [])
     .map(deFormato)
     .sort((a, b) => a.anchoCm * a.largoCm - b.anchoCm * b.largoCm || a.codigo.localeCompare(b.codigo)),
 });
 
 const COLUMNAS = `
+  id, material, variante, detalle, espesor_mm, rotable, sobrantes_activo, laser, publicar_en_tienda,
+  formatos_plancha ( id, codigo_odoo, ancho_cm, largo_cm, por_verificar, nota, activo )
+`;
+
+/** Sin las columnas de la tienda online: para una base a la que aún no llegó la migración `20270102000100`. */
+const COLUMNAS_SIN_TIENDA = `
   id, material, variante, detalle, espesor_mm, rotable, sobrantes_activo,
   formatos_plancha ( id, codigo_odoo, ancho_cm, largo_cm, por_verificar, nota, activo )
 `;
+
+/** Columna inexistente (Postgres 42703): la migración de la tienda online todavía no está aplicada. */
+const faltaColumna = (e: { code?: string } | null) => e?.code === "42703";
+
+/**
+ * Lee grupos con las columnas de la tienda online y, si la base aún no las tiene,
+ * como antes (con `laser` y `publicar_en_tienda` en false). Así el sistema sigue
+ * cotizando aunque el código llegue a producción antes que la migración.
+ */
+async function leerGrupos<T>(consulta: (columnas: string) => PromiseLike<{ data: T; error: { code?: string; message: string } | null }>) {
+  const r = await consulta(COLUMNAS);
+  return faltaColumna(r.error) ? consulta(COLUMNAS_SIN_TIENDA) : r;
+}
 
 /**
  * Todos los grupos con sus formatos, ordenados como se leen: material, color,
@@ -86,13 +110,9 @@ const COLUMNAS = `
  */
 export const cargarCatalogoPlanchas = cache(async (soloActivos = false): Promise<GrupoPlancha[]> => {
   const supabase = await clienteServidor();
-  const { data, error } = await supabase
-    .from("grupos_plancha")
-    .select(COLUMNAS)
-    .order("material")
-    .order("variante")
-    .order("detalle")
-    .order("espesor_mm");
+  const { data, error } = await leerGrupos((columnas) =>
+    supabase.from("grupos_plancha").select(columnas).order("material").order("variante").order("detalle").order("espesor_mm"),
+  );
   if (error) throw new Error(`No se pudo leer el catálogo de planchas: ${error.message}`);
 
   const grupos = ((data ?? []) as unknown as FilaGrupo[]).map(deGrupo);
@@ -104,7 +124,7 @@ export const cargarCatalogoPlanchas = cache(async (soloActivos = false): Promise
 
 export async function cargarGrupoPlancha(id: string): Promise<GrupoPlancha | null> {
   const supabase = await clienteServidor();
-  const { data, error } = await supabase.from("grupos_plancha").select(COLUMNAS).eq("id", id).maybeSingle();
+  const { data, error } = await leerGrupos((columnas) => supabase.from("grupos_plancha").select(columnas).eq("id", id).maybeSingle());
   if (error) throw new Error(`No se pudo leer el grupo de planchas: ${error.message}`);
   return data ? deGrupo(data as unknown as FilaGrupo) : null;
 }

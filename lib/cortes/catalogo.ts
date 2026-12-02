@@ -28,6 +28,10 @@ export interface GrupoPlancha {
   rotable: boolean;
   /** Si este grupo ya registra sus sobrantes en Odoo (el piloto). */
   sobrantesActivo: boolean;
+  /** Se puede cortar con láser (lo usa la tienda online). Siempre viene de la base; opcional para los datos de prueba. */
+  laser?: boolean;
+  /** Se muestra en la tienda online. Siempre viene de la base; opcional para los datos de prueba. */
+  publicarEnTienda?: boolean;
   formatos: FormatoPlancha[];
 }
 

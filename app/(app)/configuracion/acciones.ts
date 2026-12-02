@@ -95,16 +95,25 @@ const codigo = z.string().trim().min(1, "Falta el código de Odoo").max(40);
 const esquemaGrupo = z.object({
   id: uuid,
   rotable: z.boolean().optional(),
+  laser: z.boolean().optional(),
+  publicarEnTienda: z.boolean().optional(),
 });
 
-/** El interruptor de un grupo: si las piezas se pueden girar. (Los sobrantes se registran en todos.) */
+/**
+ * Los interruptores de un grupo: si las piezas se pueden girar, si se corta con
+ * láser y si se publica en la tienda online. (Los sobrantes se registran en todos.)
+ */
 export async function actualizarGrupoPlancha(entrada: unknown): Promise<Resultado> {
   await exigirAdmin();
   const datos = esquemaGrupo.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
-  const { id, rotable } = datos.data;
-  if (rotable === undefined) return { ok: true };
-  const cambios = { rotable };
+  const { id, rotable, laser, publicarEnTienda } = datos.data;
+  const cambios = {
+    ...(rotable !== undefined && { rotable }),
+    ...(laser !== undefined && { laser }),
+    ...(publicarEnTienda !== undefined && { publicar_en_tienda: publicarEnTienda }),
+  };
+  if (Object.keys(cambios).length === 0) return { ok: true };
 
   const supabase = await clienteServidor();
   const { data, error } = await supabase.from("grupos_plancha").update(cambios).eq("id", id).select("id");
