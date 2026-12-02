@@ -1774,6 +1774,11 @@ export type Database = {
           error_confirmacion: string | null
           error_sincronizacion: string | null
           error_edicion: string | null
+          error_factura: string | null
+          factura_banco: string | null
+          factura_operacion: string | null
+          odoo_factura_id: number | null
+          odoo_factura_nombre: string | null
           error_stock: string | null
           estado: Database["public"]["Enums"]["estado_cotizacion"]
           enviada_en: string | null
@@ -1810,6 +1815,11 @@ export type Database = {
           error_confirmacion?: string | null
           error_sincronizacion?: string | null
           error_edicion?: string | null
+          error_factura?: string | null
+          factura_banco?: string | null
+          factura_operacion?: string | null
+          odoo_factura_id?: number | null
+          odoo_factura_nombre?: string | null
           error_stock?: string | null
           estado?: Database["public"]["Enums"]["estado_cotizacion"]
           enviada_en?: string | null
@@ -1846,6 +1856,11 @@ export type Database = {
           error_confirmacion?: string | null
           error_sincronizacion?: string | null
           error_edicion?: string | null
+          error_factura?: string | null
+          factura_banco?: string | null
+          factura_operacion?: string | null
+          odoo_factura_id?: number | null
+          odoo_factura_nombre?: string | null
           error_stock?: string | null
           estado?: Database["public"]["Enums"]["estado_cotizacion"]
           enviada_en?: string | null
@@ -4359,6 +4374,17 @@ export type Database = {
         Args: { p_anulada: boolean; p_codigo: string; p_error?: string }
         Returns: undefined
       }
+      anotar_factura_de_pedido: {
+        Args: {
+          p_banco?: string
+          p_codigo: string
+          p_error?: string
+          p_factura_id: number
+          p_nombre: string
+          p_operacion?: string
+        }
+        Returns: undefined
+      }
       anotar_materiales_de_terminado: {
         Args: { p_codigo: string; p_materiales: Json; p_posicion: number }
         Returns: undefined
@@ -4680,7 +4706,12 @@ export type Database = {
           confirmada_en_odoo: boolean
           cotizacion_id: string
           error_anulacion: string
+          error_factura: string
           error_stock: string
+          factura_banco: string
+          factura_operacion: string
+          odoo_factura_id: number
+          odoo_factura_nombre: string
           odoo_order_id: number
           odoo_order_name: string
           sincronizacion: Database["public"]["Enums"]["sincronizacion_odoo"]

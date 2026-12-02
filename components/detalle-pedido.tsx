@@ -47,6 +47,7 @@ import { BARRA_ESTADO, EstadoBadge } from "@/components/estado-badge";
 import { AsignacionPedido, MoverPedido } from "@/components/acciones-pedido";
 import { EditarDatos, EditarEnvio } from "@/components/editar-pedido";
 import { RegistrarAbono } from "@/components/registrar-abono";
+import { EmitirComprobante } from "@/components/emitir-comprobante";
 import { AdjuntosPedido } from "@/components/adjuntos-pedido";
 import { Button } from "@/components/ui/button";
 import {
@@ -341,7 +342,7 @@ export function DetallePedido({
           </div>
           <div className="flex flex-col gap-3 max-lg:order-4">
             <PanelEntrega pedido={p} cerrado={esTerminal(p.estado)} />
-            {permisos.verMontos && <PanelPago pedido={p} />}
+            {permisos.verMontos && <PanelPago pedido={p} odoo={odoo} documentoCliente={documentoCliente} />}
           </div>
         </aside>
 
@@ -1009,8 +1010,20 @@ const Vacio = ({
   children?: React.ReactNode;
 }) => <span className="text-muted-foreground/70 italic">{children}</span>;
 
-function PanelPago({ pedido: p }: { pedido: Pedido }) {
+function PanelPago({
+  pedido: p,
+  odoo,
+  documentoCliente,
+}: {
+  pedido: Pedido;
+  odoo: OdooDePedido | null;
+  documentoCliente: string | null;
+}) {
   const { permisos } = useStore();
+  /* La factura se emite en Odoo desde aquí: hace falta la venta allá, y un
+     pedido anulado no se factura. */
+  const puedeFacturar =
+    permisos.editarTodo && !!odoo?.orderId && !odoo.facturaId && !odoo.anuladaEnOdoo && p.estado !== "anulado";
   const saldo = saldoDe(p);
   const pct = p.montoTotal
     ? Math.min(100, Math.round((p.montoPagado / p.montoTotal) * 100))
@@ -1066,6 +1079,14 @@ function PanelPago({ pedido: p }: { pedido: Pedido }) {
         </div>
 
         {saldo > 0 && permisos.editarTodo && <RegistrarAbono pedido={p} />}
+        {puedeFacturar && (
+          <EmitirComprobante pedido={p} documentoCliente={documentoCliente} reintento={!!odoo?.errorFactura} />
+        )}
+        {odoo?.errorFactura && !odoo.facturaId && (
+          <p role="alert" className="text-destructive text-xs">
+            No se emitió el comprobante en Odoo. {odoo.errorFactura}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
           <p>
@@ -1074,6 +1095,18 @@ function PanelPago({ pedido: p }: { pedido: Pedido }) {
               {p.numeroComprobante ? etiquetaComprobante(p.numeroComprobante) : <Vacio>sin registrar</Vacio>}
             </span>
           </p>
+          {odoo?.facturaNombre && (
+            <p className="text-muted-foreground w-full">
+              En Odoo: <span className="text-foreground font-mono tabular-nums">{odoo.facturaNombre}</span>
+              {(odoo.facturaBanco || odoo.facturaOperacion) && (
+                <>
+                  {" "}· {[odoo.facturaBanco, odoo.facturaOperacion && `Op. ${odoo.facturaOperacion}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </>
+              )}
+            </p>
+          )}
           {p.abonos.length > 0 && (
             <details className="group w-full">
               <summary className="text-muted-foreground hover:text-foreground cursor-pointer select-none">

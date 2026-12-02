@@ -37,7 +37,12 @@ import {
 } from "@/lib/cotizaciones-servidor";
 import { mensajeOdoo, registrarCotizacion } from "@/lib/cotizaciones-registro";
 import { productosPorId } from "@/lib/odoo/catalogos";
-import { cancelarVentaDePedido, descontarStockDePedido, leerLineasDePedido } from "@/lib/pedido-odoo-servidor";
+import {
+  cancelarVentaDePedido,
+  descontarStockDePedido,
+  facturarPedido,
+  leerLineasDePedido,
+} from "@/lib/pedido-odoo-servidor";
 import { guardarSobrantesDeCorte, guardarSobrantesDeTerminado, reservarSobrantes } from "@/lib/produccion-servidor";
 import { detalleDesdeLineas, referenciaDe, sumaLineas } from "@/lib/cotizaciones";
 import { totalPiezas } from "@/lib/cortes/guardado";
@@ -50,6 +55,7 @@ import {
   esquemaAbono,
   esquemaCambioEstado,
   esquemaCodigo,
+  esquemaComprobanteOdoo,
   esquemaPlanchasUsadas,
   esquemaMaterialesUsados,
   esquemaDatosEditables,
@@ -593,4 +599,28 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
 
   refresh();
   return { ok: true };
+}
+
+/* ── Comprobante en Odoo ────────────────────────────────────────────────────── */
+
+/**
+ * Emite en Odoo la factura o boleta del pedido, con su plazo, banco y número de
+ * operación. El número que da Odoo queda como comprobante del pedido. Se puede
+ * repetir: si ya está facturado, devuelve la misma factura.
+ */
+export async function emitirComprobante(entrada: unknown): Promise<Resultado & { nombre?: string }> {
+  const perfil = await exigirSesion();
+  if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración emite comprobantes.");
+
+  const datos = esquemaComprobanteOdoo.safeParse(entrada);
+  if (!datos.success) return falloDeEsquema(datos.error);
+
+  const supabase = await clienteServidor();
+  const { data } = await supabase.from("pedidos").select("estado").eq("codigo", datos.data.codigo).maybeSingle();
+  if (!data) return fallo(ERROR_SIN_FILAS);
+  if (data.estado === "anulado") return fallo("Un pedido anulado no se factura.");
+
+  const r = await facturarPedido(datos.data);
+  refresh();
+  return r.ok ? { ok: true, nombre: r.nombre } : fallo(r.error);
 }
