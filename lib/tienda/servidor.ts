@@ -73,7 +73,10 @@ export async function gruposPublicados(): Promise<GrupoPlancha[]> {
     .order("variante")
     .order("detalle")
     .order("espesor_mm");
-  if (error?.code === "42703") return [];
+  if (error?.code === "42703") {
+    console.warn("[tienda] La base no tiene las columnas de la tienda (falta la migración 20270104000100): catálogo vacío.");
+    return [];
+  }
   if (error) throw new Error(`No se pudo leer el catálogo: ${error.message}`);
   return ((data ?? []) as unknown as FilaGrupoTienda[]).map((g) => ({
     id: g.id,
@@ -142,7 +145,10 @@ export async function stockLibre(productoIds: number[]): Promise<Map<number, num
 /** El catálogo público: grupos publicados con precio y disponibilidad. */
 export async function catalogoPublico(): Promise<MaterialPublico[]> {
   const grupos = await gruposPublicados();
-  if (!grupos.length) return [];
+  if (!grupos.length) {
+    console.info("[tienda] Catálogo vacío: ningún grupo marcado \"En tienda online\".");
+    return [];
+  }
   const precios = await preciosDe(grupos);
   let stock = new Map<number, number>();
   try {
@@ -150,5 +156,10 @@ export async function catalogoPublico(): Promise<MaterialPublico[]> {
   } catch {
     // Sin stock no se cae el catálogo: la disponibilidad queda "desconocida".
   }
-  return grupos.map((g) => aMaterialPublico(g, precios, stock)).filter((m): m is MaterialPublico => m !== null);
+  const publicos = grupos.map((g) => aMaterialPublico(g, precios, stock)).filter((m): m is MaterialPublico => m !== null);
+  // Solo cuentas, sin nombres ni precios: para saber por qué falta algo en la tienda.
+  console.info(
+    `[tienda] Catálogo: ${grupos.length} grupos marcados, ${publicos.length} con precio en Odoo, ${publicos.filter((m) => m.laser).length} con láser.`,
+  );
+  return publicos;
 }
