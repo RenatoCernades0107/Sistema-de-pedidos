@@ -124,6 +124,35 @@ export async function actualizarGrupoPlancha(entrada: unknown): Promise<Resultad
   return { ok: true };
 }
 
+const esquemaGrupos = z.object({
+  ids: z.array(uuid).min(1).max(500),
+  rotable: z.boolean().optional(),
+  laser: z.boolean().optional(),
+  publicarEnTienda: z.boolean().optional(),
+});
+
+/** Lo mismo que `actualizarGrupoPlancha`, para varios grupos a la vez (marcar toda una columna). */
+export async function actualizarGruposPlancha(entrada: unknown): Promise<Resultado> {
+  await exigirAdmin();
+  const datos = esquemaGrupos.safeParse(entrada);
+  if (!datos.success) return falloDeEsquema(datos.error);
+  const { ids, rotable, laser, publicarEnTienda } = datos.data;
+  const cambios = {
+    ...(rotable !== undefined && { rotable }),
+    ...(laser !== undefined && { laser }),
+    ...(publicarEnTienda !== undefined && { publicar_en_tienda: publicarEnTienda }),
+  };
+  if (Object.keys(cambios).length === 0) return { ok: true };
+
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase.from("grupos_plancha").update(cambios).in("id", ids).select("id");
+  if (error) return fallo(mensajeDeError(error));
+  if (!data?.length) return fallo(ERROR_SIN_FILAS);
+
+  refresh();
+  return { ok: true };
+}
+
 const esquemaFormato = z.object({
   /** Sin id es un formato nuevo. */
   id: uuid.optional(),

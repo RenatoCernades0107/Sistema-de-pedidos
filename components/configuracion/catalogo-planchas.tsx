@@ -6,6 +6,7 @@ import { CircleAlert, PackageCheck, Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   actualizarGrupoPlancha,
+  actualizarGruposPlancha,
   comprobarCodigosEnOdoo,
   crearGrupoPlancha,
   guardarFormatoPlancha,
@@ -84,6 +85,17 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
     iniciar(async () => {
       const r = await actualizarGrupoPlancha({ id: g.id, ...cambios });
       if (!r.ok) toast.error("No se guardó", { description: r.error });
+      router.refresh();
+    });
+
+  /** Marca o desmarca una columna en todas las filas visibles de un material (respeta el filtro). */
+  const cambiarTodos = (lista: GrupoPlancha[], campo: Interruptor, valor: boolean) =>
+    iniciar(async () => {
+      const ids = lista.filter((g) => (g[campo] === true) !== valor).map((g) => g.id);
+      if (!ids.length) return;
+      const r = await actualizarGruposPlancha({ ids, [campo]: valor });
+      if (!r.ok) toast.error("No se guardó", { description: r.error });
+      else toast.success(`${ids.length} ${ids.length === 1 ? "plancha actualizada" : "planchas actualizadas"}`);
       router.refresh();
     });
 
@@ -176,13 +188,14 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
                     <th className="px-4 py-2 font-medium">Color</th>
                     <th className="px-2 py-2 font-medium">Espesor</th>
                     <th className="px-2 py-2 font-medium">Formatos (cm) y código de Odoo</th>
-                    <th className="px-2 py-2 text-center font-medium">Se puede girar</th>
-                    <th className="px-2 py-2 text-center font-medium" title="Se puede cortar con la máquina láser">
-                      Láser
-                    </th>
-                    <th className="px-2 py-2 text-center font-medium" title="Se muestra en la tienda online">
-                      En tienda online
-                    </th>
+                    {COLUMNAS.map((c) => (
+                      <th key={c.campo} className="px-2 py-2 text-center font-medium" title={c.ayuda}>
+                        <div className="flex flex-col items-center gap-1.5">
+                          {c.titulo}
+                          <MarcarTodos lista={lista} campo={c.campo} titulo={c.titulo} material={nombre} disabled={ocupado} alCambiar={cambiarTodos} />
+                        </div>
+                      </th>
+                    ))}
                     <th className="w-10" />
                   </tr>
                 </thead>
@@ -203,6 +216,7 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
                       <td className="px-2 py-2.5 text-center">
                         <Checkbox
                           aria-label={`${nombreDeGrupo(g)}: se puede girar`}
+                          className="mx-auto"
                           checked={g.rotable}
                           disabled={ocupado}
                           onCheckedChange={(v) => cambiarGrupo(g, { rotable: v === true })}
@@ -211,6 +225,7 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
                       <td className="px-2 py-2.5 text-center">
                         <Checkbox
                           aria-label={`${nombreDeGrupo(g)}: se corta con láser`}
+                          className="mx-auto"
                           checked={g.laser === true}
                           disabled={ocupado}
                           onCheckedChange={(v) => cambiarGrupo(g, { laser: v === true })}
@@ -219,6 +234,7 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
                       <td className="px-2 py-2.5 text-center">
                         <Checkbox
                           aria-label={`${nombreDeGrupo(g)}: se publica en la tienda online`}
+                          className="mx-auto"
                           checked={g.publicarEnTienda === true}
                           disabled={ocupado}
                           onCheckedChange={(v) => cambiarGrupo(g, { publicarEnTienda: v === true })}
@@ -500,5 +516,43 @@ function NuevaPlancha({ materiales, alCerrar }: { materiales: string[]; alCerrar
       </Dialog>
     )}
     </>
+  );
+}
+
+type Interruptor = "rotable" | "laser" | "publicarEnTienda";
+
+const COLUMNAS: { campo: Interruptor; titulo: string; ayuda?: string }[] = [
+  { campo: "rotable", titulo: "Se puede girar" },
+  { campo: "laser", titulo: "Láser", ayuda: "Se puede cortar con la máquina láser" },
+  { campo: "publicarEnTienda", titulo: "En tienda online", ayuda: "Se muestra en la tienda online" },
+];
+
+/** La casilla del encabezado: todas, ninguna o algunas (raya) de las filas visibles. */
+function MarcarTodos({
+  lista,
+  campo,
+  titulo,
+  material,
+  disabled,
+  alCambiar,
+}: {
+  lista: GrupoPlancha[];
+  campo: Interruptor;
+  titulo: string;
+  material: string;
+  disabled: boolean;
+  alCambiar: (lista: GrupoPlancha[], campo: Interruptor, valor: boolean) => void;
+}) {
+  const marcadas = lista.filter((g) => g[campo] === true).length;
+  const todas = marcadas === lista.length;
+  return (
+    <Checkbox
+      aria-label={`${titulo}: ${todas ? "desmarcar" : "marcar"} las ${lista.length} planchas visibles de ${material}`}
+      title={todas ? "Desmarcar todas las de la lista" : "Marcar todas las de la lista"}
+      checked={todas}
+      indeterminate={marcadas > 0 && !todas}
+      disabled={disabled}
+      onCheckedChange={() => alCambiar(lista, campo, !todas)}
+    />
   );
 }
