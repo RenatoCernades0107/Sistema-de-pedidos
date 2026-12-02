@@ -112,6 +112,61 @@ function escena(id: IlustracionId, t: string): { prismas: Prisma[]; cortes?: [nu
           { p: [18, 12, -18], s: [120, 4, 80], color: t },
         ],
       };
+    case "separador":
+      return {
+        prismas: [0, 1, 2, 3].flatMap((i) => {
+          const x = (i % 2) * 46, z = Math.floor(i / 2) * 46;
+          return [
+            { p: [x, 0, z], s: [22, 34, 22], color: METAL, op: 1 } as Prisma,
+            { p: [x - 3, 34, z - 3], s: [28, 8, 28], color: METAL, op: 1 } as Prisma,
+          ];
+        }),
+      };
+    case "adhesivo":
+      return {
+        prismas: [
+          { p: [0, 0, 0], s: [40, 70, 40], color: t, op: 0.95 },
+          { p: [6, 22, 40], s: [28, 26, 0.6], color: "#ffffff", op: 1 },
+          { p: [14, 70, 14], s: [12, 12, 12], color: "#f4f4f4", op: 1 },
+          { p: [18, 82, 18], s: [4, 22, 4], color: "#f4f4f4", op: 1 },
+        ],
+      };
+    case "bisagra":
+      return {
+        prismas: [
+          { p: [0, 0, 0], s: [40, 3, 60], color: METAL, op: 1 },
+          { p: [44, 0, 0], s: [40, 3, 60], color: METAL, op: 1 },
+          { p: [38, 0, 0], s: [8, 8, 60], color: "#9aa1a8", op: 1 },
+        ],
+      };
+    case "cinta":
+      return {
+        prismas: [
+          { p: [0, 0, 0], s: [70, 22, 70], color: t, op: 0.6 },
+          { p: [22, 22, 22], s: [26, 0.5, 26], color: "#f5f6f8", op: 1 },
+          { p: [70, 0, 20], s: [40, 1, 22], color: t, op: 0.5 },
+        ],
+      };
+    case "tornillo":
+      return {
+        prismas: [0, 1, 2, 3, 4, 5].flatMap((i) => {
+          const x = (i % 3) * 30, z = Math.floor(i / 3) * 34;
+          return [
+            { p: [x + 6, 0, z + 6], s: [6, 26, 6], color: "#9aa1a8", op: 1 } as Prisma,
+            { p: [x, 26, z], s: [18, 6, 18], color: METAL, op: 1 } as Prisma,
+          ];
+        }),
+      };
+    case "accesorios":
+      return {
+        prismas: [
+          { p: [0, 0, 40], s: [32, 60, 32], color: AZUL, op: 0.9 },
+          { p: [10, 60, 50], s: [12, 10, 12], color: "#f4f4f4", op: 1 },
+          { p: [52, 0, 0], s: [18, 30, 18], color: METAL, op: 1 },
+          { p: [49, 30, -3], s: [24, 6, 24], color: METAL, op: 1 },
+          { p: [50, 0, 50], s: [44, 3, 30], color: METAL, op: 1 },
+        ],
+      };
     case "laser": {
       const circ = Array.from({ length: 28 }, (_, i) => {
         const a = (i / 28) * Math.PI * 2;

@@ -83,7 +83,7 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
   }
 
   return (
-    <form onSubmit={enviar} className="grid gap-8 lg:grid-cols-[1fr_380px]" noValidate>
+    <form onSubmit={enviar} className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px]" noValidate>
       <div className="flex flex-col gap-6">
         {lineas.length > 0 && (
           <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
@@ -133,7 +133,7 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
             </p>
             <ZonaArchivos aceptar={["jpg", "jpeg", "png", "webp", "pdf", "dxf", "svg", "ai"]} maxMB={15} multiple texto="Adjunta imágenes, bocetos o archivos" detalle="JPG, PNG, WEBP, PDF, DXF, SVG o AI · máx. 15 MB c/u · en la demo no se suben" alElegir={agregarArchivos} />
             {adjuntos.length > 0 && (
-              <ul className="grid gap-2 sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {adjuntos.map((a) => (
                   <li key={a.id} className="flex items-center gap-3 rounded-xl border border-border p-2">
                     {a.url ? (

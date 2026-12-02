@@ -20,7 +20,7 @@ export default async function Pagina({ searchParams }: PageProps<"/catalogo">) {
       <Migas items={[{ etiqueta: "Catálogo" }]} />
       <header className="contenedor pt-6">
         <h1 className="text-3xl font-semibold tracking-tight">{q ? `Resultados para “${q}”` : "Catálogo"}</h1>
-        <p className="mt-2 text-muted-foreground">Planchas, productos terminados y productos que puedes diseñar a medida.</p>
+        <p className="mt-2 text-muted-foreground">Planchas enteras y accesorios para trabajar el acrílico.</p>
       </header>
       <Listado categorias={categorias} productos={productos} q={q} />
     </>

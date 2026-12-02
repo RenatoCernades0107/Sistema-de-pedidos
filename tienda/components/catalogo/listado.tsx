@@ -18,8 +18,8 @@ export function Listado({
   q?: string;
 }) {
   return (
-    <div className="contenedor grid gap-8 pt-6 lg:grid-cols-[220px_1fr]">
-      <aside aria-label="Categorías" className="lg:sticky lg:top-24 lg:self-start">
+    <div className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[220px_1fr]">
+      <aside aria-label="Categorías" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
         <p className="mb-2 hidden text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase lg:block">Categorías</p>
         <nav className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-2 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0">
           <Link href="/catalogo" className={cn("shrink-0 rounded-lg px-3 py-2 text-sm whitespace-nowrap hover:bg-muted", !actual && "bg-primary-soft font-medium text-primary")}>

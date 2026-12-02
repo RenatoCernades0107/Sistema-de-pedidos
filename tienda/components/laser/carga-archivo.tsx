@@ -145,7 +145,7 @@ export function CargaArchivo({ materiales }: { materiales: Material[] }) {
     );
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.2fr_1fr]">
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
           <span className="grid size-10 place-items-center rounded-lg bg-primary-soft text-primary">{analisis ? <FileCheck2 className="size-5" /> : <FileText className="size-5" />}</span>

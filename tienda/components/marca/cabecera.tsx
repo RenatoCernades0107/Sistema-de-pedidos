@@ -6,13 +6,20 @@ import { useEffect, useState } from "react";
 import { Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { useCarrito } from "@/lib/carrito/carrito";
 import { cn } from "@/lib/utils";
+import { MODULOS } from "@/lib/config/modulos";
 import { Logo } from "./logo";
 
 export const NAVEGACION = [
-  { href: "/materiales", etiqueta: "Planchas" },
-  { href: "/catalogo", etiqueta: "Productos" },
-  { href: "/personalizar", etiqueta: "Diseña a medida" },
   { href: "/corte-laser", etiqueta: "Corte láser" },
+  { href: "/materiales", etiqueta: "Planchas" },
+  { href: "/catalogo/accesorios", etiqueta: "Accesorios" },
+  ...(MODULOS.terminados
+    ? [
+        { href: "/catalogo", etiqueta: "Productos" },
+        { href: "/personalizar", etiqueta: "Diseña a medida" },
+      ]
+    : []),
+  { href: "/cotizacion", etiqueta: "Cotizar" },
   { href: "/empresa", etiqueta: "Nosotros" },
 ];
 
@@ -34,7 +41,7 @@ function Buscador({ className, alBuscar }: { className?: string; alBuscar?: () =
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Buscar cajas, acrílico 3 mm, displays…"
+        placeholder="Buscar acrílico 3 mm, MDF, separadores…"
         aria-label="Buscar productos"
         className="h-10 w-full rounded-full border border-border bg-muted/60 pr-4 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-ring focus:bg-card"
       />

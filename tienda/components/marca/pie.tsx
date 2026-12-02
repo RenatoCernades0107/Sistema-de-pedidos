@@ -5,10 +5,10 @@ const COLUMNAS = [
   {
     titulo: "Tienda",
     enlaces: [
-      { href: "/materiales", etiqueta: "Planchas y materiales" },
-      { href: "/catalogo", etiqueta: "Productos terminados" },
-      { href: "/personalizar", etiqueta: "Diseña a medida" },
       { href: "/corte-laser", etiqueta: "Corte láser" },
+      { href: "/corte-laser/figuras", etiqueta: "Piezas a medida" },
+      { href: "/materiales", etiqueta: "Planchas enteras" },
+      { href: "/catalogo/accesorios", etiqueta: "Accesorios" },
     ],
   },
   {
@@ -33,7 +33,7 @@ const COLUMNAS = [
 export function Pie() {
   return (
     <footer className="mt-24 bg-ink text-white/80 reticula-oscura">
-      <div className="contenedor grid gap-10 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+      <div className="contenedor grid grid-cols-1 gap-10 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
             <Isotipo className="h-9" />
@@ -43,7 +43,7 @@ export function Pie() {
             </div>
           </div>
           <p className="max-w-xs text-sm leading-relaxed">
-            Planchas, productos terminados y fabricación a medida con corte láser. Del diseño a tu mano.
+            Corte láser a medida, planchas enteras y accesorios. Del plano a tu mano.
           </p>
           <p className="text-xs text-white/50">Datos de contacto de demostración.</p>
         </div>

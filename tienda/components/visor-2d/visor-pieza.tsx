@@ -11,7 +11,7 @@ import type { AparienciaMaterial } from "@/components/visor-3d/visor-piezas";
 
 const camino = (pts: Pt[]) => `M${pts.map(([x, y]) => `${x.toFixed(2)},${(-y).toFixed(2)}`).join("L")}Z`;
 
-function Cota({ c, sep, fs }: { c: Cota2D; sep: number; fs: number }) {
+function Cota({ c, sep, fs, unidad }: { c: Cota2D; sep: number; fs: number; unidad: "mm" | "cm" }) {
   const [x1, y1] = c.desde;
   const [x2, y2] = c.hasta;
   const [dx, dy] = c.desplazamiento;
@@ -21,7 +21,10 @@ function Cota({ c, sep, fs }: { c: Cota2D; sep: number; fs: number }) {
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
   const vertical = Math.abs(a[0] - b[0]) < 1e-6;
   const interior = dx === 0 && dy === 0;
-  const anchoTexto = c.etiqueta.length * fs * 0.62 + fs;
+  const largo = Math.hypot(x2 - x1, y2 - y1);
+  const n = unidad === "cm" ? Math.round(largo) / 10 : Math.round(largo * 10) / 10;
+  const etiqueta = `${c.etiqueta.startsWith("Ø") ? "Ø " : ""}${String(n).replace(".", ",")} ${unidad}`;
+  const anchoTexto = etiqueta.length * fs * 0.62 + fs;
   return (
     <g className="text-primary" stroke="currentColor" fill="none">
       {!interior && (
@@ -34,21 +37,23 @@ function Cota({ c, sep, fs }: { c: Cota2D; sep: number; fs: number }) {
       <g transform={`translate(${mx} ${my})${vertical ? " rotate(-90)" : ""}`}>
         <rect x={-anchoTexto / 2} y={-fs * 0.75} width={anchoTexto} height={fs * 1.5} rx={fs * 0.3} fill="var(--primary)" stroke="none" />
         <text x={0} y={0} fill="white" stroke="none" fontSize={fs} fontWeight={600} textAnchor="middle" dominantBaseline="central" fontFamily="var(--font-geist-mono)">
-          {c.etiqueta}
+          {etiqueta}
         </text>
       </g>
     </g>
   );
 }
 
-export function VisorPieza({ geometria, material, className }: { geometria: GeometriaPieza; material: AparienciaMaterial; className?: string }) {
+export function VisorPieza({ geometria, material, className, unidad = "mm" }: { geometria: GeometriaPieza; material: AparienciaMaterial; className?: string; unidad?: "mm" | "cm" }) {
   const g = geometria;
   const mayor = Math.max(g.ancho, g.alto);
   const fs = Math.max(mayor * 0.034, 2.6);
   const sep = fs * 2.6;
   const margen = sep + fs * 2.2;
-  const minX = -g.ancho / 2 - margen * 0.6;
-  const minY = -g.alto / 2 - margen * 0.6;
+  const bx = Math.min(...g.contorno.map((p) => p[0]));
+  const by = Math.max(...g.contorno.map((p) => p[1]));
+  const minX = bx - margen * 0.6;
+  const minY = -by - margen * 0.6;
   const vb = [minX, minY, g.ancho + margen * 1.6, g.alto + margen * 1.6];
   const paso = mayor > 600 ? 50 : mayor > 200 ? 10 : 5;
   const opacidad = material.acabado === "transparente" ? 0.28 : material.acabado === "translucido" ? 0.7 : 0.92;
@@ -87,7 +92,7 @@ export function VisorPieza({ geometria, material, className }: { geometria: Geom
         </g>
       ))}
       {g.cotas.map((c, i) => (
-        <Cota key={i} c={c} sep={sep} fs={fs} />
+        <Cota key={i} c={c} sep={sep} fs={fs} unidad={unidad} />
       ))}
     </svg>
   );

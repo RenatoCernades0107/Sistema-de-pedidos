@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Check, PenTool } from "lucide-react";
 import { servicios } from "@/lib/servicios";
+import { MODULOS } from "@/lib/config/modulos";
 import { soles } from "@/lib/formato";
 import { Migas } from "@/components/catalogo/migas";
 import { Ilustracion } from "@/components/catalogo/ilustracion";
@@ -23,12 +24,12 @@ export default async function Pagina({ params }: PageProps<"/producto/[slug]">) 
   if (!p) notFound();
   if (p.tipo !== "estandar") redirect(rutaProducto(p));
   const [categoria, relacionados] = await Promise.all([servicios.catalogo.categoria(p.categoriaId), servicios.catalogo.productos({ categoria: p.categoriaId })]);
-  const aMedida = A_MEDIDA[p.categoriaId];
+  const aMedida = MODULOS.terminados ? A_MEDIDA[p.categoriaId] : undefined;
 
   return (
     <>
       <Migas items={[{ href: "/catalogo", etiqueta: "Catálogo" }, ...(categoria ? [{ href: `/catalogo/${categoria.slug}`, etiqueta: categoria.nombre }] : []), { etiqueta: p.nombre }]} />
-      <div className="contenedor grid gap-8 pt-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
+      <div className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
         <div className="flex flex-col gap-3">
           <div className="grid aspect-square place-items-center rounded-3xl border border-border bg-gradient-to-b from-card to-primary-soft/50 reticula p-10 sm:aspect-[4/3]">
             <Ilustracion id={p.ilustracion} tono={p.tono} className="h-full max-h-80 w-auto" />
@@ -48,7 +49,7 @@ export default async function Pagina({ params }: PageProps<"/producto/[slug]">) 
             </p>
             <p className="leading-relaxed text-muted-foreground">{p.descripcion}</p>
           </div>
-          <ul className="grid gap-1.5 text-sm sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2">
             {p.caracteristicas.map((c) => (
               <li key={c} className="flex items-center gap-2">
                 <Check className="size-4 text-success" /> {c}
@@ -69,7 +70,7 @@ export default async function Pagina({ params }: PageProps<"/producto/[slug]">) 
       {relacionados.length > 1 && (
         <section className="contenedor mt-16">
           <h2 className="mb-4 text-xl font-semibold tracking-tight">También en {categoria?.nombre}</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {relacionados
               .filter((x) => x.id !== p.id)
               .slice(0, 4)

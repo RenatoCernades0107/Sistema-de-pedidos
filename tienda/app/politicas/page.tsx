@@ -15,7 +15,7 @@ export default function Pagina() {
   return (
     <>
       <Migas items={[{ etiqueta: "Políticas comerciales" }]} />
-      <div className="contenedor grid gap-8 pt-6 lg:grid-cols-[220px_1fr]">
+      <div className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[220px_1fr]">
         <nav aria-label="Secciones" className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
           <ul className="flex flex-col gap-1 text-sm">
             {SECCIONES.map((s) => (

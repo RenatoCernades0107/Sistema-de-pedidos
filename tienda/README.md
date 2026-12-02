@@ -7,6 +7,22 @@ lógica pueda extraerse a paquetes compartidos sin reescribirla.
 > **Todo es de demostración**: catálogo, precios, stock, pedidos, cotizaciones y pagos son
 > simulados. No hay conexión con Supabase, Odoo ni el motor CAD; no se cobra ni se fabrica nada.
 
+## Enfoque actual (por etapas)
+
+Visible: **corte láser** (lista de piezas con varias figuras y medidas, archivo DXF/SVG,
+proyecto especial), **planchas enteras** y **accesorios**. Los productos terminados
+(configuradores 3D de cajas, ánforas, etc.) están **ocultos, no borrados**: se activan con
+`NEXT_PUBLIC_TIENDA_TERMINADOS=1` (ver `lib/config/modulos.ts`), previstos para la última fase.
+
+### Corte láser: lista de piezas
+
+`/corte-laser/figuras` permite armar una lista (p. ej. 5 círculos de Ø 15 cm + 5 rectángulos de
+8 × 10 cm) en un mismo material, con medidas en cm o mm. Cada pieza reutiliza la plantilla
+`pieza-laser` (figura, medidas, perforaciones, cantidad); el material es común
+(`lib/laser/lote.ts`). Precio demo: valor por pieza + preparación **una vez por lista** +
+descuento por volumen según el total de piezas + cargo mínimo. Se guarda como una línea
+`laser-lote` cuya `ConfiguracionGuardada` trae `piezas[]`; el servidor valida cada pieza.
+
 ## Levantarla
 
 ```bash

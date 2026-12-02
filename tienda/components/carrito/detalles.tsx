@@ -35,7 +35,7 @@ export function DetallePedido({ codigo }: { codigo: string }) {
   const p = h.pedidos.find((x) => x.codigo === codigo);
   if (!p) return <NoEncontrado tipo="este pedido" />;
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_340px]">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-start gap-3 rounded-2xl border border-success/30 bg-success-soft/60 p-6">
           <CircleCheckBig className="size-8 text-success" />
@@ -50,7 +50,7 @@ export function DetallePedido({ codigo }: { codigo: string }) {
             <h2 className="mb-3 flex items-center gap-2 font-semibold">
               <Landmark className="size-4 text-primary" /> Datos para la transferencia (ficticios)
             </h2>
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">Banco</dt>
                 <dd className="font-medium">Banco Demo</dd>
@@ -136,7 +136,7 @@ export function DetalleCotizacion({ codigo }: { codigo: string }) {
   const c = h.cotizaciones.find((x) => x.codigo === codigo);
   if (!c) return <NoEncontrado tipo="esta solicitud" />;
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_340px]">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-start gap-3 rounded-2xl border border-primary/30 bg-primary-soft/60 p-6">
           <CircleCheckBig className="size-8 text-primary" />

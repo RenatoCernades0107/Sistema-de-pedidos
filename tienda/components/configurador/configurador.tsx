@@ -202,7 +202,7 @@ export function Configurador({
 
   return (
     <div className="contenedor pt-4 pb-28 lg:pt-8 lg:pb-12">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)] lg:gap-10">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)] lg:gap-10">
         {/* ── Visor ── */}
         <div className="sticky top-16 z-20 -mx-4 bg-background sm:mx-0 lg:top-24 lg:self-start">
           <div className="relative overflow-hidden border-b border-border bg-card sm:rounded-2xl sm:border lg:shadow-card">

@@ -11,7 +11,8 @@ import type { Valores } from "@/lib/dominio/tipos";
 import { geometriaPieza } from "@/lib/configurador/plantillas/pieza-laser-geometria";
 import { precioM2 } from "@/lib/servicios/mock/datos/materiales";
 import type { ResultadoPrecio } from "../tipos";
-import { armarResultado, tarifaCorteM } from "./comun";
+import { aPrecio, armarResultado, descuentoVolumen, redondear, tarifaCorteM } from "./comun";
+import { IGV } from "../tipos";
 
 export const REGLAS_LASER = "demo-laser-1";
 
@@ -25,6 +26,69 @@ export interface MedidasCorte {
   areaMm2: number;
   perimetroMm: number;
   inicios: number;
+}
+
+/** Costo de una unidad de pieza, sin preparación ni cargo mínimo (demo). */
+export function valorUnitarioPieza(m: MedidasCorte, material: { id: string; espesor: number; color: string }) {
+  const envolvente = (m.anchoMm * m.altoMm) / 1e6;
+  const costoMaterial = envolvente * 1.15 * precioM2(material.id, material.espesor, material.color);
+  const corte = (m.perimetroMm / 1000) * tarifaCorteM(material.espesor);
+  return (costoMaterial + corte + m.inicios * POR_INICIO) * 1.2;
+}
+
+export interface ResultadoLote {
+  reglasVersion: string;
+  piezas: { id: string; cantidad: number; unitario: number; subtotal: number }[];
+  totalPiezas: number;
+  /** Preparación de archivo y máquina: una sola vez por lista. */
+  preparacion: number;
+  descuentoPct: number;
+  descuento: number;
+  /** Ajuste por cargo mínimo de servicio (0 si no aplica). */
+  ajusteMinimo: number;
+  /** Total de un juego de piezas, con IGV. */
+  total: number;
+  baseImponible: number;
+  igv: number;
+  plazoDias: number;
+}
+
+/**
+ * Precio DEMO de una lista de piezas del mismo material: cada pieza a su valor
+ * unitario, descuento por volumen según el total de piezas, preparación una sola
+ * vez y cargo mínimo por lista. `juegos` multiplica la lista completa.
+ */
+export function precioLote(
+  piezas: { id: string; medidas: MedidasCorte; cantidad: number }[],
+  material: { id: string; espesor: number; color: string },
+  juegos = 1,
+): ResultadoLote {
+  const k = Math.max(1, juegos);
+  const totalPiezas = piezas.reduce((s, p) => s + p.cantidad, 0) * k;
+  const descuentoPct = descuentoVolumen(totalPiezas);
+  const lineas = piezas.map((p) => {
+    const unitario = aPrecio(valorUnitarioPieza(p.medidas, material));
+    return { id: p.id, cantidad: p.cantidad, unitario, subtotal: redondear(unitario * p.cantidad) };
+  });
+  const bruto = lineas.reduce((s, l) => s + l.subtotal, 0) * k;
+  const descuento = redondear(bruto * descuentoPct);
+  let total = redondear(bruto - descuento + PREPARACION);
+  const ajusteMinimo = total < CARGO_MINIMO_LINEA ? redondear(CARGO_MINIMO_LINEA - total) : 0;
+  total = redondear(total + ajusteMinimo);
+  const baseImponible = redondear(total / (1 + IGV));
+  return {
+    reglasVersion: REGLAS_LASER,
+    piezas: lineas,
+    totalPiezas,
+    preparacion: PREPARACION,
+    descuentoPct,
+    descuento,
+    ajusteMinimo,
+    total,
+    baseImponible,
+    igv: redondear(total - baseImponible),
+    plazoDias: 2 + (totalPiezas > 100 ? 2 : 0) + (piezas.length > 5 ? 1 : 0),
+  };
 }
 
 export function precioCorte(

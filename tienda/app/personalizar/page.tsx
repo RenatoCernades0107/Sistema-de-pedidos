@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { PLANTILLAS_TERMINADOS } from "@/lib/configurador/plantillas";
 import { piezaLaser } from "@/lib/configurador/plantillas/pieza-laser";
+import { notFound } from "next/navigation";
+import { MODULOS } from "@/lib/config/modulos";
 import { Ilustracion } from "@/components/catalogo/ilustracion";
 import { Migas } from "@/components/catalogo/migas";
 
@@ -11,6 +13,7 @@ export const metadata: Metadata = { title: "Diseña a medida" };
 const PROXIMAS = ["Displays", "Letras", "Letreros", "Atriles", "Tarecos"];
 
 export default function Pagina() {
+  if (!MODULOS.terminados) notFound();
   const lista = [...PLANTILLAS_TERMINADOS.map((p) => ({ p, ruta: `/personalizar/${p.id}` })), { p: piezaLaser, ruta: "/corte-laser/figuras" }];
   return (
     <>
@@ -24,7 +27,7 @@ export default function Pagina() {
           Elige una plantilla, define tus medidas exactas y personaliza material, color y accesorios. Verás el resultado en 3D y el precio se actualizará con cada cambio.
         </p>
       </section>
-      <section className="contenedor grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="contenedor grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {lista.map(({ p, ruta }) => (
           <Link key={p.id} href={ruta} className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-float">
             <div className="grid aspect-[16/10] place-items-center bg-gradient-to-br from-primary-soft/70 to-muted/30 reticula p-6">

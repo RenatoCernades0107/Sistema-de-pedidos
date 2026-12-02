@@ -19,7 +19,7 @@ export default async function Pagina() {
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Planchas y materiales</h1>
         <p className="mt-2 max-w-2xl text-muted-foreground">Compra planchas completas en distintos espesores, colores y formatos. Si necesitas piezas a medida, te las cortamos con láser cuando el material lo permite.</p>
       </header>
-      <div className="contenedor grid gap-4 md:grid-cols-2">
+      <div className="contenedor grid grid-cols-1 gap-4 md:grid-cols-2">
         {materiales.map((m, i) => (
           <Link key={m.id} href={`/materiales/${m.id}`} className="group flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-float sm:flex-row">
             <div className="grid h-28 shrink-0 grid-cols-4 gap-1.5 rounded-xl bg-muted/50 p-3 reticula sm:w-36 sm:grid-cols-3">

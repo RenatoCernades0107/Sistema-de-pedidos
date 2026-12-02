@@ -22,7 +22,7 @@ export default function Pagina() {
           Comercializamos planchas de acrílico, policarbonato, PETG y otros materiales, y fabricamos productos terminados personalizados y piezas con corte láser.
         </p>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Texto institucional de demostración: se reemplazará por el contenido oficial de la empresa.</p>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {VALORES.map((v) => (
             <div key={v.t} className="rounded-2xl border border-border bg-card p-5 shadow-card">
               <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">

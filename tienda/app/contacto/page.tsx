@@ -17,7 +17,7 @@ export default function Pagina() {
   return (
     <>
       <Migas items={[{ etiqueta: "Contacto" }]} />
-      <section className="contenedor grid gap-8 pt-6 lg:grid-cols-[1fr_1fr]">
+      <section className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[1fr_1fr]">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Contacto</h1>
           <p className="mt-2 text-muted-foreground">Datos de contacto de demostración. En producción se mostrarán los datos oficiales registrados en el sistema administrativo.</p>

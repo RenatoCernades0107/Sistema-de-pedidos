@@ -23,6 +23,7 @@ import { redondear } from "@/lib/precios/simulado/comun";
 import { precioCorte } from "@/lib/precios/simulado/laser";
 import { IGV } from "@/lib/precios/tipos";
 import { validarDocumento } from "@/lib/validaciones";
+import { precioDeLote, validarLoteEstricto } from "@/lib/laser/lote";
 import type {
   LineaRevalidada,
   ServicioCotizaciones,
@@ -45,7 +46,7 @@ const esquemaArchivo = z.object({
 
 export const esquemaLinea = z.object({
   id: z.string().max(60),
-  tipo: z.enum(["plancha", "estandar", "personalizado", "laser-figura", "laser-archivo"]),
+  tipo: z.enum(["plancha", "estandar", "personalizado", "laser-figura", "laser-lote", "laser-archivo"]),
   productoId: z.string().max(80),
   nombre: z.string().max(200),
   resumen: z.array(z.string().max(300)).max(10),
@@ -141,6 +142,21 @@ function revalidarUna(l: LineaCarrito): LineaRevalidada {
         precioUnitario: precio.unitario,
         requiereRevision: revision.length > 0,
         problemas: revision.map((p) => p.mensaje),
+      };
+    }
+    case "laser-lote": {
+      const conf = l.configuracion;
+      if (!conf?.piezas?.length) return mal(["Falta la lista de piezas."]);
+      const r = validarLoteEstricto(conf, ctx);
+      if (!r.ok) return mal(r.problemas);
+      const piezas = conf.piezas.map((p) => ({ id: p.id, valores: p.valores }));
+      const precio = precioDeLote(piezas, conf.valores, ctx, l.cantidad);
+      return {
+        ...base,
+        valida: true,
+        precioUnitario: Math.round((precio.total / l.cantidad) * 100) / 100,
+        requiereRevision: r.revision,
+        problemas: r.revision ? ["La lista requiere revisión por volumen."] : [],
       };
     }
     case "laser-archivo": {

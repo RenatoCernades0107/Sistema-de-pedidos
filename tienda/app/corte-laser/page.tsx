@@ -9,7 +9,7 @@ import { FiguraIcono } from "@/components/configurador/figura-icono";
 export const metadata: Metadata = { title: "Servicio de corte láser" };
 
 const MODOS = [
-  { href: "/corte-laser/figuras", icono: Ruler, titulo: "Figuras a medida", texto: "Elige una figura, define medidas, esquinas y perforaciones. Precio al instante y plano 2D con cotas.", cta: "Configurar pieza", puntos: ["Precio inmediato", "Vista 2D y 3D", "Agregar al carrito"] },
+  { href: "/corte-laser/figuras", icono: Ruler, titulo: "Piezas a medida", texto: "Arma una lista con distintas figuras, medidas y cantidades en el mismo material. Plano 2D con cotas y precio al instante.", cta: "Armar mi lista", puntos: ["Varias medidas en un pedido", "Medidas en cm o mm", "Precio por pieza y total"] },
   { href: "/corte-laser/archivo", icono: FileUp, titulo: "Sube tu diseño", texto: "Carga tu archivo DXF o SVG: lo analizamos para mostrarte la vista previa, las medidas y un precio estimado.", cta: "Cargar archivo", puntos: ["DXF y SVG con vista previa", "AI y PDF con revisión", "Precio estimado"] },
   { href: "/corte-laser/especial", icono: PenTool, titulo: "Proyecto especial", texto: "¿Tienes un boceto, una foto o una idea? Cuéntanos qué necesitas y te ayudamos a preparar el diseño.", cta: "Solicitar asesoría", puntos: ["Imágenes y bocetos", "Asesoría técnica", "Cotización a medida"] },
 ];
@@ -30,7 +30,7 @@ export default async function Pagina() {
           ))}
         </div>
       </section>
-      <section className="contenedor grid gap-4 lg:grid-cols-3">
+      <section className="contenedor grid grid-cols-1 gap-4 lg:grid-cols-3">
         {MODOS.map((m, i) => (
           <Link key={m.href} href={m.href} className={"group flex flex-col gap-4 rounded-2xl border p-6 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-float " + (i === 0 ? "border-primary bg-primary text-white" : "border-border bg-card hover:border-primary/40")}>
             <span className={"grid size-12 place-items-center rounded-2xl " + (i === 0 ? "bg-white text-primary" : "bg-primary-soft text-primary")}>
@@ -54,7 +54,7 @@ export default async function Pagina() {
           </Link>
         ))}
       </section>
-      <section className="contenedor mt-14 grid gap-6 lg:grid-cols-[1fr_1.2fr]">
+      <section className="contenedor mt-14 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.2fr]">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Materiales compatibles</h2>
           <p className="mt-2 text-sm text-muted-foreground">

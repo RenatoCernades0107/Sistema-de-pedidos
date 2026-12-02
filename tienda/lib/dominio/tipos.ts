@@ -82,7 +82,13 @@ export type IlustracionId =
   | "letrero"
   | "atril"
   | "planchas"
-  | "laser";
+  | "laser"
+  | "separador"
+  | "adhesivo"
+  | "bisagra"
+  | "cinta"
+  | "tornillo"
+  | "accesorios";
 
 export interface Categoria {
   id: string;
@@ -143,7 +149,13 @@ export interface ConfiguracionGuardada {
   plantillaVersion: string;
   reglasPrecioVersion: string;
   unidades: "mm";
+  /** Valores del producto; en una lista de corte, los comunes (material, espesor, color). */
   valores: Valores;
+  /**
+   * Lista de piezas (corte láser con varias medidas): cada una con sus propios
+   * valores de la plantilla (figura, medidas, perforaciones, cantidad).
+   */
+  piezas?: { id: string; valores: Valores }[];
 }
 
 // ─── Carrito ────────────────────────────────────────────────────────────────
@@ -153,6 +165,7 @@ export type TipoLinea =
   | "estandar"
   | "personalizado"
   | "laser-figura"
+  | "laser-lote"
   | "laser-archivo";
 
 export type Proceso = "stock" | "fabricacion" | "corte-laser" | "revision-tecnica";

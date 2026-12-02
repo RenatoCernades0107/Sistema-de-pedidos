@@ -14,7 +14,7 @@ export function Cuenta() {
   const etiqueta = (pasos: { id: string; etiqueta: string }[], id: string) => pasos.find((p) => p.id === id)?.etiqueta ?? id;
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[300px_1fr]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[300px_1fr]">
       <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-card">
           <span className="grid size-12 place-items-center rounded-full bg-primary-soft text-primary">

@@ -140,7 +140,7 @@ export function Checkout() {
     );
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px]">
       <div className="flex flex-col gap-5">
         <Seccion n={1} titulo="Tus datos" icono={UserRound}>
           <div className="mb-5 flex flex-col gap-2 sm:flex-row">
@@ -156,7 +156,7 @@ export function Checkout() {
               texto="Simula un cliente registrado"
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Campo etiqueta="Nombre completo" htmlFor="nombre" error={errores.nombre} className="sm:col-span-2">
               <Entrada id="nombre" autoComplete="name" value={cliente.nombre} onChange={(e) => set({ nombre: e.target.value })} aria-invalid={!!errores.nombre} />
             </Campo>
@@ -183,7 +183,7 @@ export function Checkout() {
               texto="Con RUC y razón social"
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[160px_1fr]">
             <Campo etiqueta="Documento" htmlFor="tdoc">
               <Selector id="tdoc" value={cliente.tipoDocumento} onChange={(e) => set({ tipoDocumento: e.target.value as DatosCliente["tipoDocumento"] })} disabled={comprobante === "factura"}>
                 <option value="DNI">DNI</option>
@@ -208,7 +208,7 @@ export function Checkout() {
             <Opcion sel={tipoEntrega === "recojo"} onClick={() => setTipoEntrega("recojo")} icono={Store} titulo="Recojo en tienda" texto="Gratis" />
           </div>
           {tipoEntrega === "envio" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Campo etiqueta="Dirección" htmlFor="dir" error={errores.direccion} className="sm:col-span-2">
                 <Entrada id="dir" autoComplete="street-address" value={dir.direccion} onChange={(e) => setDir((d) => ({ ...d, direccion: e.target.value }))} aria-invalid={!!errores.direccion} />
               </Campo>

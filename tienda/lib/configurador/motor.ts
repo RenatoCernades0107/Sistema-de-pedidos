@@ -190,6 +190,15 @@ export const esquemaConfiguracion = z.object({
     z.string().max(60),
     z.union([z.number().finite(), z.string().max(200), z.boolean()]),
   ),
+  piezas: z
+    .array(
+      z.object({
+        id: z.string().max(60),
+        valores: z.record(z.string().max(60), z.union([z.number().finite(), z.string().max(200), z.boolean()])),
+      }),
+    )
+    .max(30)
+    .optional(),
 });
 
 /**

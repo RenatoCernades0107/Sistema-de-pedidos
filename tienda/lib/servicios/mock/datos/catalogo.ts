@@ -11,6 +11,7 @@ import { MATERIALES, VARIANTES_PLANCHA } from "./materiales";
 
 export const CATEGORIAS: Categoria[] = [
   { id: "planchas", slug: "planchas", nombre: "Planchas y materiales", descripcion: "Acrílico, policarbonato, PETG y más, en plancha completa.", tipo: "materiales", ilustracion: "planchas" },
+  { id: "accesorios", slug: "accesorios", nombre: "Accesorios", descripcion: "Separadores, adhesivos, bisagras, cintas y todo para instalar y armar acrílico.", tipo: "materiales", ilustracion: "accesorios" },
   { id: "cajas", slug: "cajas", nombre: "Cajas", descripcion: "Cajas abiertas, con tapa, urnas y organizadores.", tipo: "terminados", ilustracion: "caja-tapa" },
   { id: "anforas", slug: "anforas", nombre: "Ánforas", descripcion: "Para votaciones, sorteos y donaciones.", tipo: "terminados", ilustracion: "anfora" },
   { id: "displays", slug: "displays", nombre: "Displays", descripcion: "Exhibidores de mostrador y punto de venta.", tipo: "terminados", ilustracion: "display" },
@@ -154,6 +155,47 @@ const BASE: P[] = [
     resumen: "Para mesas de honor y podios.", descripcion: "Atril de sobremesa con tope para documentos.",
     caracteristicas: ["Acrílico 6 mm", "Tope frontal"], ilustracion: "atril", tono: CRISTAL, precioDesde: 189,
     variantes: [{ id: "u", etiqueta: "Cristal", precio: 189, stock: 3 }], disponibilidad: "stock", plazoDias: 1,
+  },
+  // ── Accesorios ──
+  {
+    id: "separadores", slug: "separadores-para-letreros", nombre: "Separadores metálicos para letreros (x4)", tipo: "estandar", categoriaId: "accesorios",
+    resumen: "Acero inoxidable con tapa roscada, juego de 4.", descripcion: "Separadores para instalar placas y letreros de acrílico a la pared, con tornillo y tarugo incluidos.",
+    caracteristicas: ["Acero inoxidable", "Incluye tornillos y tarugos", "Para acrílico de 3 a 10 mm"], ilustracion: "separador", tono: "#b9bec4", precioDesde: 24,
+    variantes: [{ id: "13", etiqueta: "Ø 13 mm × 19 mm", precio: 24, stock: 40 }, { id: "19", etiqueta: "Ø 19 mm × 25 mm", precio: 32, stock: 25 }, { id: "25", etiqueta: "Ø 25 mm × 25 mm", precio: 45, stock: 0 }],
+    disponibilidad: "stock", plazoDias: 1, destacado: true,
+  },
+  {
+    id: "adhesivo", slug: "adhesivo-para-acrilico", nombre: "Adhesivo para acrílico", tipo: "estandar", categoriaId: "accesorios",
+    resumen: "Pegado transparente por disolución.", descripcion: "Adhesivo líquido para unir piezas de acrílico con acabado transparente. Úsalo con aplicador y en lugar ventilado.",
+    caracteristicas: ["Secado rápido", "Unión transparente", "Con aplicador de aguja (opcional)"], ilustracion: "adhesivo", tono: "#1f15c4", precioDesde: 18,
+    variantes: [{ id: "100", etiqueta: "Frasco 100 ml", precio: 18, stock: 30 }, { id: "100a", etiqueta: "100 ml + aplicador de aguja", precio: 25, stock: 18 }, { id: "500", etiqueta: "Frasco 500 ml", precio: 65, stock: 6 }],
+    disponibilidad: "stock", plazoDias: 1, destacado: true,
+  },
+  {
+    id: "bisagras", slug: "bisagras-para-acrilico", nombre: "Bisagras para acrílico (par)", tipo: "estandar", categoriaId: "accesorios",
+    resumen: "Para tapas y puertas de vitrinas.", descripcion: "Par de bisagras metálicas para pegar o atornillar en tapas y puertas de acrílico.",
+    caracteristicas: ["Metal cromado", "Par", "Para espesores de 3 a 6 mm"], ilustracion: "bisagra", tono: "#b9bec4", precioDesde: 12,
+    variantes: [{ id: "chica", etiqueta: "Chica 25 mm", precio: 12, stock: 50 }, { id: "mediana", etiqueta: "Mediana 40 mm", precio: 16, stock: 22 }],
+    disponibilidad: "stock", plazoDias: 1,
+  },
+  {
+    id: "cinta", slug: "cinta-doble-contacto", nombre: "Cinta doble contacto transparente", tipo: "estandar", categoriaId: "accesorios",
+    resumen: "Alta adherencia para instalar sin perforar.", descripcion: "Cinta acrílica doble contacto transparente de alta adherencia para fijar señalética y piezas de acrílico.",
+    caracteristicas: ["Transparente", "Interior y exterior", "Rollo de 5 m"], ilustracion: "cinta", tono: "#cfe8f2", precioDesde: 22,
+    variantes: [{ id: "12", etiqueta: "12 mm × 5 m", precio: 22, stock: 35 }, { id: "19", etiqueta: "19 mm × 5 m", precio: 29, stock: 20 }],
+    disponibilidad: "stock", plazoDias: 1, destacado: true,
+  },
+  {
+    id: "tornillos", slug: "tornillos-con-capuchon", nombre: "Tornillos con capuchón decorativo (x10)", tipo: "estandar", categoriaId: "accesorios",
+    resumen: "Acabado limpio para placas y espejos.", descripcion: "Tornillos con capuchón cromado para fijar placas de acrílico con acabado decorativo.",
+    caracteristicas: ["Capuchón cromado", "Incluye tarugos", "Paquete de 10"], ilustracion: "tornillo", tono: "#b9bec4", precioDesde: 15,
+    variantes: [{ id: "u", etiqueta: "Paquete x 10", precio: 15, stock: 60 }], disponibilidad: "stock", plazoDias: 1,
+  },
+  {
+    id: "limpiador", slug: "limpiador-antiestatico", nombre: "Limpiador antiestático para acrílico", tipo: "estandar", categoriaId: "accesorios",
+    resumen: "Limpia sin rayar y reduce el polvo.", descripcion: "Limpiador en spray especial para acrílico y policarbonato. Incluye paño de microfibra.",
+    caracteristicas: ["250 ml", "Antiestático", "Con paño de microfibra"], ilustracion: "adhesivo", tono: "#e2cb01", precioDesde: 20,
+    variantes: [{ id: "u", etiqueta: "Spray 250 ml + paño", precio: 20, stock: 28 }], disponibilidad: "stock", plazoDias: 1,
   },
   // ── Servicio ──
   {

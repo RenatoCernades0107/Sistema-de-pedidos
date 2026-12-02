@@ -65,6 +65,7 @@ function Linea({ l, problemas }: { l: LineaCarrito; problemas?: string[] }) {
               <Plus className="size-3.5" />
             </button>
           </div>
+          {l.tipo === "laser-lote" && <span className="text-xs text-muted-foreground">{l.cantidad === 1 ? "juego" : "juegos"} de la lista</span>}
           {l.rutaEdicion && (
             <Link href={l.rutaEdicion} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary-soft">
               <Pencil className="size-3.5" /> Editar configuración
@@ -154,7 +155,7 @@ export function Carrito() {
   const bloqueado = compra.some((l) => problemas[l.id]?.length) || estado === "validando";
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_360px]">
       <div className="flex flex-col gap-8">
         {compra.length > 0 && (
           <section aria-labelledby="t-compra">

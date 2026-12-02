@@ -3,11 +3,12 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Selector } from "@/components/ui/campos";
 import { cn } from "@/lib/utils";
+import { MODULOS } from "@/lib/config/modulos";
 
 const TIPOS = [
   { v: "todos", e: "Todos" },
-  { v: "personalizable", e: "A medida" },
-  { v: "estandar", e: "Estándar" },
+  ...(MODULOS.terminados ? [{ v: "personalizable", e: "A medida" }] : []),
+  { v: "estandar", e: MODULOS.terminados ? "Estándar" : "Accesorios" },
   { v: "plancha", e: "Planchas" },
 ];
 

@@ -25,12 +25,12 @@ export default async function Pagina({ params }: PageProps<"/materiales/[slug]">
   return (
     <>
       <Migas items={[{ href: "/materiales", etiqueta: "Planchas y materiales" }, { etiqueta: material.nombre }]} />
-      <div className="contenedor grid gap-8 pt-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
+      <div className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
         <div className="flex flex-col gap-6">
           <div className="grid aspect-[4/3] place-items-center rounded-3xl border border-border bg-gradient-to-b from-card to-primary-soft/50 reticula p-10">
             <Ilustracion id="planchas" tono={material.colores[0].hex} className="h-full max-h-72 w-auto" />
           </div>
-          <div className="grid gap-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             <div>
               <h2 className="mb-2 text-sm font-semibold">Usos frecuentes</h2>
               <ul className="space-y-1.5 text-sm text-muted-foreground">
