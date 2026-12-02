@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Ban, Minus, PackageCheck, Plus, ScanLine, ShoppingBag, Timer } from "lucide-react";
 import type { Material, VariantePlancha } from "@/lib/dominio/tipos";
@@ -21,13 +21,15 @@ export function ComprarPlancha({ material, variantes }: { material: Material; va
   const coloresEsp = material.colores.filter((c) => !c.espesores || c.espesores.includes(espesor));
   const [colorId, setColorId] = useState(coloresEsp[0].id);
   const color = coloresEsp.find((c) => c.id === colorId) ?? coloresEsp[0];
-  const [formatoId, setFormatoId] = useState(material.formatos[0].id);
+  const [formatoElegido, setFormatoId] = useState(material.formatos[0].id);
   const [cantidad, setCantidad] = useState(1);
-  const v = useMemo(
-    () => variantes.find((x) => x.espesorMm === espesor && x.colorId === color.id && x.formatoId === formatoId),
-    [variantes, espesor, color.id, formatoId],
+  // Solo los formatos en que se vende este espesor y color; si el elegido no está, el primero que sí.
+  const formatosOk = material.formatos.filter((f) =>
+    variantes.some((x) => x.espesorMm === espesor && x.colorId === color.id && x.formatoId === f.id),
   );
-  const formato = material.formatos.find((f) => f.id === formatoId)!;
+  const formato = formatosOk.find((f) => f.id === formatoElegido) ?? formatosOk[0] ?? material.formatos[0];
+  const formatoId = formato.id;
+  const v = variantes.find((x) => x.espesorMm === espesor && x.colorId === color.id && x.formatoId === formatoId);
   const enStock = !!v && v.stock >= cantidad;
 
   function agregar() {
@@ -68,8 +70,8 @@ export function ComprarPlancha({ material, variantes }: { material: Material; va
         opciones={material.colores.map((c) => ({ valor: c.id, etiqueta: c.nombre, muestra: c.hex, acabado: c.acabado, deshabilitada: c.espesores && !c.espesores.includes(espesor) ? `Solo en ${c.espesores.map(fmt).join(", ")}` : undefined }))}
         alCambiar={setColorId}
       />
-      {material.formatos.length > 1 ? (
-        <ControlChips etiqueta="Formato" valor={formatoId} opciones={material.formatos.map((f) => ({ valor: f.id, etiqueta: `${f.anchoMm / 10} × ${f.largoMm / 10} cm` }))} alCambiar={setFormatoId} />
+      {formatosOk.length > 1 ? (
+        <ControlChips etiqueta="Formato" valor={formatoId} opciones={formatosOk.map((f) => ({ valor: f.id, etiqueta: `${f.anchoMm / 10} × ${f.largoMm / 10} cm` }))} alCambiar={setFormatoId} />
       ) : (
         <p className="text-sm">
           <span className="font-medium">Formato:</span> <span className="text-muted-foreground">{formato.anchoMm / 10} × {formato.largoMm / 10} cm</span>
