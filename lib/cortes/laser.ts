@@ -13,6 +13,15 @@ export interface PiezaPedida {
   /** cm */
   alto: number;
   cantidad: number;
+  /**
+   * Opcional: el contorno real de una copia (exterior más agujeros), en mm. Lo
+   * mandan las piezas que no son rectángulos (un círculo, un anillo). Sin él se
+   * corta el rectángulo `ancho × alto`, como siempre. El acomodo en la plancha
+   * no cambia: sigue siendo por el rectángulo.
+   */
+  perimetroMm?: number;
+  /** Opcional: perforaciones por copia (contornos que empiezan un corte). Sin él, 1. */
+  inicios?: number;
 }
 
 export interface TiempoLaser {
@@ -56,8 +65,9 @@ export function tiempoLaser(
   let segundos = 0;
   for (const p of piezas) {
     if (!(p.ancho > 0) || !(p.alto > 0) || !(p.cantidad > 0)) continue;
-    const perimetroMm = 2 * (p.ancho + p.alto) * 10;
-    segundos += p.cantidad * ((perimetroMm * pasadas) / efectiva + pierce + config.overheadPorPieza);
+    const perimetroMm = p.perimetroMm != null && p.perimetroMm > 0 ? p.perimetroMm : 2 * (p.ancho + p.alto) * 10;
+    const inicios = p.inicios != null && p.inicios >= 1 ? Math.floor(p.inicios) : 1;
+    segundos += p.cantidad * ((perimetroMm * pasadas) / efectiva + pierce * inicios + config.overheadPorPieza);
   }
   return { segundos, costo: (segundos / 60) * config.costoPorMinuto };
 }

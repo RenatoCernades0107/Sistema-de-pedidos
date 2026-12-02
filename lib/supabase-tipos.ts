@@ -2306,7 +2306,9 @@ export type Database = {
           detalle: string
           espesor_mm: number
           id: string
+          laser: boolean
           material: string
+          publicar_en_tienda: boolean
           rotable: boolean
           sobrantes_activo: boolean
           variante: string
@@ -2315,7 +2317,9 @@ export type Database = {
           detalle?: string
           espesor_mm: number
           id?: string
+          laser?: boolean
           material: string
+          publicar_en_tienda?: boolean
           rotable?: boolean
           sobrantes_activo?: boolean
           variante?: string
@@ -2324,7 +2328,9 @@ export type Database = {
           detalle?: string
           espesor_mm?: number
           id?: string
+          laser?: boolean
           material?: string
+          publicar_en_tienda?: boolean
           rotable?: boolean
           sobrantes_activo?: boolean
           variante?: string
@@ -4897,7 +4903,7 @@ export type Database = {
       }
     }
     Enums: {
-      canal_cotizacion: "tienda" | "whatsapp"
+      canal_cotizacion: "tienda" | "whatsapp" | "ecommerce"
       estado_cotizacion: "borrador" | "enviada" | "reemplazada"
       estado_pedido:
         | "registrado"
@@ -5089,7 +5095,7 @@ export const Constants = {
   },
   public: {
     Enums: {
-      canal_cotizacion: ["tienda", "whatsapp"],
+      canal_cotizacion: ["tienda", "whatsapp", "ecommerce"],
       estado_cotizacion: ["borrador", "enviada", "reemplazada"],
       estado_pedido: [
         "registrado",

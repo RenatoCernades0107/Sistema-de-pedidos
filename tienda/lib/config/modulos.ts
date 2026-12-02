@@ -1,13 +1,13 @@
 /**
  * Módulos visibles de la tienda. Se ocultan secciones sin borrar su código para
- * lanzar por etapas: primero corte láser, planchas y accesorios; los productos
- * terminados (configuradores 3D) se activan en la última fase con
- * NEXT_PUBLIC_TIENDA_TERMINADOS=1.
+ * lanzar por etapas: primero corte láser y planchas. Accesorios se activa con
+ * NEXT_PUBLIC_TIENDA_ACCESORIOS=1 (cuando tenga precios e imágenes reales) y los
+ * productos terminados (configuradores 3D) con NEXT_PUBLIC_TIENDA_TERMINADOS=1.
  */
 export const MODULOS = {
   laser: true,
   planchas: true,
-  accesorios: true,
+  accesorios: process.env.NEXT_PUBLIC_TIENDA_ACCESORIOS === "1",
   terminados: process.env.NEXT_PUBLIC_TIENDA_TERMINADOS === "1",
 } as const;
 

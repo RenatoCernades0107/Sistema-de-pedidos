@@ -80,7 +80,7 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
 
   const grupoEditado = grupos.find((g) => g.id === editando) ?? null;
 
-  const cambiarGrupo = (g: GrupoPlancha, cambios: { rotable?: boolean }) =>
+  const cambiarGrupo = (g: GrupoPlancha, cambios: { rotable?: boolean; laser?: boolean; publicarEnTienda?: boolean }) =>
     iniciar(async () => {
       const r = await actualizarGrupoPlancha({ id: g.id, ...cambios });
       if (!r.ok) toast.error("No se guardó", { description: r.error });
@@ -177,6 +177,12 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
                     <th className="px-2 py-2 font-medium">Espesor</th>
                     <th className="px-2 py-2 font-medium">Formatos (cm) y código de Odoo</th>
                     <th className="px-2 py-2 text-center font-medium">Se puede girar</th>
+                    <th className="px-2 py-2 text-center font-medium" title="Se puede cortar con la máquina láser">
+                      Láser
+                    </th>
+                    <th className="px-2 py-2 text-center font-medium" title="Se muestra en la tienda online">
+                      En tienda online
+                    </th>
                     <th className="w-10" />
                   </tr>
                 </thead>
@@ -200,6 +206,22 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
                           checked={g.rotable}
                           disabled={ocupado}
                           onCheckedChange={(v) => cambiarGrupo(g, { rotable: v === true })}
+                        />
+                      </td>
+                      <td className="px-2 py-2.5 text-center">
+                        <Checkbox
+                          aria-label={`${nombreDeGrupo(g)}: se corta con láser`}
+                          checked={g.laser === true}
+                          disabled={ocupado}
+                          onCheckedChange={(v) => cambiarGrupo(g, { laser: v === true })}
+                        />
+                      </td>
+                      <td className="px-2 py-2.5 text-center">
+                        <Checkbox
+                          aria-label={`${nombreDeGrupo(g)}: se publica en la tienda online`}
+                          checked={g.publicarEnTienda === true}
+                          disabled={ocupado}
+                          onCheckedChange={(v) => cambiarGrupo(g, { publicarEnTienda: v === true })}
                         />
                       </td>
                       <td className="py-1.5 pr-2">
