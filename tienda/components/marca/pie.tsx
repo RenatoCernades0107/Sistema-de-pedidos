@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MODULOS } from "@/lib/config/modulos";
 import { Isotipo } from "./logo";
 
 const COLUMNAS = [
@@ -8,7 +9,7 @@ const COLUMNAS = [
       { href: "/corte-laser", etiqueta: "Corte láser" },
       { href: "/corte-laser/figuras", etiqueta: "Piezas a medida" },
       { href: "/materiales", etiqueta: "Planchas enteras" },
-      { href: "/catalogo/accesorios", etiqueta: "Accesorios" },
+      ...(MODULOS.accesorios ? [{ href: "/catalogo/accesorios", etiqueta: "Accesorios" }] : []),
     ],
   },
   {
@@ -43,7 +44,7 @@ export function Pie() {
             </div>
           </div>
           <p className="max-w-xs text-sm leading-relaxed">
-            Corte láser a medida, planchas enteras y accesorios. Del plano a tu mano.
+            {MODULOS.accesorios ? "Corte láser a medida, planchas enteras y accesorios." : "Corte láser a medida y planchas enteras."} Del plano a tu mano.
           </p>
           <p className="text-xs text-white/50">Datos de contacto de demostración.</p>
         </div>

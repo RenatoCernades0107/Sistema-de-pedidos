@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Ban, Calculator, FileUp, Layers3, ListPlus, PenTool, Ruler, ScanLine, ShieldCheck, Truck, Zap } from "lucide-react";
 import { servicios } from "@/lib/servicios";
+import { MODULOS } from "@/lib/config/modulos";
 import { FIGURAS } from "@/lib/configurador/plantillas/pieza-laser";
 import { soles } from "@/lib/formato";
 import { BotonEnlace } from "@/components/ui/boton";
@@ -30,13 +31,13 @@ export default async function Inicio() {
         <div className="contenedor relative grid grid-cols-1 items-center gap-10 py-14 lg:grid-cols-[1.05fr_1fr] lg:py-20">
           <div className="flex flex-col gap-6 animate-aparecer">
             <span className="inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-white/80">
-              <span className="size-1.5 rounded-full bg-brand" /> Corte láser · planchas · accesorios
+              <span className="size-1.5 rounded-full bg-brand" /> Corte láser · planchas{MODULOS.accesorios ? " · accesorios" : ""}
             </span>
             <h1 className="text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl">
               Tus piezas en acrílico, <span className="text-brand">cortadas a medida.</span>
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-white/70 sm:text-lg">
-              Arma tu lista de piezas con las medidas y cantidades que necesitas, mira el plano al instante y conoce el precio sin esperar una cotización. También vendemos planchas enteras y accesorios.
+              Arma tu lista de piezas con las medidas y cantidades que necesitas, mira el plano al instante y conoce el precio sin esperar una cotización. También vendemos planchas enteras{MODULOS.accesorios ? " y accesorios" : ""}.
             </p>
             <div className="flex flex-wrap gap-3">
               <BotonEnlace href="/corte-laser/figuras" variante="marca" tamano="lg">
@@ -64,11 +65,11 @@ export default async function Inicio() {
 
       {/* ── Tres líneas ── */}
       <section className="contenedor py-14 lg:py-20" aria-label="¿Qué necesitas?">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className={MODULOS.accesorios ? "grid grid-cols-1 gap-4 md:grid-cols-3" : "grid grid-cols-1 gap-4 md:grid-cols-2"}>
           {[
             { href: "/corte-laser", t: "Corte láser a medida", d: "Piezas con tus medidas, desde tu lista o tu archivo.", il: "laser" as const, cta: "Cortar piezas", destacado: true },
             { href: "/materiales", t: "Planchas enteras", d: "Acrílico, policarbonato, PETG, PVC y MDF en varios espesores y colores.", il: "planchas" as const, cta: "Ver planchas" },
-            { href: "/catalogo/accesorios", t: "Accesorios", d: "Separadores, adhesivos, bisagras, cintas y más para instalar y armar.", il: "accesorios" as const, cta: "Ver accesorios" },
+            ...(MODULOS.accesorios ? [{ href: "/catalogo/accesorios", t: "Accesorios", d: "Separadores, adhesivos, bisagras, cintas y más para instalar y armar.", il: "accesorios" as const, cta: "Ver accesorios" }] : []),
           ].map((a) => (
             <Link key={a.href} href={a.href} className={"group flex flex-col gap-3 rounded-2xl border p-5 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-float " + (a.destacado ? "border-primary bg-primary text-white" : "border-border bg-card hover:border-primary/40")}>
               <div className={"grid h-36 place-items-center rounded-xl " + (a.destacado ? "bg-white/10" : "bg-muted/60 reticula")}>
@@ -173,6 +174,7 @@ export default async function Inicio() {
       </section>
 
       {/* ── Accesorios ── */}
+      {MODULOS.accesorios && accesorios.length > 0 && (
       <section className="contenedor pb-14 lg:pb-20" aria-labelledby="accesorios">
         <div className="mb-6 flex items-end justify-between gap-4">
           <div>
@@ -191,6 +193,7 @@ export default async function Inicio() {
           ))}
         </div>
       </section>
+      )}
 
       {/* ── Cotización ── */}
       <section className="contenedor" aria-labelledby="cotizar">

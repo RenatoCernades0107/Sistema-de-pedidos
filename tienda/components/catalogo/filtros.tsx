@@ -8,7 +8,7 @@ import { MODULOS } from "@/lib/config/modulos";
 const TIPOS = [
   { v: "todos", e: "Todos" },
   ...(MODULOS.terminados ? [{ v: "personalizable", e: "A medida" }] : []),
-  { v: "estandar", e: MODULOS.terminados ? "Estándar" : "Accesorios" },
+  ...(MODULOS.terminados || MODULOS.accesorios ? [{ v: "estandar", e: MODULOS.terminados ? "Estándar" : "Accesorios" }] : []),
   { v: "plancha", e: "Planchas" },
 ];
 

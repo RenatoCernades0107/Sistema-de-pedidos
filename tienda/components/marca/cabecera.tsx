@@ -12,7 +12,7 @@ import { Logo } from "./logo";
 export const NAVEGACION = [
   { href: "/corte-laser", etiqueta: "Corte láser" },
   { href: "/materiales", etiqueta: "Planchas" },
-  { href: "/catalogo/accesorios", etiqueta: "Accesorios" },
+  ...(MODULOS.accesorios ? [{ href: "/catalogo/accesorios", etiqueta: "Accesorios" }] : []),
   ...(MODULOS.terminados
     ? [
         { href: "/catalogo", etiqueta: "Productos" },
