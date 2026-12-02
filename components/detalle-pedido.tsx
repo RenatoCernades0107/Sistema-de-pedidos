@@ -48,6 +48,7 @@ import { AsignacionPedido, MoverPedido } from "@/components/acciones-pedido";
 import { EditarDatos, EditarEnvio } from "@/components/editar-pedido";
 import { RegistrarAbono } from "@/components/registrar-abono";
 import { ReintentarPagosOdoo } from "@/components/reintentar-pagos-odoo";
+import { CuentaDeAbono } from "@/components/cuenta-de-abono";
 import type { CuentaCobro } from "@/lib/cuentas-bancarias";
 import { EmitirComprobante } from "@/components/emitir-comprobante";
 import { CompartirComprobante } from "@/components/compartir-comprobante";
@@ -1144,6 +1145,13 @@ function PanelPago({
                           No está en Odoo: {a.errorOdoo}
                         </span>
                       ) : null)}
+                    {/* Anotado sin cuenta (antes de que se pidiera): se elige aquí y va a Odoo. */}
+                    {permisos.editarTodo &&
+                      odoo?.facturaId &&
+                      !a.enOdoo &&
+                      !a.cuenta &&
+                      a.metodo !== "efectivo" &&
+                      !a.id.startsWith("nuevo-") && <CuentaDeAbono codigo={p.codigo} pagoId={a.id} cuentas={cuentas} />}
                   </li>
                 ))}
               </ul>
