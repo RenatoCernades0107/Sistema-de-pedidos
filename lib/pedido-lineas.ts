@@ -86,6 +86,13 @@ export interface OdooDePedido {
   errorStock: string | null;
   anuladaEnOdoo: boolean;
   errorAnulacion: string | null;
+  /** La factura emitida desde la app (`account.move`), si hay. */
+  facturaId: number | null;
+  facturaNombre: string | null;
+  /** Con qué banco y operación se emitió. Solo para Administración y Ventas. */
+  facturaBanco: string | null;
+  facturaOperacion: string | null;
+  errorFactura: string | null;
 }
 
 /** Lo que se anotó como usado en cada producto terminado: productos de Odoo y cuánto de cada uno. */

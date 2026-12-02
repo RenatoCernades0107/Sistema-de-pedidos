@@ -8,7 +8,8 @@
  * `stock.location`, `stock.move.line`, `mrp.production`, `purchase.order`,
  * `purchase.order.line`, `res.currency`, `stock.backorder.confirmation`, `uom.uom`, `ir.model`,
  * `ir.model.fields`, `res.country`, `stock.picking.type` y
- * `l10n_latam.identification.type`. El stock de cada producto se lleva por
+ * `l10n_latam.identification.type`; para facturar, `account.move`, `account.payment.term`
+ * (con sus líneas), `l10n_latam.document.type` y el asistente `sale.advance.payment.inv`. El stock de cada producto se lleva por
  * ubicación (`__stock`), y `qty_available` responde a `context.location` como en
  * Odoo; crear un almacén crea su ubicación y sus operaciones. Los campos que la app crea en un modelo
  * (`x_largo` en el lote) existen desde ese momento, como en Odoo. Las entregas son como las de la 17: la
@@ -44,10 +45,12 @@ type Registro = Record<string, unknown> & { id: number };
  * `sin-admin`: el usuario no puede crear campos (`ir.model.fields`).
  * `sin-ir-model`: el usuario no puede leer `ir.model` (solo un administrador lo ve).
  * `sin-partner-ref`: `stock.picking` no tiene `partner_ref` (hay Odoo que no lo trae).
+ * `nada-que-facturar`: el asistente de facturar responde como Odoo cuando los
+ * productos se facturan por lo entregado y todavía no salió nada.
  * `compra-por-aprobar`: confirmar una orden de compra la deja "to approve", sin
  * recepción (Odoo con doble validación de compras).
  */
-export type Modo = "caido" | "perder-respuesta" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | null;
+export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | null;
 
 interface Llamada {
   modelo: string;
@@ -142,6 +145,23 @@ function sembrar() {
       { id: 2, name: "USD", active: true, rate: 0.266667, inverse_rate: 3.75 },
     ] as Registro[],
     "stock.backorder.confirmation": [] as Registro[],
+    "account.move": [] as Registro[],
+    "sale.advance.payment.inv": [] as Registro[],
+    // Como en Odoo: un plazo es una o varias líneas, cada una a tantos días.
+    "account.payment.term": [
+      { id: 1, name: "Pago inmediato", line_ids: [1] },
+      { id: 2, name: "7 días", line_ids: [2] },
+      { id: 3, name: "30% ahora, saldo a 60 días", line_ids: [3, 4] },
+      { id: 4, name: "30 días", line_ids: [5] },
+    ] as Registro[],
+    "account.payment.term.line": [
+      { id: 1, nb_days: 0 }, { id: 2, nb_days: 7 }, { id: 3, nb_days: 0 }, { id: 4, nb_days: 60 }, { id: 5, nb_days: 30 },
+    ] as Registro[],
+    "l10n_latam.document.type": [
+      { id: 1, code: "01", name: "Factura" },
+      { id: 2, code: "03", name: "Boleta" },
+      { id: 3, code: "07", name: "Nota de crédito" },
+    ] as Registro[],
     "res.country": [{ id: 173, code: "PE", name: "Perú" }] as Registro[],
     "l10n_latam.identification.type": [
       { id: 4, name: "RUC", l10n_pe_vat_code: "6" },
@@ -155,6 +175,8 @@ function sembrar() {
       { id: 4, model: "l10n_latam.identification.type" },
       { id: 5, model: "stock.lot" },
       { id: 6, model: "purchase.order" },
+      { id: 7, model: "l10n_latam.document.type" },
+      { id: 8, model: "account.move" },
     ] as Registro[],
     "ir.model.fields": [] as Registro[],
     "stock.lot": [] as Registro[],
@@ -205,7 +227,16 @@ const CAMPOS: Record<string, string[]> = {
   "product.category": ["name"],
   "sale.order": [
     "name", "partner_id", "origin", "order_line", "amount_untaxed", "amount_tax", "amount_total", "state", "warehouse_id",
+    "invoice_ids",
   ],
+  "account.move": [
+    "name", "state", "move_type", "partner_id", "invoice_origin", "amount_total", "invoice_date", "invoice_date_due",
+    "invoice_payment_term_id", "payment_state", "ref", "l10n_latam_document_type_id", "l10n_pe_edi_status",
+  ],
+  "account.payment.term": ["name", "line_ids"],
+  "account.payment.term.line": ["nb_days"],
+  "l10n_latam.document.type": ["code", "name"],
+  "sale.advance.payment.inv": ["advance_payment_method", "sale_order_ids"],
   "sale.order.line": ["order_id", "product_id", "name", "product_uom_qty", "price_unit", "display_type", "sequence"],
   "stock.picking": [
     "name", "sale_id", "picking_type_code", "state", "move_ids", "picking_type_id", "partner_id", "origin",
@@ -498,7 +529,7 @@ export async function crearOdooFalso(
         id, name: nombre, partner_id: [partner.id, partner.name], origin: vals.origin ?? false,
         order_line: idsLineas, amount_untaxed: r2(base), amount_tax: r2(base * 0.18),
         amount_total: r2(base * 1.18), state: "draft",
-        warehouse_id: vals.warehouse_id ? [vals.warehouse_id, ""] : [1, "WH"],
+        warehouse_id: vals.warehouse_id ? [vals.warehouse_id, ""] : [1, "WH"], invoice_ids: [],
       });
       if (modo === "perder-respuesta") {
         throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: se creó, pero la respuesta se perdió.");
@@ -704,6 +735,14 @@ export async function crearOdooFalso(
       }
       t.push({ ...vals, id, name: `SP/${String(id).padStart(5, "0")}`, state: "draft", product_id: [vals.product_id, ""],
         location_id: [vals.location_id, ""], lot_id: vals.lot_id ? [vals.lot_id, ""] : false, origin: vals.origin ?? false });
+      return id;
+    }
+
+    if (modelo === "sale.advance.payment.inv") {
+      // Como en Odoo: a qué ventas va lo dice `sale_order_ids` o, si no, el contexto.
+      const comando = (vals.sale_order_ids as unknown[][] | undefined)?.[0];
+      const ventas = comando ? (comando[2] as number[]) : (((contextoActual ?? {}).active_ids as number[]) ?? []);
+      t.push({ id, advance_payment_method: vals.advance_payment_method ?? "delivered", sale_order_ids: ventas });
       return id;
     }
 
@@ -930,6 +969,57 @@ export async function crearOdooFalso(
           if ("categ_id" in vals) r.categ_id = [vals.categ_id, ""];
           r.display_name = r.default_code ? `[${r.default_code}] ${r.name}` : r.name;
           r.write_date = ahora();
+        }
+        return true;
+      }
+      case "create_invoices": {
+        if (modelo !== "sale.advance.payment.inv") break;
+        if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+        for (const asistente of tabla(modelo).filter((r) => (args[0] as number[]).includes(r.id))) {
+          for (const orden of tabla("sale.order").filter((o) => (asistente.sale_order_ids as number[]).includes(o.id))) {
+            if (orden.state !== "sale" || modo === "nada-que-facturar") {
+              throw new ErrorRpc(
+                "odoo.exceptions.UserError",
+                "There is no invoiceable line. If a product has a Delivered quantities invoicing policy, please make sure that a quantity has been delivered.",
+              );
+            }
+            const facturas = tabla("account.move");
+            const idFactura = siguienteId(facturas);
+            facturas.push({
+              id: idFactura, name: "/", state: "draft", move_type: "out_invoice", partner_id: orden.partner_id,
+              invoice_origin: orden.name, amount_total: orden.amount_total, invoice_date: false, invoice_date_due: false,
+              invoice_payment_term_id: false, payment_state: "not_paid", ref: false,
+              l10n_latam_document_type_id: [1, "Factura"], l10n_pe_edi_status: false,
+            });
+            (orden.invoice_ids as number[]).push(idFactura);
+          }
+        }
+        return { type: "ir.actions.act_window", res_model: "account.move" };
+      }
+      case "action_post": {
+        if (modelo !== "account.move") break;
+        if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+        const facturas = tabla(modelo);
+        for (const f of facturas.filter((r) => (args[0] as number[]).includes(r.id))) {
+          if (f.state !== "draft") continue;
+          if (!f.invoice_date) throw new ErrorRpc("odoo.exceptions.UserError", "La factura necesita fecha.");
+          // Como la localización peruana: el tipo de documento va delante de la serie.
+          const boleta = valorDe(f, "l10n_latam_document_type_id") === 2;
+          const serie = boleta ? "B001" : "F001";
+          const n = facturas.filter((x) => x.state === "posted" && String(x.name).includes(serie)).length + 1;
+          f.name = `${boleta ? "BOL" : "FAC"} ${serie}-${String(n).padStart(8, "0")}`;
+          f.state = "posted";
+          f.l10n_pe_edi_status = "to_send";
+          const plazo = tabla("account.payment.term").find((p) => p.id === valorDe(f, "invoice_payment_term_id"));
+          if (plazo) {
+            const ultima = Math.max(...(plazo.line_ids as number[]).map((l) =>
+              Number(tabla("account.payment.term.line").find((x) => x.id === l)?.nb_days ?? 0)));
+            const d = new Date(`${f.invoice_date}T12:00:00Z`);
+            d.setUTCDate(d.getUTCDate() + ultima);
+            f.invoice_date_due = d.toISOString().slice(0, 10);
+          } else if (!f.invoice_date_due) {
+            f.invoice_date_due = f.invoice_date;
+          }
         }
         return true;
       }
@@ -1286,6 +1376,7 @@ export async function crearOdooFalso(
     modo,
     partners: datos["res.partner"],
     productos: datos["product.product"],
+    facturas: datos["account.move"],
     ordenes: datos["sale.order"].map((o): Registro & { lineas: Registro[]; entregas: EntregaFalsa[] } => ({
       ...o,
       lineas: datos["sale.order.line"].filter((l) => (o.order_line as number[]).includes(l.id)),

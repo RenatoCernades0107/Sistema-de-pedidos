@@ -321,6 +321,23 @@ El proceso de compras (nacional e importación, con sus costos) está en
   (la configuración por defecto del almacén). Todo pasa por funciones de la base
   (`odoo_de_pedido()`, `anotar_stock_de_pedido()`, `anotar_anulacion_en_odoo()`, migración
   `20261111000100`) porque quien mueve el pedido puede ser el taller, que no lee `cotizaciones`.
+- **El comprobante desde la app** (`lib/odoo/facturas.ts`, `components/emitir-comprobante.tsx`):
+  Administración emite la factura o boleta en Odoo con *Emitir comprobante*, en el panel de pago del
+  pedido, cuando quiera. Elige el tipo (sugerido por el RUC o DNI del cliente), el plazo de pago (el del
+  pedido; se busca el `account.payment.term` de esos días y, si no hay, se pone el vencimiento a mano),
+  el banco y el número de operación, que van en la Referencia de la factura (`ODOO_CAMPO_OPERACION`).
+  La factura se crea con el asistente de la venta (`sale.advance.payment.inv`), como el botón de
+  Odoo, y se publica: la localización peruana la manda a SUNAT. El número que da Odoo queda como
+  comprobante del pedido (`anotar_factura_de_pedido()`, migración `20270101000100`). Se puede
+  repetir: una venta ya facturada devuelve su factura, y un borrador de un intento anterior se
+  completa en vez de crear otro. Si Odoo falla, queda el motivo y el botón pasa a *Reintentar*. Si
+  los productos se facturan por lo entregado, primero hay que pasar el pedido a Listo.
+  `npm run odoo:facturacion` (solo lee) muestra los plazos, tipos de documento, diarios y campos de
+  la factura de ese Odoo.
+  - **Pendiente: el contado sin Punto de Venta.** Hoy el contado se cobra en el Punto de Venta de
+    Odoo. La idea aprobada es emitir la factura desde la app y registrar el pago en el diario de
+    Efectivo o del banco (`account.payment`), sin pasar por la sesión del POS. **Antes hay que
+    probarla en una base de prueba de Odoo**: ese dinero no sale en el cierre de caja del POS.
 - **La hoja de corte** (`/pedidos/<código>/hoja-de-corte`, `components/hoja-corte.tsx`): se abre desde
   *Productos y cortes* y se imprime en A4. Lleva los datos del pedido y sus indicaciones (sin la lista
   de productos que el detalle repite, `lib/hoja-corte.ts`), y por cada corte la lista de medidas

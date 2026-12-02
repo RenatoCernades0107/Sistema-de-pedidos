@@ -1,6 +1,6 @@
 /**
  * Lo que un pedido le pide a Odoo después de registrarse: descontar el stock al
- * terminarlo y soltar la reserva si se anula.
+ * terminarlo, soltar la reserva si se anula y emitir su factura.
  *
  * Lo pide quien mueve el pedido, que puede ser el taller. El taller no lee
  * `cotizaciones` (su RLS es de Administración), así que todo pasa por las
@@ -11,8 +11,10 @@
 
 import { cache } from "react";
 import { leerCorte } from "./cortes/guardado";
+import { confirmarEnOdoo } from "./cotizaciones-servidor";
 import { mensajeDeError } from "./errores";
 import { cancelarPedidoDeVenta, validarEntrega } from "./odoo/entregas";
+import { emitirFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { cantidadesParaDescontar, type LineaDePedido, type OdooDePedido } from "./pedido-lineas";
 import {
@@ -77,6 +79,11 @@ export async function leerOdooDePedido(codigo: string): Promise<OdooDePedido | n
     errorStock: f.error_stock,
     anuladaEnOdoo: f.anulada_en_odoo,
     errorAnulacion: f.error_anulacion,
+    facturaId: f.odoo_factura_id,
+    facturaNombre: f.odoo_factura_nombre,
+    facturaBanco: f.factura_banco,
+    facturaOperacion: f.factura_operacion,
+    errorFactura: f.error_factura,
   };
 }
 
@@ -189,4 +196,71 @@ export async function cancelarVentaDePedido(codigo: string): Promise<ResultadoOd
     return { ok: false, error: `Se canceló en Odoo, pero no se pudo anotar aquí: ${mensajeDeError(error)}` };
   }
   return resultado;
+}
+
+export interface PedidoParaFacturar {
+  codigo: string;
+  tipo: TipoComprobanteOdoo;
+  plazoDias: number | null;
+  banco: string | null;
+  operacion: string | null;
+}
+
+/**
+ * Emite en Odoo la factura o boleta de un pedido y la anota: el número queda
+ * como comprobante del pedido. Si falla, queda el motivo para reintentar desde
+ * el detalle. Se puede repetir: una venta ya facturada no se factura otra vez.
+ *
+ * Una venta que Odoo todavía no confirmó (se registró con Odoo caído) se
+ * confirma primero: una cotización no se factura.
+ */
+export async function facturarPedido(datos: PedidoParaFacturar): Promise<ResultadoOdoo & { nombre?: string }> {
+  const odoo = await leerOdooDePedido(datos.codigo);
+  if (!odoo) return { ok: false, error: "Este pedido no tiene una venta en Odoo que facturar." };
+
+  let resultado: { ok: true; id: number; nombre: string } | { ok: false; error: string };
+  if (!odooConfigurado()) {
+    resultado = { ok: false, error: ODOO_NO_CONFIGURADO };
+  } else if (!odoo.orderId) {
+    resultado = {
+      ok: false,
+      error: "El pedido todavía no está en Odoo. Administración tiene que crearlo desde su cotización.",
+    };
+  } else if (odoo.anuladaEnOdoo) {
+    resultado = { ok: false, error: "La venta está cancelada en Odoo: no se puede facturar." };
+  } else {
+    try {
+      if (!odoo.confirmada) {
+        const confirmada = await confirmarEnOdoo(odoo.cotizacionId);
+        if (!confirmada.ok) throw new ErrorOdoo(`No se confirmó la venta en Odoo: ${confirmada.error}`);
+      }
+      const f = await emitirFactura({
+        orderId: odoo.orderId,
+        tipo: datos.tipo,
+        plazoDias: datos.plazoDias,
+        banco: datos.banco,
+        operacion: datos.operacion,
+      });
+      resultado = { ok: true, id: f.id, nombre: f.nombre };
+    } catch (e) {
+      resultado = { ok: false, error: mensaje(e, "facturar") };
+    }
+  }
+
+  const supabase = await clienteServidor();
+  const { error } = await supabase.rpc("anotar_factura_de_pedido", {
+    p_codigo: datos.codigo,
+    p_factura_id: resultado.ok ? resultado.id : (null as unknown as number),
+    p_nombre: resultado.ok ? resultado.nombre : (null as unknown as string),
+    p_banco: datos.banco ?? undefined,
+    p_operacion: datos.operacion ?? undefined,
+    p_error: resultado.ok ? undefined : resultado.error,
+  });
+  if (error && resultado.ok) {
+    return {
+      ok: false,
+      error: `Se emitió ${resultado.nombre} en Odoo, pero no se pudo anotar aquí: ${mensajeDeError(error)}`,
+    };
+  }
+  return resultado.ok ? { ok: true, nombre: resultado.nombre } : resultado;
 }

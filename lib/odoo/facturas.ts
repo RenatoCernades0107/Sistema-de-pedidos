@@ -1,0 +1,258 @@
+/**
+ * La factura de una venta en Odoo (`account.move`): emitirla desde la app.
+ *
+ * Es lo que antes se hacía en Odoo → Ventas → "Crear factura": se factura la
+ * orden de venta, se le pone el plazo de pago (7 días, 30 días…), el banco y el
+ * número de operación, y se publica. Al publicarla, la localización peruana de
+ * Odoo la manda a SUNAT; eso no se hace desde aquí.
+ *
+ * La factura se crea con el asistente de la venta (`sale.advance.payment.inv`),
+ * igual que el botón de Odoo: `sale.order._create_invoices` es privado y la API
+ * externa no deja llamarlo.
+ *
+ * Se puede repetir: si la venta ya tiene una factura publicada, se devuelve esa;
+ * si tiene una en borrador (un intento anterior que no llegó a publicarse), se
+ * completa esa en vez de crear otra.
+ */
+
+import { camposExistentes, ejecutar, ErrorOdoo, modeloExiste, registrarReinicio, texto } from "./rpc";
+
+type Fila = Record<string, unknown>;
+
+export type TipoComprobanteOdoo = "factura" | "boleta";
+
+/** El código SUNAT del tipo de documento: 01 factura, 03 boleta. */
+export const CODIGO_SUNAT: Record<TipoComprobanteOdoo, string> = { factura: "01", boleta: "03" };
+
+export interface DatosFactura {
+  orderId: number;
+  tipo: TipoComprobanteOdoo;
+  /** Días de crédito. 0 (o null): pago inmediato. */
+  plazoDias: number | null;
+  banco: string | null;
+  operacion: string | null;
+}
+
+export interface FacturaOdoo {
+  id: number;
+  nombre: string;
+  total: number | null;
+  /** AAAA-MM-DD. */
+  vence: string | null;
+  /** `not_paid`, `partial`, `paid`… tal como lo dice Odoo. */
+  estadoPago: string | null;
+  /** Cómo va el envío a SUNAT, si este Odoo lo dice (`to_send`, `sent`…). */
+  estadoSunat: string | null;
+}
+
+export type ResultadoFactura = FacturaOdoo & {
+  /** Ya estaba publicada: no se tocó. */
+  yaEstaba: boolean;
+};
+
+/**
+ * El campo de la factura donde va "banco · operación". Por defecto la
+ * Referencia (`ref`), que sale en la factura; si la empresa tiene un campo
+ * propio, se dice en `ODOO_CAMPO_OPERACION` (`npm run odoo:facturacion` los
+ * lista).
+ */
+const campoOperacion = () => (process.env.ODOO_CAMPO_OPERACION ?? "").trim() || "ref";
+
+/** Lo que se escribe en ese campo: "BCP · Op. 123456". */
+export function textoOperacion(banco: string | null, operacion: string | null): string | null {
+  const b = banco?.trim();
+  const o = operacion?.trim();
+  if (!b && !o) return null;
+  return [b, o && `Op. ${o}`].filter(Boolean).join(" · ");
+}
+
+/**
+ * El comprobante, sacado del número de Odoo. Odoo puede ponerle un prefijo
+ * ("F F001-00000123"); de ahí se toma la serie y el correlativo, que es lo que
+ * la app guarda. `null` si no tiene esa forma.
+ */
+export function comprobanteDeOdoo(nombre: string | null | undefined): string | null {
+  return nombre?.match(/((?:[FB]|NV)\d{3}-\d{1,8})(?!\d)/)?.[1] ?? null;
+}
+
+/** Hoy en Lima, AAAA-MM-DD: la fecha de la factura. */
+export const hoyEnLima = (ahora = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(ahora);
+
+/** `fecha` + `dias`, AAAA-MM-DD. */
+export function sumarDias(fecha: string, dias: number): string {
+  const d = new Date(`${fecha}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+/* ── Plazos de pago ────────────────────────────────────────────────────────── */
+
+let plazos: Promise<Map<number, number>> | null = null;
+registrarReinicio(() => {
+  plazos = null;
+});
+
+/**
+ * Los plazos de pago de un solo tramo, por días: 7 → id de "7 días". Uno con
+ * varios tramos (30% hoy, 70% a 30 días) no se elige solo. Los días están en
+ * `nb_days` desde la 17 y en `days` antes.
+ */
+async function leerPlazos(): Promise<Map<number, number>> {
+  const terminos = await ejecutar<Fila[]>("account.payment.term", "search_read", [[]], {
+    fields: ["name", "line_ids"],
+    order: "id",
+  });
+  const lineas = terminos.flatMap((t) => (Array.isArray(t.line_ids) ? (t.line_ids as number[]) : []));
+  if (!lineas.length) return new Map();
+  const [campoDias] = await camposExistentes("account.payment.term.line", ["nb_days", "days"]);
+  if (!campoDias) return new Map();
+  const filas = await ejecutar<Fila[]>("account.payment.term.line", "read", [lineas], { fields: [campoDias] });
+  const diasDe = new Map(filas.map((f) => [f.id as number, Number(f[campoDias]) || 0]));
+
+  const salida = new Map<number, number>();
+  for (const t of terminos) {
+    const ids = (t.line_ids as number[]) ?? [];
+    if (ids.length !== 1) continue;
+    const dias = diasDe.get(ids[0]);
+    if (dias !== undefined && !salida.has(dias)) salida.set(dias, t.id as number);
+  }
+  return salida;
+}
+
+/** El plazo de pago de Odoo para tantos días, o `null` si no hay uno. */
+export async function plazoDePago(dias: number): Promise<number | null> {
+  if (!plazos) {
+    plazos = leerPlazos();
+    plazos.catch(() => {
+      plazos = null;
+    });
+  }
+  return (await plazos).get(dias) ?? null;
+}
+
+/* ── Tipo de documento ─────────────────────────────────────────────────────── */
+
+/** El tipo de documento (`l10n_latam.document.type`) de una factura o boleta, si la localización está. */
+async function tipoDeDocumento(tipo: TipoComprobanteOdoo): Promise<number | null> {
+  if (!(await modeloExiste("l10n_latam.document.type"))) return null;
+  const dominio: unknown[] = [["code", "=", CODIGO_SUNAT[tipo]]];
+  const conPais = await camposExistentes("l10n_latam.document.type", ["country_id"]);
+  if (conPais.length) dominio.push(["country_id.code", "=", "PE"]);
+  const ids = await ejecutar<number[]>("l10n_latam.document.type", "search", [dominio], { limit: 1 });
+  return ids[0] ?? null;
+}
+
+/* ── La factura ────────────────────────────────────────────────────────────── */
+
+const CAMPOS_FACTURA = ["name", "state", "move_type", "amount_total", "invoice_date_due", "payment_state"];
+const CAMPOS_SUNAT = ["l10n_pe_edi_status", "edi_state"];
+
+async function leerFacturas(ids: number[]): Promise<Fila[]> {
+  if (!ids.length) return [];
+  const sunat = await camposExistentes("account.move", CAMPOS_SUNAT);
+  return ejecutar<Fila[]>("account.move", "read", [ids], { fields: [...CAMPOS_FACTURA, ...sunat] });
+}
+
+function deFila(f: Fila): FacturaOdoo {
+  return {
+    id: f.id as number,
+    nombre: texto(f.name) ?? `#${f.id}`,
+    total: typeof f.amount_total === "number" ? f.amount_total : null,
+    vence: texto(f.invoice_date_due),
+    estadoPago: texto(f.payment_state),
+    estadoSunat: texto(f.l10n_pe_edi_status) ?? texto(f.edi_state),
+  };
+}
+
+export async function leerFactura(facturaId: number): Promise<FacturaOdoo | null> {
+  const [f] = await leerFacturas([facturaId]);
+  return f ? deFila(f) : null;
+}
+
+/** Las facturas de cliente de la venta que no están canceladas. */
+async function facturasDeVenta(orderId: number): Promise<Fila[]> {
+  const ordenes = await ejecutar<Fila[]>("sale.order", "read", [[orderId]], { fields: ["state", "invoice_ids"] });
+  const orden = ordenes[0];
+  if (!orden) throw new ErrorOdoo("La orden de venta ya no existe en Odoo.");
+  if (orden.state === "cancel") throw new ErrorOdoo("La orden de venta está cancelada en Odoo.");
+  const ids = Array.isArray(orden.invoice_ids) ? (orden.invoice_ids as number[]) : [];
+  return (await leerFacturas(ids)).filter((f) => f.move_type === "out_invoice" && f.state !== "cancel");
+}
+
+const contextoVenta = (orderId: number) => ({
+  active_model: "sale.order",
+  active_ids: [orderId],
+  active_id: orderId,
+});
+
+/** Crea la factura en borrador con el asistente de la venta. Devuelve su id. */
+async function crearBorrador(orderId: number): Promise<number> {
+  const contexto = contextoVenta(orderId);
+  const valores: Record<string, unknown> = { advance_payment_method: "delivered" };
+  // Desde la 17 el asistente dice a qué ventas va; antes lo sacaba solo del contexto.
+  if ((await camposExistentes("sale.advance.payment.inv", ["sale_order_ids"])).length) {
+    valores.sale_order_ids = [[6, 0, [orderId]]];
+  }
+  try {
+    const asistente = await ejecutar<number>("sale.advance.payment.inv", "create", [valores], { context: contexto });
+    await ejecutar("sale.advance.payment.inv", "create_invoices", [[asistente]], { context: contexto });
+  } catch (e) {
+    if (e instanceof ErrorOdoo && /invoiceable|facturable|nada que facturar/i.test(e.message)) {
+      throw new ErrorOdoo(
+        "Odoo dice que no hay nada que facturar. Si los productos se facturan por lo entregado, primero hay que validar la entrega (pasar el pedido a Listo).",
+        e.tipo,
+      );
+    }
+    throw e;
+  }
+
+  const borrador = (await facturasDeVenta(orderId)).find((f) => f.state === "draft");
+  if (!borrador) throw new ErrorOdoo("Odoo no creó la factura. Revísala en la orden de venta.");
+  return borrador.id as number;
+}
+
+/**
+ * Emite la factura (o boleta) de una venta: la crea si no hay, le pone el tipo,
+ * la fecha, el plazo y la operación, y la publica.
+ */
+export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactura> {
+  const facturas = await facturasDeVenta(datos.orderId);
+  const publicada = facturas.find((f) => f.state === "posted");
+  if (publicada) return { ...deFila(publicada), yaEstaba: true };
+
+  const facturaId = (facturas.find((f) => f.state === "draft")?.id as number | undefined) ?? (await crearBorrador(datos.orderId));
+
+  const hoy = hoyEnLima();
+  const valores: Record<string, unknown> = { invoice_date: hoy };
+
+  const dias = Math.max(0, Math.round(datos.plazoDias ?? 0));
+  const plazo = await plazoDePago(dias);
+  // Sin un plazo de esos días en Odoo, se pone el vencimiento a mano: es lo mismo para cobrar.
+  if (plazo) valores.invoice_payment_term_id = plazo;
+  else {
+    valores.invoice_payment_term_id = false;
+    valores.invoice_date_due = sumarDias(hoy, dias);
+  }
+
+  const documento = await tipoDeDocumento(datos.tipo);
+  if (documento && (await camposExistentes("account.move", ["l10n_latam_document_type_id"])).length) {
+    valores.l10n_latam_document_type_id = documento;
+  }
+
+  const operacion = textoOperacion(datos.banco, datos.operacion);
+  if (operacion) {
+    const [campo] = await camposExistentes("account.move", [campoOperacion()]);
+    if (!campo) throw new ErrorOdoo(`La factura de Odoo no tiene el campo ${campoOperacion()} (ODOO_CAMPO_OPERACION).`);
+    valores[campo] = operacion;
+  }
+
+  await ejecutar("account.move", "write", [[facturaId], valores]);
+  await ejecutar("account.move", "action_post", [[facturaId]]);
+
+  const [fila] = await leerFacturas([facturaId]);
+  if (!fila) throw new ErrorOdoo("La factura ya no existe en Odoo.");
+  if (fila.state !== "posted") throw new ErrorOdoo("Odoo no publicó la factura. Revísala en Odoo.");
+  return { ...deFila(fila), yaEstaba: false };
+}
+

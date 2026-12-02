@@ -427,6 +427,37 @@ export const esquemaAbono = z.object({
   metodo: metodoPago,
 });
 
+/* ── Comprobante en Odoo ────────────────────────────────────────────────────── */
+
+const textoOpcional = (max: number, mensaje: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, mensaje)
+    .nullish()
+    .transform((v) => v || null);
+
+/**
+ * Emitir la factura o boleta en Odoo. El banco y la operación van juntos: es lo
+ * que se anota en la factura para saber con qué depósito se pagó.
+ */
+export const esquemaComprobanteOdoo = z
+  .object({
+    codigo,
+    tipo: z.enum(["factura", "boleta"], "Elige factura o boleta"),
+    plazoDias: z.coerce.number().int("Días enteros").min(0).max(365, "Hasta 365 días").nullable(),
+    banco: textoOpcional(60, "El nombre del banco es muy largo"),
+    operacion: textoOpcional(40, "El número de operación es muy largo"),
+  })
+  .superRefine((v, ctx) => {
+    if (v.banco && !v.operacion) {
+      ctx.addIssue({ code: "custom", path: ["operacion"], message: "Escribe el número de operación" });
+    }
+    if (v.operacion && !v.banco) {
+      ctx.addIssue({ code: "custom", path: ["banco"], message: "Elige el banco" });
+    }
+  });
+
 /* ── Avisos ─────────────────────────────────────────────────────────────────── */
 
 /**
