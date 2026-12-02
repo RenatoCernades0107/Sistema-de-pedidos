@@ -16,7 +16,16 @@
  */
 
 import { comprobanteDeOdoo } from "./facturas-texto";
-import { camposExistentes, ejecutar, ErrorOdoo, idDe, modeloExiste, registrarReinicio, texto } from "./rpc";
+import {
+  camposExistentes,
+  descargarReporte,
+  ejecutar,
+  ErrorOdoo,
+  idDe,
+  modeloExiste,
+  registrarReinicio,
+  texto,
+} from "./rpc";
 
 export { comprobanteDeOdoo };
 
@@ -286,13 +295,14 @@ export interface PdfFactura {
   pdf: Uint8Array;
 }
 
+const esPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-";
+
 /** El PDF de un adjunto de Odoo, o `null` si no es un PDF o está vacío. */
 async function leerAdjuntoPdf(adjuntoId: number): Promise<Uint8Array | null> {
-  const [adjunto] = await ejecutar<Fila[]>("ir.attachment", "read", [[adjuntoId]], { fields: ["datas", "mimetype"] });
-  if (!adjunto || adjunto.mimetype !== "application/pdf" || typeof adjunto.datas !== "string" || !adjunto.datas) {
-    return null;
-  }
-  return new Uint8Array(Buffer.from(adjunto.datas, "base64"));
+  const [adjunto] = await ejecutar<Fila[]>("ir.attachment", "read", [[adjuntoId]], { fields: ["datas"] });
+  if (typeof adjunto?.datas !== "string" || !adjunto.datas) return null;
+  const bytes = new Uint8Array(Buffer.from(adjunto.datas, "base64"));
+  return esPdf(bytes) ? bytes : null;
 }
 
 /** El PDF que Odoo ya tiene guardado del comprobante, si tiene uno. */
@@ -306,11 +316,19 @@ async function pdfGuardado(facturaId: number): Promise<Uint8Array | null> {
       if (pdf) return pdf;
     }
   }
-  // El más reciente de sus adjuntos PDF: lo que dejó "Imprimir" o "Enviar e imprimir".
+  /* El más reciente de sus adjuntos PDF: lo que dejó "Imprimir" o "Enviar e
+     imprimir". Desde la 17 el PDF de la factura es el adjunto de un campo
+     (`res_field`), y Odoo esconde esos de toda búsqueda que no nombre
+     `res_field`: el `|` de abajo es para que entren los dos. */
   const ids = await ejecutar<number[]>(
     "ir.attachment",
     "search",
-    [[["res_model", "=", "account.move"], ["res_id", "=", facturaId], ["mimetype", "=", "application/pdf"]]],
+    [[
+      ["res_model", "=", "account.move"],
+      ["res_id", "=", facturaId],
+      ["mimetype", "=", "application/pdf"],
+      "|", ["res_field", "=", false], ["res_field", "!=", false],
+    ]],
     { order: "id desc", limit: 1 },
   );
   return ids[0] ? leerAdjuntoPdf(ids[0]) : null;
@@ -318,34 +336,49 @@ async function pdfGuardado(facturaId: number): Promise<Uint8Array | null> {
 
 /**
  * Le pide a Odoo que genere el PDF del comprobante y lo guarde en la factura,
- * con el mismo asistente que "Enviar e imprimir", pero **sin enviar nada**: sin
- * correo y sin otros envíos. Desde la 18 el asistente es
- * `account.move.send.wizard`; en la 17, `account.move.send`. Sin ninguno de los
- * dos no hace nada.
+ * con el asistente de "Enviar e imprimir" en modo **Descargar**: sin correo ni
+ * otro envío. Desde la 18 el asistente es `account.move.send.wizard` (con el
+ * método `manual`, que es "Descargar"); en la 17, `account.move.send` (con el
+ * correo apagado). Devuelve si encontró un asistente.
  */
-async function generarPdf(facturaId: number): Promise<void> {
+async function generarConAsistente(facturaId: number): Promise<boolean> {
   const contexto = { active_model: "account.move", active_ids: [facturaId], active_id: facturaId };
   if (await modeloExiste("account.move.send.wizard")) {
     const valores: Record<string, unknown> = { move_id: facturaId };
-    if ((await camposExistentes("account.move.send.wizard", ["sending_methods"])).length) valores.sending_methods = [];
+    if ((await camposExistentes("account.move.send.wizard", ["sending_methods"])).length) {
+      valores.sending_methods = ["manual"];
+    }
     const id = await ejecutar<number>("account.move.send.wizard", "create", [valores], { context: contexto });
     await ejecutar("account.move.send.wizard", "action_send_and_print", [[id]], { context: contexto });
-    return;
+    return true;
   }
   if (await modeloExiste("account.move.send")) {
-    const posibles = ["checkbox_send_mail", "checkbox_download"];
-    const campos = await camposExistentes("account.move.send", posibles);
+    const campos = await camposExistentes("account.move.send", ["checkbox_send_mail", "checkbox_download"]);
     const valores: Record<string, unknown> = {};
     if (campos.includes("checkbox_send_mail")) valores.checkbox_send_mail = false;
     if (campos.includes("checkbox_download")) valores.checkbox_download = true;
     const id = await ejecutar<number>("account.move.send", "create", [valores], { context: contexto });
     await ejecutar("account.move.send", "action_send_and_print", [[id]], { context: contexto });
+    return true;
   }
+  return false;
 }
+
+/** El reporte de la factura de Odoo: el de "Imprimir". La localización lo hereda, con su QR. */
+const REPORTE_FACTURA = "account.report_invoice";
+
+const motivo = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * El PDF del comprobante publicado, tal como lo arma Odoo (con el QR y los datos
- * de SUNAT): el que ya tiene guardado o, si no tiene, uno que se le pide generar.
+ * de SUNAT). Se prueba, en orden:
+ *
+ *   1. el que Odoo ya tiene guardado;
+ *   2. "Imprimir": el reporte de la factura, entrando como el usuario de la
+ *      integración (solo con su contraseña, no con una API key);
+ *   3. "Enviar e imprimir" en modo Descargar, que lo genera y lo guarda.
+ *
+ * Si nada sirve, el error dice qué pasó en cada paso.
  */
 export async function pdfDeFactura(facturaId: number): Promise<PdfFactura> {
   const [fila] = await leerFacturas([facturaId]);
@@ -353,16 +386,31 @@ export async function pdfDeFactura(facturaId: number): Promise<PdfFactura> {
   if (fila.state !== "posted") throw new ErrorOdoo("El comprobante no está publicado en Odoo.");
   const nombre = texto(fila.name) ?? `#${facturaId}`;
 
-  let pdf = await pdfGuardado(facturaId);
-  if (!pdf) {
-    await generarPdf(facturaId);
-    pdf = await pdfGuardado(facturaId);
-  }
-  if (!pdf) {
-    throw new ErrorOdoo(
-      "Odoo todavía no tiene el PDF de este comprobante. Ábrelo en Odoo y descárgalo una vez; luego vuelve a intentarlo aquí.",
-    );
-  }
-  return { nombre, pdf };
-}
+  const guardado = await pdfGuardado(facturaId);
+  if (guardado) return { nombre, pdf: guardado };
 
+  const fallos: string[] = [];
+
+  try {
+    const impreso = await descargarReporte(REPORTE_FACTURA, facturaId);
+    if (impreso && esPdf(impreso)) return { nombre, pdf: impreso };
+    fallos.push(impreso ? "Imprimir no devolvió un PDF" : "Imprimir necesita la contraseña del usuario de Odoo, no una API key");
+  } catch (e) {
+    fallos.push(`Imprimir: ${motivo(e)}`);
+  }
+
+  try {
+    if (await generarConAsistente(facturaId)) {
+      const generado = await pdfGuardado(facturaId);
+      if (generado) return { nombre, pdf: generado };
+      fallos.push("Enviar e imprimir terminó sin dejar el PDF en la factura");
+    } else {
+      fallos.push("este Odoo no tiene el asistente de Enviar e imprimir");
+    }
+  } catch (e) {
+    fallos.push(`Enviar e imprimir: ${motivo(e)}`);
+  }
+
+  console.error(`[odoo] PDF del comprobante ${facturaId}:`, fallos.join(" | "));
+  throw new ErrorOdoo(`Odoo no generó el PDF de ${nombre}. ${fallos.join(". ")}.`);
+}
