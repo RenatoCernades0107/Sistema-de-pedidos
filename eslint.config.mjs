@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Motor CAD en Python: su .venv trae JS de terceros.
     "cad/**",
+    // La tienda online es otra app (con su propio eslint): ver `tienda/`.
+    "tienda/**",
   ]),
   {
     // Los scripts de `scripts/` los corre Node a mano, fuera del bundle: son CJS

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="60mm" viewBox="0 0 80 60">
+  <!-- Archivo de ejemplo para la demo de corte láser (Plexiacril). -->
+  <rect x="2" y="2" width="76" height="56" rx="8" ry="8"/>
+  <circle cx="11" cy="11" r="3"/>
+  <path d="M48 12 L52.7 23.5 L65 24.3 L55.6 32.2 L58.6 44.2 L48 37.6 L37.4 44.2 L40.4 32.2 L31 24.3 L43.3 23.5 Z"/>
+</svg>
