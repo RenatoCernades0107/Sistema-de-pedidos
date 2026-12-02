@@ -14,7 +14,7 @@ import { leerCorte } from "./cortes/guardado";
 import { confirmarEnOdoo } from "./cotizaciones-servidor";
 import { mensajeDeError } from "./errores";
 import { cancelarPedidoDeVenta, validarEntrega } from "./odoo/entregas";
-import { emitirFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
+import { emitirFactura, pdfDeFactura, type PdfFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { cantidadesParaDescontar, type LineaDePedido, type OdooDePedido } from "./pedido-lineas";
 import {
@@ -269,4 +269,22 @@ export async function facturarPedido(
   return resultado.ok
     ? { ok: true, nombre: resultado.nombre, direccionRellenada: resultado.direccionRellenada }
     : resultado;
+}
+
+/**
+ * El PDF del comprobante emitido de un pedido, tal como lo arma Odoo. Lee la
+ * factura con la sesión de quien lo pide: `odoo_de_pedido` solo responde a un
+ * rol con sesión.
+ */
+export async function pdfComprobanteDePedido(
+  codigo: string,
+): Promise<{ ok: true; comprobante: PdfFactura } | { ok: false; error: string; estado: number }> {
+  if (!odooConfigurado()) return { ok: false, error: ODOO_NO_CONFIGURADO, estado: 503 };
+  const odoo = await leerOdooDePedido(codigo);
+  if (!odoo?.facturaId) return { ok: false, error: "Este pedido no tiene un comprobante emitido desde la app.", estado: 404 };
+  try {
+    return { ok: true, comprobante: await pdfDeFactura(odoo.facturaId) };
+  } catch (e) {
+    return { ok: false, error: mensaje(e, "pdf comprobante"), estado: 502 };
+  }
 }

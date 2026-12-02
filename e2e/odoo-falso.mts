@@ -147,6 +147,9 @@ function sembrar() {
     "stock.backorder.confirmation": [] as Registro[],
     "account.move": [] as Registro[],
     "sale.advance.payment.inv": [] as Registro[],
+    // Los PDF de los comprobantes, y el asistente de "Enviar e imprimir" (18+) que los genera.
+    "ir.attachment": [] as Registro[],
+    "account.move.send.wizard": [] as Registro[],
     // Como en Odoo: un plazo es una o varias líneas, cada una a tantos días.
     "account.payment.term": [
       { id: 1, name: "Pago inmediato", line_ids: [1] },
@@ -177,6 +180,7 @@ function sembrar() {
       { id: 6, model: "purchase.order" },
       { id: 7, model: "l10n_latam.document.type" },
       { id: 8, model: "account.move" },
+      { id: 9, model: "account.move.send.wizard" },
     ] as Registro[],
     "ir.model.fields": [] as Registro[],
     "stock.lot": [] as Registro[],
@@ -232,7 +236,10 @@ const CAMPOS: Record<string, string[]> = {
   "account.move": [
     "name", "state", "move_type", "partner_id", "invoice_origin", "amount_total", "invoice_date", "invoice_date_due",
     "invoice_payment_term_id", "payment_state", "ref", "l10n_latam_document_type_id", "l10n_pe_edi_status",
+    "invoice_pdf_report_id",
   ],
+  "ir.attachment": ["name", "datas", "mimetype", "res_model", "res_id"],
+  "account.move.send.wizard": ["move_id", "sending_methods"],
   "account.payment.term": ["name", "line_ids"],
   "account.payment.term.line": ["nb_days"],
   "l10n_latam.document.type": ["code", "name"],
@@ -379,6 +386,8 @@ export async function crearOdooFalso(
   let datos = sembrar();
   let modo: Modo = null;
   let llamadas: Llamada[] = [];
+  /** Las facturas que el asistente de "Enviar e imprimir" habría mandado por correo. */
+  let correos: number[] = [];
   /** El `context` de la llamada en curso: `stock.quant` lo mira al crear. */
   let contextoActual: Record<string, unknown> | null = null;
   /** Los campos creados por `ir.model.fields`, por modelo. Se olvidan al reiniciar. */
@@ -746,6 +755,12 @@ export async function crearOdooFalso(
       return id;
     }
 
+    if (modelo === "account.move.send.wizard") {
+      const factura = (vals.move_id as number | undefined) ?? ((contextoActual ?? {}).active_ids as number[])?.[0];
+      t.push({ id, move_id: [factura, ""], sending_methods: vals.sending_methods ?? ["email"] });
+      return id;
+    }
+
     if (modelo === "stock.location") {
       const uso = String(vals.usage ?? "internal");
       t.push({ id, name: vals.name, usage: uso });
@@ -867,9 +882,11 @@ export async function crearOdooFalso(
           .map((r) => limpiar(elegir(r, kwargs.fields)));
       }
       case "search": {
+        const sentido = String(kwargs.order ?? "").trim() === "id desc" ? -1 : 1;
         const ids = deModelo()
           .filter(conActivos(modelo, (args[0] as unknown[]) ?? []))
-          .map((r) => r.id);
+          .map((r) => r.id)
+          .sort((a, b) => sentido * (a - b));
         return kwargs.limit ? ids.slice(0, Number(kwargs.limit)) : ids;
       }
       case "search_count":
@@ -971,6 +988,24 @@ export async function crearOdooFalso(
           r.write_date = ahora();
         }
         return true;
+      }
+      case "action_send_and_print": {
+        if (modelo !== "account.move.send.wizard") break;
+        if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+        for (const w of tabla(modelo).filter((r) => (args[0] as number[]).includes(r.id))) {
+          const factura = tabla("account.move").find((f) => f.id === valorDe(w, "move_id"));
+          if (!factura) continue;
+          // Lo que hay que vigilar: que la app no le mande un correo al cliente sin querer.
+          if ((w.sending_methods as string[]).includes("email")) correos.push(factura.id);
+          const adjuntos = tabla("ir.attachment");
+          const idAdjunto = siguienteId(adjuntos);
+          adjuntos.push({
+            id: idAdjunto, name: `${factura.name}.pdf`, mimetype: "application/pdf", res_model: "account.move",
+            res_id: factura.id, datas: Buffer.from(`%PDF-1.4 falso ${factura.name}`).toString("base64"),
+          });
+          factura.invoice_pdf_report_id = [idAdjunto, `${factura.name}.pdf`];
+        }
+        return { type: "ir.actions.act_url" };
       }
       case "create_invoices": {
         if (modelo !== "sale.advance.payment.inv") break;
@@ -1382,6 +1417,8 @@ export async function crearOdooFalso(
     partners: datos["res.partner"],
     productos: datos["product.product"],
     facturas: datos["account.move"],
+    adjuntos: datos["ir.attachment"],
+    correos,
     ordenes: datos["sale.order"].map((o): Registro & { lineas: Registro[]; entregas: EntregaFalsa[] } => ({
       ...o,
       lineas: datos["sale.order.line"].filter((l) => (o.order_line as number[]).includes(l.id)),
@@ -1447,6 +1484,7 @@ export async function crearOdooFalso(
         reiniciarUbicaciones();
         modo = null;
         llamadas = [];
+        correos = [];
         extras = {};
         return json(res, 200, { ok: true });
       }
@@ -1484,6 +1522,7 @@ export async function crearOdooFalso(
       reiniciarUbicaciones();
       modo = null;
       llamadas = [];
+      correos = [];
       extras = {};
     },
     cerrar: () => new Promise<void>((resolver) => servidor.close(() => resolver())),
