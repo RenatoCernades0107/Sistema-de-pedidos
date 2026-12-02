@@ -41,6 +41,9 @@ import { opcionesDe } from "@/lib/configurador/motor";
 import { VisorPieza } from "@/components/visor-2d/visor-pieza";
 import { CampoPaso } from "./campo-paso";
 import { PlanchasOptimizadas, type InfoPieza } from "./planchas-optimizadas";
+import type { Problema } from "@/lib/configurador/tipos";
+import { useCotizacionServidor } from "@/lib/laser/usar-cotizacion";
+import { piezasParaCotizar } from "@/lib/laser/cotizar";
 
 const COLORES = ["#1f15c4", "#c2410c", "#15803d", "#be185d", "#0e7490", "#7c3aed", "#a16207"];
 const OPCIONES_INICIALES: Valores = { lados: 6, tipoTriangulo: "isosceles", radioEsquinas: 0, perforaciones: false, diametroPerforacion: 5, margenPerforacion: 12 };
@@ -68,7 +71,11 @@ function nuevoGrupo(figura: string, filas?: Grupo["filas"], id = nuevoId()): Gru
   };
 }
 
-export function EditorLote({ materiales }: { materiales: Material[] }) {
+/**
+ * `servidor`: el precio y el acomodo los calcula el sistema (datos reales). Si
+ * no, se calculan en el navegador con las reglas de demostración.
+ */
+export function EditorLote({ materiales, servidor = false }: { materiales: Material[]; servidor?: boolean }) {
   const ctx = useMemo(() => ({ materiales }), [materiales]);
   const router = useRouter();
   const params = useSearchParams();
@@ -113,11 +120,21 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
   const piezasDiferidas = useDeferredValue(piezas);
   const comunDiferido = useDeferredValue(comun);
   const precio = useMemo(() => precioDeLote(piezasDiferidas, comunDiferido, ctx), [piezasDiferidas, comunDiferido, ctx]);
-  const calculando = piezasDiferidas !== piezas || comunDiferido !== comun;
+  const aCotizar = useMemo(() => piezasParaCotizar(piezas, comun), [piezas, comun]);
+  const srv = useCotizacionServidor(
+    servidor,
+    { material: String(comun.material), espesor: Number(comun.espesor), color: String(comun.color), piezas: aCotizar.piezas },
+    aCotizar.ids,
+  );
+  const calculando = servidor ? srv.cargando : piezasDiferidas !== piezas || comunDiferido !== comun;
   const { porPieza, generales } = useMemo(() => problemasLote(piezas, comun, ctx), [piezas, comun, ctx]);
-  const porOpt = useMemo(() => problemasOptimizacion(precio.optimizacion), [precio.optimizacion]);
+  const porOpt = useMemo(() => (servidor ? {} : problemasOptimizacion(precio.optimizacion)), [servidor, precio.optimizacion]);
   const problemasDe = (id: string) => [...(porPieza[id] ?? []), ...(porOpt[id] ?? [])];
-  const todos = [...generales, ...piezas.flatMap((p) => problemasDe(p.id))];
+  const delServidor: Problema[] = servidor && srv.problema && !srv.cargando ? [{ nivel: "error", mensaje: srv.problema }] : [];
+  const todos = [...generales, ...delServidor, ...piezas.flatMap((p) => problemasDe(p.id))];
+  /** Lo que se muestra como total: el del sistema o el de demostración. */
+  const total = servidor ? (srv.cotizacion?.total ?? 0) : precio.total;
+  const sinPrecio = servidor && !srv.listo;
   const conErrores = hayErrores(todos);
   const revision = todos.filter((p) => p.nivel === "revision");
   const color = colorDe({ ...comun }, ctx);
@@ -221,7 +238,7 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
       })(),
       proceso: "corte-laser",
       cantidad: editando?.cantidad ?? 1,
-      precioUnitario: precio.total,
+      precioUnitario: servidor ? srv.cotizacion!.total : precio.total,
       precioEstimado: false,
       requiereRevision: revision.length > 0,
       motivoRevision: revision[0]?.mensaje,
@@ -233,7 +250,7 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
     };
   }
   function alCarrito() {
-    if (conErrores) return;
+    if (conErrores || sinPrecio) return;
     if (editando) {
       reemplazarLinea(editando.id, construirLinea(editando.id));
       toast.success("Lista de corte actualizada en el carrito");
@@ -243,17 +260,17 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
     const linea = construirLinea(nuevoId());
     agregarLinea(linea);
     toast.success("Lista de corte agregada al carrito", {
-      description: `${linea.configuracion?.piezas?.reduce((s, p) => s + Number(p.valores.cantidad), 0)} piezas · ${soles(linea.precioUnitario)} · precio demo`,
+      description: `${linea.configuracion?.piezas?.reduce((s, p) => s + Number(p.valores.cantidad), 0)} piezas · ${soles(linea.precioUnitario)}${servidor ? "" : " · precio demo"}`,
       action: { label: "Ver carrito", onClick: () => router.push("/carrito") },
     });
   }
   function cotizar() {
-    if (conErrores) return;
+    if (conErrores || sinPrecio) return;
     fijarBorradorCotizacion([construirLinea(nuevoId())]);
     router.push("/cotizacion?origen=configurador");
   }
 
-  const o = precio.optimizacion;
+  const o = servidor ? srv.optimizacion : precio.optimizacion;
   const espesorParam = piezaLaser.parametros.find((p) => p.id === "espesor")!;
   const colorParam = piezaLaser.parametros.find((p) => p.id === "color")!;
   const vComun = { ...base, ...comun };
@@ -293,7 +310,9 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
             </div>
           </div>
           <p className="mt-2 hidden text-xs text-muted-foreground lg:block">
-            Acomodo calculado con el optimizador de cortes (cada pieza ocupa su rectángulo envolvente). El equipo técnico valida la geometría antes de cortar.
+            {servidor
+              ? "Precio y acomodo calculados por nuestro sistema de cortes (cada pieza ocupa su rectángulo envolvente). El equipo técnico valida la geometría antes de cortar."
+              : "Acomodo calculado con el optimizador de cortes (cada pieza ocupa su rectángulo envolvente). El equipo técnico valida la geometría antes de cortar."}
           </p>
         </div>
 
@@ -368,7 +387,7 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
                       const p = piezas.find((x) => x.id === f.id)!;
                       const v = valoresPieza(p, comun, ctx);
                       const errores = problemasDe(f.id).filter((x) => x.nivel === "error");
-                      const lp = precio.piezas.find((x) => x.id === f.id);
+                      const lp = servidor ? undefined : precio.piezas.find((x) => x.id === f.id);
                       const esUltima = gi === grupos.length - 1 && fi === g.filas.length - 1;
                       return (
                         <li key={f.id} className={cn("rounded-xl p-2 transition-colors", sel === f.id ? "bg-primary-soft/50" : "hover:bg-muted/50")} onFocusCapture={() => setSel(f.id)} onClick={() => setSel(f.id)}>
@@ -511,6 +530,23 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
 
           {/* 3. Resumen */}
           <div id="resumen" className={cn("flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-card", calculando && "opacity-70")} aria-live="polite">
+{servidor ? (
+            <ul className="flex flex-col gap-1.5 text-sm">
+              <li className="text-muted-foreground">
+                {precio.totalPiezas} pieza{precio.totalPiezas === 1 ? "" : "s"} ({piezas.length} medida{piezas.length === 1 ? "" : "s"})
+              </li>
+              <li className="flex justify-between gap-3">
+                <span className="text-muted-foreground">
+                  Material{o && o.planchas.length > 0 && <>: {resumenPlanchas(o.planchas.map((p) => p.cobro.nombre))} de {o.plancha.ancho} × {o.plancha.alto} cm</>}
+                </span>
+                <span className="tabular-nums">{srv.cotizacion ? soles(srv.cotizacion.material) : "—"}</span>
+              </li>
+              <li className="flex justify-between gap-3">
+                <span className="text-muted-foreground">Corte láser</span>
+                <span className="tabular-nums">{srv.cotizacion ? soles(srv.cotizacion.servicio) : "—"}</span>
+              </li>
+            </ul>
+            ) : (
             <ul className="flex flex-col gap-1.5 text-sm">
               <li className="flex justify-between gap-3">
                 <span className="text-muted-foreground">
@@ -542,10 +578,11 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
                 </li>
               )}
             </ul>
+            )}
             <div className="flex items-end justify-between gap-4 border-t border-border pt-3">
               <div>
                 <p className="text-xs text-muted-foreground">Total · IGV incluido</p>
-                <p className={cn("text-3xl font-semibold tracking-tight tabular-nums", conErrores && "text-muted-foreground line-through decoration-1")}>{soles(precio.total)}</p>
+                <p className={cn("text-3xl font-semibold tracking-tight tabular-nums", conErrores && "text-muted-foreground line-through decoration-1")}>{servidor && !srv.cotizacion ? "Calculando…" : soles(total)}</p>
                 <p className="text-xs text-muted-foreground" suppressHydrationWarning>
                   Listo aprox. el {fechaEntrega(precio.plazoDias)}
                 </p>
@@ -553,13 +590,15 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
               <SelloDemo className="mb-1.5" />
             </div>
             <div className="flex flex-col gap-2">
-              <Boton tamano="lg" onClick={accionPrincipal} disabled={conErrores}>
+              <Boton tamano="lg" onClick={accionPrincipal} disabled={conErrores || sinPrecio}>
                 {revision.length ? <FileQuestion /> : <ShoppingBag />} {revision.length ? "Solicitar cotización" : editando ? "Guardar cambios en el carrito" : "Agregar al carrito"}
               </Boton>
-              <Boton tamano="lg" variante="secundario" onClick={revision.length ? alCarrito : cotizar} disabled={conErrores}>
+              <Boton tamano="lg" variante="secundario" onClick={revision.length ? alCarrito : cotizar} disabled={conErrores || sinPrecio}>
                 {revision.length ? <ShoppingBag /> : <FileQuestion />} {revision.length ? "Agregar al carrito para cotizar" : "Solicitar cotización formal"}
               </Boton>
-              {conErrores && <p className="text-center text-xs text-danger">Hay medidas por corregir (marcadas en rojo).</p>}
+              {conErrores && (
+                <p className="text-center text-xs text-danger">{delServidor[0]?.mensaje ?? "Hay medidas por corregir (marcadas en rojo)."}</p>
+              )}
             </div>
           </div>
         </div>
@@ -572,9 +611,9 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
             <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               {precio.totalPiezas} piezas <SelloDemo className="px-1 text-[9px]" />
             </span>
-            <span className={cn("text-lg leading-tight font-semibold tabular-nums", conErrores && "text-muted-foreground line-through")}>{soles(precio.total)}</span>
+            <span className={cn("text-lg leading-tight font-semibold tabular-nums", conErrores && "text-muted-foreground line-through")}>{servidor && !srv.cotizacion ? "…" : soles(total)}</span>
           </a>
-          <Boton onClick={accionPrincipal} disabled={conErrores} className="h-11">
+          <Boton onClick={accionPrincipal} disabled={conErrores || sinPrecio} className="h-11">
             {revision.length ? <FileQuestion /> : <ShoppingBag />} {revision.length ? "Cotizar" : editando ? "Guardar" : "Agregar"}
           </Boton>
         </div>

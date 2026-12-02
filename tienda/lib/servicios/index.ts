@@ -6,14 +6,17 @@ import "server-only";
  * llegarán al navegador.
  *
  * TIENDA_FUENTE_DATOS:
- *   mock  → datos de demostración (única opción en la Fase 0)
- *   api   → API del sistema administrativo (Fase 1, pendiente)
+ *   mock  → datos de demostración
+ *   api   → catálogo, precios y cotización de corte del sistema administrativo
+ *           (TIENDA_API_URL + TIENDA_API_KEY). Pedidos y cotizaciones siguen
+ *           siendo de demostración hasta las Fases 2–3.
  */
 
 import { CATEGORIAS_VISIBLES } from "@/lib/config/modulos";
 import type { ServicioCatalogo, Servicios } from "./tipos";
 import { catalogoMock, materialesMock } from "./mock/catalogo";
-import { cotizacionesMock, pedidosMock, preciosMock } from "./mock/comercial";
+import { cotizacionesDemo, cotizacionesMock, pedidosDemo, pedidosMock, preciosMock } from "./mock/comercial";
+import { cortesApi, materialesApi, preciosApi } from "./api";
 
 /** Filtra el catálogo según los módulos visibles (ver `lib/config/modulos.ts`). */
 function soloVisibles(c: ServicioCatalogo): ServicioCatalogo {
@@ -37,10 +40,24 @@ function soloVisibles(c: ServicioCatalogo): ServicioCatalogo {
   };
 }
 
+export function fuenteDatos(): "mock" | "api" {
+  const f = process.env.TIENDA_FUENTE_DATOS ?? "mock";
+  if (f !== "mock" && f !== "api") throw new Error(`TIENDA_FUENTE_DATOS=${f} no existe. Usa "mock" o "api".`);
+  return f;
+}
+
 function crear(): Servicios {
-  const fuente = process.env.TIENDA_FUENTE_DATOS ?? "mock";
-  if (fuente !== "mock") {
-    throw new Error(`TIENDA_FUENTE_DATOS=${fuente} aún no está implementado (Fase 1). Usa "mock".`);
+  const fuente = fuenteDatos();
+  if (fuente === "api") {
+    return {
+      // Lo que no viene del sistema (terminados, accesorios) está oculto en esta etapa.
+      catalogo: soloVisibles(catalogoMock),
+      materiales: materialesApi,
+      precios: preciosApi,
+      pedidos: pedidosDemo(preciosApi),
+      cotizaciones: cotizacionesDemo(preciosApi),
+      cortes: cortesApi,
+    };
   }
   return {
     catalogo: soloVisibles(catalogoMock),
@@ -48,6 +65,7 @@ function crear(): Servicios {
     precios: preciosMock,
     pedidos: pedidosMock,
     cotizaciones: cotizacionesMock,
+    cortes: null,
   };
 }
 

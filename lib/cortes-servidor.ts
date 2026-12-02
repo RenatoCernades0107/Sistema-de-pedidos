@@ -84,7 +84,7 @@ const COLUMNAS = `
   formatos_plancha ( id, codigo_odoo, ancho_cm, largo_cm, por_verificar, nota, activo )
 `;
 
-/** Sin las columnas de la tienda online: para una base a la que aún no llegó la migración `20270103000100`. */
+/** Sin las columnas de la tienda online: para una base a la que aún no llegó la migración `20270104000100`. */
 const COLUMNAS_SIN_TIENDA = `
   id, material, variante, detalle, espesor_mm, rotable, sobrantes_activo,
   formatos_plancha ( id, codigo_odoo, ancho_cm, largo_cm, por_verificar, nota, activo )

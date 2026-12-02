@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { servicios } from "@/lib/servicios";
+import { SinMateriales } from "@/components/laser/sin-materiales";
 import { Migas } from "@/components/catalogo/migas";
 import { CargaArchivo } from "@/components/laser/carga-archivo";
 
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "Corte láser: sube tu diseño" };
 
 export default async function Pagina() {
   const materiales = await servicios.materiales.materiales();
+  if (!materiales.some((m) => m.laser.compatible)) return <SinMateriales />;
   return (
     <>
       <Migas items={[{ href: "/corte-laser", etiqueta: "Corte láser" }, { etiqueta: "Sube tu diseño" }]} />
@@ -15,7 +17,7 @@ export default async function Pagina() {
         <p className="mt-2 mb-6 max-w-2xl text-muted-foreground">
           Recomendamos DXF o SVG con contornos cerrados y a escala real. Analizamos el archivo para mostrarte la vista previa, las medidas, la longitud de corte y un precio estimado sujeto a revisión técnica.
         </p>
-        <CargaArchivo materiales={materiales} />
+        <CargaArchivo materiales={materiales} servidor={servicios.cortes !== null} />
       </div>
     </>
   );

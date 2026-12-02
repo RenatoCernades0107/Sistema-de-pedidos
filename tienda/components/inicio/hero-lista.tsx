@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import type { Material, Valores } from "@/lib/dominio/tipos";
+import type { Valores } from "@/lib/dominio/tipos";
+import { MATERIALES } from "@/lib/servicios/mock/datos/materiales";
 import { valoresIniciales } from "@/lib/configurador/motor";
 import { piezaLaser } from "@/lib/configurador/plantillas/pieza-laser";
 import { geometriaPieza } from "@/lib/configurador/plantillas/pieza-laser-geometria";
@@ -14,14 +15,18 @@ const EJEMPLO: Valores[] = [
   { figura: "rectangulo", ancho: 300, alto: 200, radioEsquinas: 10, perforaciones: true, patron: "esquinas-4", diametroPerforacion: 5, margenPerforacion: 12, cantidad: 2 },
 ];
 
-/** Tarjeta del héroe: una lista de cortes de ejemplo, con precio calculado por las mismas reglas del editor. */
-export function HeroLista({ materiales }: { materiales: Material[] }) {
-  const ctx = { materiales };
+/**
+ * Tarjeta del héroe: una lista de cortes de ejemplo. Es una ilustración: usa
+ * los materiales de demostración. El precio solo se muestra en modo demo; con
+ * datos reales (`conPrecio=false`) no se inventa uno.
+ */
+export function HeroLista({ conPrecio = true }: { conPrecio?: boolean }) {
+  const ctx = { materiales: MATERIALES };
   const base = valoresIniciales(piezaLaser, ctx);
   const comun = soloComunes(base);
   const piezas = EJEMPLO.map((v, i) => ({ id: String(i), valores: sinComunes(valoresIniciales(piezaLaser, ctx, v)) }));
   const precio = precioDeLote(piezas, comun, ctx);
-  const color = materiales[0].colores[0].hex;
+  const color = MATERIALES[0].colores[0].hex;
   return (
     <div className="overflow-hidden rounded-3xl border border-white/10 bg-white text-foreground shadow-2xl">
       <div className="flex items-center justify-between border-b border-border px-5 py-3">
@@ -49,15 +54,24 @@ export function HeroLista({ materiales }: { materiales: Material[] }) {
               <span className="truncate text-muted-foreground">
                 <b className="font-mono text-foreground">{String.fromCharCode(65 + i)}</b> · {Number(v.cantidad)} × {nombrePieza(v, "cm")}
               </span>
-              <span className="tabular-nums">{soles(precio.piezas[i].subtotal)}</span>
+              {conPrecio && <span className="tabular-nums">{soles(precio.piezas[i].subtotal)}</span>}
             </li>
           );
         })}
       </ul>
       <div className="flex items-center justify-between gap-4 border-t border-border px-5 py-4">
         <div>
-          <p className="text-[11px] text-muted-foreground">{precio.totalPiezas} piezas · IGV incl. · precio demo</p>
-          <p className="text-xl font-semibold tabular-nums">{soles(precio.total)}</p>
+          {conPrecio ? (
+            <>
+              <p className="text-[11px] text-muted-foreground">{precio.totalPiezas} piezas · IGV incl. · precio demo</p>
+              <p className="text-xl font-semibold tabular-nums">{soles(precio.total)}</p>
+            </>
+          ) : (
+            <>
+              <p className="text-[11px] text-muted-foreground">{precio.totalPiezas} piezas</p>
+              <p className="text-base font-semibold">Precio al instante</p>
+            </>
+          )}
         </div>
         <Link href="/corte-laser/figuras" className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-white hover:bg-primary/90">
           Armar la mía <ArrowRight className="size-4" />

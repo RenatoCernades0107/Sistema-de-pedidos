@@ -22,6 +22,7 @@ import type {
   TipoProducto,
   VariantePlancha,
 } from "@/lib/dominio/tipos";
+import type { PiezaCorteApi, RespuestaCotizarApi } from "./api/contrato";
 
 export interface FiltroProductos {
   q?: string;
@@ -88,10 +89,25 @@ export interface ServicioCotizaciones {
   crear(s: SolicitudNuevaCotizacion): Promise<Resultado<SolicitudCotizacion>>;
 }
 
+export interface SolicitudCorte {
+  /** Ids de la tienda (los del `Material` y su `Color`). */
+  material: string;
+  espesor: number;
+  color: string;
+  piezas: PiezaCorteApi[];
+}
+
+export interface ServicioCortes {
+  /** Cotiza con el cálculo del sistema (acomodo, fracción cobrada, tarifa del láser). */
+  cotizar(s: SolicitudCorte): Promise<RespuestaCotizarApi>;
+}
+
 export interface Servicios {
   catalogo: ServicioCatalogo;
   materiales: ServicioMateriales;
   precios: ServicioPrecios;
   pedidos: ServicioPedidos;
   cotizaciones: ServicioCotizaciones;
+  /** `null` con datos de demostración: el editor calcula en el navegador. */
+  cortes: ServicioCortes | null;
 }
