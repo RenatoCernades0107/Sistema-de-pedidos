@@ -6,7 +6,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Plus } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { esquemaFormAbono } from "@/lib/esquemas";
+import { esquemaFormAbono, pideCuenta } from "@/lib/esquemas";
+import { cuentaPorDefecto, tituloCuentaCobro, type CuentaCobro } from "@/lib/cuentas-bancarias";
+import { SelectorCuentaCobro } from "@/components/selector-cuenta-cobro";
 import { METODOS, saldoDe, type MetodoPago, type Pedido } from "@/lib/dominio";
 import { money } from "@/lib/formato";
 import { Button } from "@/components/ui/button";
@@ -30,7 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export function RegistrarAbono({ pedido: p }: { pedido: Pedido }) {
+export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cuentas?: CuentaCobro[] }) {
   const { registrarAbono, pendiente } = useStore();
   const [abierto, setAbierto] = useState(false);
   const saldo = saldoDe(p);
@@ -43,16 +45,22 @@ export function RegistrarAbono({ pedido: p }: { pedido: Pedido }) {
   const form = useForm<Campos>({
     resolver: zodResolver(esquema),
     mode: "onTouched",
-    defaultValues: { monto: "" as unknown as number, metodo: "efectivo" },
+    defaultValues: { monto: "" as unknown as number, metodo: "efectivo", cuentaId: null },
   });
 
   const abrir = (v: boolean) => {
-    if (v) form.reset({ monto: "" as unknown as number, metodo: "efectivo" });
+    if (v) form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null });
     setAbierto(v);
   };
 
   const guardar = form.handleSubmit(async (v) => {
-    const resultado = await registrarAbono(p.codigo, Number(v.monto), v.metodo as MetodoPago);
+    const cuenta = v.metodo === "efectivo" ? undefined : cuentas.find((c) => c.id === v.cuentaId);
+    const resultado = await registrarAbono(
+      p.codigo,
+      Number(v.monto),
+      v.metodo as MetodoPago,
+      cuenta ? { id: cuenta.id, titulo: tituloCuentaCobro(cuenta) } : null,
+    );
     if (resultado.ok) setAbierto(false);
   });
 
@@ -124,7 +132,12 @@ export function RegistrarAbono({ pedido: p }: { pedido: Pedido }) {
           <Campo label="Método de pago" requerido>
             <Select
               value={form.watch("metodo")}
-              onValueChange={(v) => v && form.setValue("metodo", v as MetodoPago)}
+              onValueChange={(v) => {
+                if (!v) return;
+                form.setValue("metodo", v as MetodoPago);
+                // Yape / Plin trae su cuenta; al cambiar de método, la de antes no vale.
+                form.setValue("cuentaId", cuentaPorDefecto(cuentas, v), { shouldValidate: form.formState.isSubmitted });
+              }}
             >
               <SelectTrigger className="w-full">
                 <SelectValue>{METODOS[form.watch("metodo") as MetodoPago]}</SelectValue>
@@ -138,6 +151,16 @@ export function RegistrarAbono({ pedido: p }: { pedido: Pedido }) {
               </SelectContent>
             </Select>
           </Campo>
+
+          {form.watch("metodo") !== "efectivo" && (
+            <SelectorCuentaCobro
+              cuentas={cuentas}
+              valor={form.watch("cuentaId") ?? null}
+              onChange={(id) => form.setValue("cuentaId", id, { shouldValidate: true })}
+              error={form.formState.errors.cuentaId?.message}
+              opcional={!pideCuenta(form.watch("metodo") as MetodoPago)}
+            />
+          )}
 
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />} nativeButton>

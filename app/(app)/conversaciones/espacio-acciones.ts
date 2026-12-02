@@ -19,6 +19,7 @@ import { exigirConversaciones } from "@/lib/sesion";
 import { tokenSeguimiento } from "@/lib/compartir-servidor";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { cargarCatalogoTerminados } from "@/lib/terminados-servidor";
+import { cargarCuentasCobro } from "@/lib/cuentas-bancarias-servidor";
 import { responderComoAsesor } from "./acciones";
 import { esquemaAdjuntosAsesor } from "@/lib/agente-whatsapp/adjuntos-asesor";
 
@@ -101,11 +102,11 @@ export async function abrirFormularioWhatsApp(conversacionId: string, tipo: "ped
     const registro = accion === "pedido"
       ? abrirBorradorWhatsApp(id, "pedido").then((borrador) => ({ tipo: "pedido" as const, borrador }))
       : abrirBorradorWhatsApp(id, "cotizacion").then((borrador) => ({ tipo: "cotizacion" as const, borrador }));
-    const [catalogo, config, terminados, formulario] = await Promise.all([
+    const [catalogo, config, terminados, formulario, cuentasCobro] = await Promise.all([
       cargarCatalogoPlanchas(true), cargarConfigCortes(), cargarCatalogoTerminados(true),
-      registro,
+      registro, cargarCuentasCobro().catch(() => []),
     ]);
-    return { ok: true as const, catalogo, config, terminados, diseno, usuarioId: perfil.id, ...formulario };
+    return { ok: true as const, catalogo, config, terminados, diseno, usuarioId: perfil.id, cuentasCobro, ...formulario };
   } catch (e) {
     return fallo(e);
   }

@@ -133,6 +133,24 @@ export async function retirarCuentaBancaria(entrada: unknown): Promise<Resultado
 const esquemaMostrar = z.object({ id: z.uuid(), mostrar: z.boolean() });
 
 /**
+ * Elige la cuenta a la que va Yape / Plin (`null`: ninguna). Los abonos por Yape
+ * / Plin se registran en Odoo en el diario de esa cuenta. Tampoco pide
+ * contraseña: no cambia ningún número ni a dónde pagan los clientes.
+ */
+export async function elegirCuentaYapePlin(entrada: unknown): Promise<Resultado> {
+  await exigirAdmin();
+  const datos = z.object({ id: z.uuid().nullable() }).safeParse(entrada);
+  if (!datos.success) return fallo("Los datos no son válidos.");
+
+  const supabase = await clienteServidor();
+  const { error } = await supabase.rpc("cuenta_yape_plin", { p_id: datos.data.id as string });
+  if (error) return fallo(mensajeDeError(error));
+
+  refresh();
+  return { ok: true };
+}
+
+/**
  * Elige si una cuenta sale en el PDF. No pide contraseña: ocultar o volver a
  * mostrar una cuenta ya vigente no cambia a dónde pueden pagar los clientes más
  * allá de lo ya aprobado (la base sigue exigiendo vigencia y que no esté retirada).

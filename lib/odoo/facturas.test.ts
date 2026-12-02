@@ -6,7 +6,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, CLAVE, USUARIO, crearOdooFalso } from "../../e2e/odoo-falso.mjs";
 import { cancelarPedidoDeVenta } from "./entregas";
-import { comprobanteDeOdoo, emitirFactura, hoyEnLima, sumarDias, textoOperacion } from "./facturas";
+import {
+  comprobanteDeOdoo,
+  DIRECCION_DE_RELLENO,
+  emitirFactura,
+  pdfDeFactura,
+  hoyEnLima,
+  sumarDias,
+  textoOperacion,
+} from "./facturas";
 import { confirmarPedidoDeVenta, crearPedidoDeVenta } from "./pedidos-venta";
 import { reiniciarCacheOdoo } from "./rpc";
 
@@ -125,6 +133,31 @@ describe("emitirFactura", () => {
     expect(odoo.estado().facturas[0].l10n_latam_document_type_id).toEqual([2, ""]);
   });
 
+  it("a un cliente sin dirección le pone '-' para emitirle la boleta", async () => {
+    const orderId = await venta();
+    odoo.fijarModo("exige-direccion");
+    const r = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    expect(r).toMatchObject({ direccionRellenada: true, yaEstaba: false });
+    expect(odoo.estado().partners.find((p) => p.id === 2)?.street).toBe(DIRECCION_DE_RELLENO);
+  });
+
+  it("no toca la dirección que el cliente ya tiene", async () => {
+    const orderId = await venta();
+    odoo.fijarModo("exige-direccion");
+    const cliente = odoo.estado().partners.find((p) => p.id === 2)!;
+    cliente.street = "Av. Arequipa 123";
+    const r = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    expect(r.direccionRellenada).toBe(false);
+    expect(cliente.street).toBe("Av. Arequipa 123");
+  });
+
+  it("en una factura no inventa la dirección: deja que Odoo lo diga", async () => {
+    const orderId = await venta();
+    odoo.fijarModo("exige-direccion");
+    await expect(emitirFactura({ orderId, ...datos })).rejects.toThrow(/debe de tener una dirección/);
+    expect(odoo.estado().partners.find((p) => p.id === 2)?.street).toBeUndefined();
+  });
+
   it("al contado lleva el pago inmediato", async () => {
     const orderId = await venta();
     const r = await emitirFactura({ orderId, ...datos, plazoDias: 0 });
@@ -155,5 +188,71 @@ describe("emitirFactura", () => {
     const orderId = await venta();
     await cancelarPedidoDeVenta(orderId);
     await expect(emitirFactura({ orderId, ...datos })).rejects.toThrow(/cancelada/);
+  });
+});
+
+describe("pdfDeFactura", () => {
+  const texto = (pdf: Uint8Array) => Buffer.from(pdf).toString();
+  const sinAsistente = () => {
+    const modelos = odoo.estado().modelos;
+    modelos.splice(modelos.findIndex((m) => m.model === "account.move.send.wizard"), 1);
+  };
+
+  it("lo imprime como el botón de Odoo, sin guardar ni enviar nada", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    const r = await pdfDeFactura(f.id);
+    expect(r.nombre).toBe(f.nombre);
+    expect(texto(r.pdf)).toBe(`%PDF-1.4 impreso ${f.nombre}`);
+    expect(odoo.estado().adjuntos).toHaveLength(0);
+    expect(odoo.estado().correos).toEqual([]);
+  });
+
+  it("con una API key, lo genera con Enviar e imprimir en modo Descargar, sin mandar correo", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    odoo.fijarModo("solo-api-key");
+    const r = await pdfDeFactura(f.id);
+    expect(texto(r.pdf)).toBe(`%PDF-1.4 falso ${f.nombre}`);
+    expect(odoo.estado().correos).toEqual([]);
+  });
+
+  it("usa el que Odoo ya tiene guardado, sin generar otro", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.fijarModo("solo-api-key");
+    await pdfDeFactura(f.id);
+    const r = await pdfDeFactura(f.id);
+    expect(texto(r.pdf)).toContain(f.nombre);
+    expect(odoo.estado().adjuntos).toHaveLength(1);
+  });
+
+  it("encuentra el PDF ligado a la factura aunque ella no lo apunte", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    // Como el `invoice_pdf_report_file` de la 17+: Odoo lo esconde de una búsqueda normal.
+    odoo.estado().adjuntos.push({
+      id: 50, name: "otro.pdf", mimetype: "application/pdf", res_model: "account.move", res_id: f.id,
+      res_field: "invoice_pdf_report_file", datas: Buffer.from("%PDF-1.7 guardado").toString("base64"),
+    });
+    expect(texto((await pdfDeFactura(f.id)).pdf)).toBe("%PDF-1.7 guardado");
+  });
+
+  it("no da el PDF de un comprobante sin publicar", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.estado().facturas[0].state = "draft";
+    await expect(pdfDeFactura(f.id)).rejects.toThrow(/no está publicado/);
+  });
+
+  it("si nada sirve, dice qué pasó en cada paso", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.fijarModo("solo-api-key");
+    sinAsistente();
+    const error = await pdfDeFactura(f.id).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/contraseña del usuario de Odoo, no una API key/);
+    expect((error as Error).message).toMatch(/no tiene el asistente/);
   });
 });

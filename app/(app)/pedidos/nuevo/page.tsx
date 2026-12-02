@@ -13,6 +13,7 @@ import { catalogoParaDiseno, plantillasDelMotor } from "@/lib/cad/pagina-servido
 import { NuevoPedidoForm, type DesdeCotizacion } from "@/components/nuevo-pedido-form";
 import { abrirBorrador } from "@/lib/borradores-servidor";
 import { AvisoBorradorVencido } from "@/components/borradores/aviso-borrador";
+import { cargarCuentasCobro } from "@/lib/cuentas-bancarias-servidor";
 
 /**
  * `/pedidos/nuevo` y, con `?cotizacion=<id>`, el mismo formulario con lo
@@ -61,12 +62,16 @@ export default async function Page({ searchParams }: PageProps<"/pedidos/nuevo">
   // de Odoo: así la primera búsqueda no espera la carga entera.
   after(() => calentarCatalogos());
   // Los productos terminados se diseñan con el motor CAD, como en /disenos.
-  const [catalogo, config, terminados, { plantillas, aviso }, planchas] = await Promise.all([
+  const [catalogo, config, terminados, { plantillas, aviso }, planchas, cuentasCobro] = await Promise.all([
     cargarCatalogoPlanchas(true),
     cargarConfigCortes(),
     cargarCatalogoTerminados(true),
     plantillasDelMotor(),
     catalogoParaDiseno(ROLES[perfil.rol].verPrecios),
+    cargarCuentasCobro().catch((e) => {
+      console.error("[pedidos] cuentas", e);
+      return [];
+    }),
   ]);
 
   return (
@@ -86,6 +91,7 @@ export default async function Page({ searchParams }: PageProps<"/pedidos/nuevo">
         costos: planchas.costos,
       }}
       desdeCotizacion={desde}
+      cuentasCobro={cuentasCobro}
     />
     </>
   );

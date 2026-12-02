@@ -66,7 +66,7 @@ export async function cargarPedidos(rol: Rol, usuarioId: string): Promise<Pedido
     permisos.verMontos
       ? supabase
           .from("pagos_pedido")
-          .select("pedido_id, monto, metodo, fecha, usuario")
+          .select("id, pedido_id, monto, metodo, fecha, usuario, cuenta, odoo_pago_id, error_odoo")
           .in("pedido_id", ids)
           .order("fecha", { ascending: true })
       : null,
@@ -165,10 +165,14 @@ export async function cargarPedidos(rol: Rol, usuarioId: string): Promise<Pedido
         lineaPosicion: a.linea_posicion,
       })),
       abonos: (porPedido.abonos.get(id) ?? []).map((a) => ({
+        id: a.id!,
         fecha: diaEnLima(a.fecha),
         monto: numero(a.monto),
         metodo: a.metodo!,
         usuario: a.usuario ?? "—",
+        cuenta: a.cuenta,
+        enOdoo: a.odoo_pago_id !== null,
+        errorOdoo: a.error_odoo,
       })),
       historial: (porPedido.historial.get(id) ?? []).map((h) => ({
         estado: h.estado!,

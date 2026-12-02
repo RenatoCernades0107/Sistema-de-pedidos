@@ -15,7 +15,19 @@
  * completa esa en vez de crear otra.
  */
 
-import { camposExistentes, ejecutar, ErrorOdoo, modeloExiste, registrarReinicio, texto } from "./rpc";
+import { comprobanteDeOdoo } from "./facturas-texto";
+import {
+  camposExistentes,
+  descargarReporte,
+  ejecutar,
+  ErrorOdoo,
+  idDe,
+  modeloExiste,
+  registrarReinicio,
+  texto,
+} from "./rpc";
+
+export { comprobanteDeOdoo };
 
 type Fila = Record<string, unknown>;
 
@@ -48,7 +60,17 @@ export interface FacturaOdoo {
 export type ResultadoFactura = FacturaOdoo & {
   /** Ya estaba publicada: no se tocó. */
   yaEstaba: boolean;
+  /** El cliente no tenía dirección y se le puso {@link DIRECCION_DE_RELLENO} para poder emitir la boleta. */
+  direccionRellenada?: boolean;
 };
+
+/**
+ * La dirección que se le pone a un cliente que no tiene ninguna para emitirle
+ * una boleta. SUNAT no pide la dirección en una boleta, pero la facturación
+ * electrónica de Odoo no publica un comprobante si el cliente no la tiene. A
+ * una persona natural (DNI) la app la crea sin dirección: RENIEC no la da.
+ */
+export const DIRECCION_DE_RELLENO = "-";
 
 /**
  * El campo de la factura donde va "banco · operación". Por defecto la
@@ -64,15 +86,6 @@ export function textoOperacion(banco: string | null, operacion: string | null): 
   const o = operacion?.trim();
   if (!b && !o) return null;
   return [b, o && `Op. ${o}`].filter(Boolean).join(" · ");
-}
-
-/**
- * El comprobante, sacado del número de Odoo. Odoo puede ponerle un prefijo
- * ("F F001-00000123"); de ahí se toma la serie y el correlativo, que es lo que
- * la app guarda. `null` si no tiene esa forma.
- */
-export function comprobanteDeOdoo(nombre: string | null | undefined): string | null {
-  return nombre?.match(/((?:[FB]|NV)\d{3}-\d{1,8})(?!\d)/)?.[1] ?? null;
 }
 
 /** Hoy en Lima, AAAA-MM-DD: la fecha de la factura. */
@@ -213,6 +226,22 @@ async function crearBorrador(orderId: number): Promise<number> {
 }
 
 /**
+ * Si el cliente del comprobante no tiene dirección, le pone
+ * {@link DIRECCION_DE_RELLENO}. Devuelve si la puso. Una dirección que ya tenga
+ * no se toca.
+ */
+async function rellenarDireccion(facturaId: number): Promise<boolean> {
+  if (!(await camposExistentes("res.partner", ["street"])).length) return false;
+  const [factura] = await ejecutar<Fila[]>("account.move", "read", [[facturaId]], { fields: ["partner_id"] });
+  const clienteId = Array.isArray(factura?.partner_id) ? (factura.partner_id[0] as number) : null;
+  if (!clienteId) return false;
+  const [cliente] = await ejecutar<Fila[]>("res.partner", "read", [[clienteId]], { fields: ["street"] });
+  if (!cliente || texto(cliente.street)?.trim()) return false;
+  await ejecutar("res.partner", "write", [[clienteId], { street: DIRECCION_DE_RELLENO }]);
+  return true;
+}
+
+/**
  * Emite la factura (o boleta) de una venta: la crea si no hay, le pone el tipo,
  * la fecha, el plazo y la operación, y la publica.
  */
@@ -248,11 +277,140 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
   }
 
   await ejecutar("account.move", "write", [[facturaId], valores]);
+  const direccionRellenada = datos.tipo === "boleta" && (await rellenarDireccion(facturaId));
   await ejecutar("account.move", "action_post", [[facturaId]]);
 
   const [fila] = await leerFacturas([facturaId]);
   if (!fila) throw new ErrorOdoo("La factura ya no existe en Odoo.");
   if (fila.state !== "posted") throw new ErrorOdoo("Odoo no publicó la factura. Revísala en Odoo.");
-  return { ...deFila(fila), yaEstaba: false };
+  return { ...deFila(fila), yaEstaba: false, direccionRellenada };
 }
 
+
+/* ── El PDF del comprobante ───────────────────────────────────────────────── */
+
+export interface PdfFactura {
+  /** El número del comprobante en Odoo ("BOL B001-00000045"). */
+  nombre: string;
+  pdf: Uint8Array;
+}
+
+const esPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-";
+
+/** El PDF de un adjunto de Odoo, o `null` si no es un PDF o está vacío. */
+async function leerAdjuntoPdf(adjuntoId: number): Promise<Uint8Array | null> {
+  const [adjunto] = await ejecutar<Fila[]>("ir.attachment", "read", [[adjuntoId]], { fields: ["datas"] });
+  if (typeof adjunto?.datas !== "string" || !adjunto.datas) return null;
+  const bytes = new Uint8Array(Buffer.from(adjunto.datas, "base64"));
+  return esPdf(bytes) ? bytes : null;
+}
+
+/** El PDF que Odoo ya tiene guardado del comprobante, si tiene uno. */
+async function pdfGuardado(facturaId: number): Promise<Uint8Array | null> {
+  const campos = await camposExistentes("account.move", ["invoice_pdf_report_id", "message_main_attachment_id"]);
+  if (campos.length) {
+    const [fila] = await ejecutar<Fila[]>("account.move", "read", [[facturaId]], { fields: campos });
+    for (const campo of campos) {
+      const id = idDe(fila?.[campo]);
+      const pdf = id ? await leerAdjuntoPdf(id) : null;
+      if (pdf) return pdf;
+    }
+  }
+  /* El más reciente de sus adjuntos PDF: lo que dejó "Imprimir" o "Enviar e
+     imprimir". Desde la 17 el PDF de la factura es el adjunto de un campo
+     (`res_field`), y Odoo esconde esos de toda búsqueda que no nombre
+     `res_field`: el `|` de abajo es para que entren los dos. */
+  const ids = await ejecutar<number[]>(
+    "ir.attachment",
+    "search",
+    [[
+      ["res_model", "=", "account.move"],
+      ["res_id", "=", facturaId],
+      ["mimetype", "=", "application/pdf"],
+      "|", ["res_field", "=", false], ["res_field", "!=", false],
+    ]],
+    { order: "id desc", limit: 1 },
+  );
+  return ids[0] ? leerAdjuntoPdf(ids[0]) : null;
+}
+
+/**
+ * Le pide a Odoo que genere el PDF del comprobante y lo guarde en la factura,
+ * con el asistente de "Enviar e imprimir" en modo **Descargar**: sin correo ni
+ * otro envío. Desde la 18 el asistente es `account.move.send.wizard` (con el
+ * método `manual`, que es "Descargar"); en la 17, `account.move.send` (con el
+ * correo apagado). Devuelve si encontró un asistente.
+ */
+async function generarConAsistente(facturaId: number): Promise<boolean> {
+  const contexto = { active_model: "account.move", active_ids: [facturaId], active_id: facturaId };
+  if (await modeloExiste("account.move.send.wizard")) {
+    const valores: Record<string, unknown> = { move_id: facturaId };
+    if ((await camposExistentes("account.move.send.wizard", ["sending_methods"])).length) {
+      valores.sending_methods = ["manual"];
+    }
+    const id = await ejecutar<number>("account.move.send.wizard", "create", [valores], { context: contexto });
+    await ejecutar("account.move.send.wizard", "action_send_and_print", [[id]], { context: contexto });
+    return true;
+  }
+  if (await modeloExiste("account.move.send")) {
+    const campos = await camposExistentes("account.move.send", ["checkbox_send_mail", "checkbox_download"]);
+    const valores: Record<string, unknown> = {};
+    if (campos.includes("checkbox_send_mail")) valores.checkbox_send_mail = false;
+    if (campos.includes("checkbox_download")) valores.checkbox_download = true;
+    const id = await ejecutar<number>("account.move.send", "create", [valores], { context: contexto });
+    await ejecutar("account.move.send", "action_send_and_print", [[id]], { context: contexto });
+    return true;
+  }
+  return false;
+}
+
+/** El reporte de la factura de Odoo: el de "Imprimir". La localización lo hereda, con su QR. */
+const REPORTE_FACTURA = "account.report_invoice";
+
+const motivo = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * El PDF del comprobante publicado, tal como lo arma Odoo (con el QR y los datos
+ * de SUNAT). Se prueba, en orden:
+ *
+ *   1. el que Odoo ya tiene guardado;
+ *   2. "Imprimir": el reporte de la factura, entrando como el usuario de la
+ *      integración (solo con su contraseña, no con una API key);
+ *   3. "Enviar e imprimir" en modo Descargar, que lo genera y lo guarda.
+ *
+ * Si nada sirve, el error dice qué pasó en cada paso.
+ */
+export async function pdfDeFactura(facturaId: number): Promise<PdfFactura> {
+  const [fila] = await leerFacturas([facturaId]);
+  if (!fila) throw new ErrorOdoo("El comprobante ya no existe en Odoo.");
+  if (fila.state !== "posted") throw new ErrorOdoo("El comprobante no está publicado en Odoo.");
+  const nombre = texto(fila.name) ?? `#${facturaId}`;
+
+  const guardado = await pdfGuardado(facturaId);
+  if (guardado) return { nombre, pdf: guardado };
+
+  const fallos: string[] = [];
+
+  try {
+    const impreso = await descargarReporte(REPORTE_FACTURA, facturaId);
+    if (impreso && esPdf(impreso)) return { nombre, pdf: impreso };
+    fallos.push(impreso ? "Imprimir no devolvió un PDF" : "Imprimir necesita la contraseña del usuario de Odoo, no una API key");
+  } catch (e) {
+    fallos.push(`Imprimir: ${motivo(e)}`);
+  }
+
+  try {
+    if (await generarConAsistente(facturaId)) {
+      const generado = await pdfGuardado(facturaId);
+      if (generado) return { nombre, pdf: generado };
+      fallos.push("Enviar e imprimir terminó sin dejar el PDF en la factura");
+    } else {
+      fallos.push("este Odoo no tiene el asistente de Enviar e imprimir");
+    }
+  } catch (e) {
+    fallos.push(`Enviar e imprimir: ${motivo(e)}`);
+  }
+
+  console.error(`[odoo] PDF del comprobante ${facturaId}:`, fallos.join(" | "));
+  throw new ErrorOdoo(`Odoo no generó el PDF de ${nombre}. ${fallos.join(". ")}.`);
+}

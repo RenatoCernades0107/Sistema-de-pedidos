@@ -47,7 +47,11 @@ import { BARRA_ESTADO, EstadoBadge } from "@/components/estado-badge";
 import { AsignacionPedido, MoverPedido } from "@/components/acciones-pedido";
 import { EditarDatos, EditarEnvio } from "@/components/editar-pedido";
 import { RegistrarAbono } from "@/components/registrar-abono";
+import { ReintentarPagosOdoo } from "@/components/reintentar-pagos-odoo";
+import { CuentaDeAbono } from "@/components/cuenta-de-abono";
+import type { CuentaCobro } from "@/lib/cuentas-bancarias";
 import { EmitirComprobante } from "@/components/emitir-comprobante";
+import { CompartirComprobante } from "@/components/compartir-comprobante";
 import { AdjuntosPedido } from "@/components/adjuntos-pedido";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,8 +111,11 @@ export function DetallePedido({
   tokenSeguimiento = null,
   chat = null,
   documentoCliente = null,
+  cuentasCobro = [],
 }: {
   codigo: string;
+  /** Dónde puede entrar un abono (Administración y Ventas). */
+  cuentasCobro?: CuentaCobro[];
   /** El RUC o DNI del cliente. Solo llega a Administración y Logística. */
   documentoCliente?: string | null;
   /**
@@ -342,7 +349,7 @@ export function DetallePedido({
           </div>
           <div className="flex flex-col gap-3 max-lg:order-4">
             <PanelEntrega pedido={p} cerrado={esTerminal(p.estado)} />
-            {permisos.verMontos && <PanelPago pedido={p} odoo={odoo} documentoCliente={documentoCliente} />}
+            {permisos.verMontos && <PanelPago pedido={p} odoo={odoo} documentoCliente={documentoCliente} cuentas={cuentasCobro} />}
           </div>
         </aside>
 
@@ -1014,10 +1021,12 @@ function PanelPago({
   pedido: p,
   odoo,
   documentoCliente,
+  cuentas,
 }: {
   pedido: Pedido;
   odoo: OdooDePedido | null;
   documentoCliente: string | null;
+  cuentas: CuentaCobro[];
 }) {
   const { permisos } = useStore();
   /* La factura se emite en Odoo desde aquí: hace falta la venta allá, y un
@@ -1078,7 +1087,7 @@ function PanelPago({
           />
         </div>
 
-        {saldo > 0 && permisos.editarTodo && <RegistrarAbono pedido={p} />}
+        {saldo > 0 && permisos.editarTodo && <RegistrarAbono pedido={p} cuentas={cuentas} />}
         {puedeFacturar && (
           <EmitirComprobante pedido={p} documentoCliente={documentoCliente} reintento={!!odoo?.errorFactura} />
         )}
@@ -1107,6 +1116,11 @@ function PanelPago({
               )}
             </p>
           )}
+          {odoo?.facturaId && odoo.facturaNombre && (
+            <div className="w-full">
+              <CompartirComprobante codigo={p.codigo} nombre={odoo.facturaNombre} telefono={p.telefonoCliente} />
+            </div>
+          )}
           {p.abonos.length > 0 && (
             <details className="group w-full">
               <summary className="text-muted-foreground hover:text-foreground cursor-pointer select-none">
@@ -1114,16 +1128,40 @@ function PanelPago({
               </summary>
               <ul className="mt-1.5 flex flex-col gap-1.5">
                 {p.abonos.map((a, i) => (
-                  <li key={i} className="flex items-baseline justify-between gap-2">
-                    <span className="min-w-0">
-                      <span className="tnum">{fechaCompleta(a.fecha)}</span> · {METODOS[a.metodo]}
-                      <span className="text-muted-foreground"> · {a.usuario}</span>
+                  <li key={a.id ?? i} className="flex flex-col gap-0.5">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="tnum">{fechaCompleta(a.fecha)}</span> · {METODOS[a.metodo]}
+                        <span className="text-muted-foreground"> · {a.usuario}</span>
+                      </span>
+                      <span className="tnum shrink-0 font-medium">{money(a.monto)}</span>
                     </span>
-                    <span className="tnum shrink-0 font-medium">{money(a.monto)}</span>
+                    {a.cuenta && <span className="text-muted-foreground font-mono tabular-nums">{a.cuenta}</span>}
+                    {odoo?.facturaId &&
+                      (a.enOdoo ? (
+                        <span className="text-st-entregado">En Odoo como pago de la factura</span>
+                      ) : a.errorOdoo ? (
+                        <span role="alert" className="text-destructive">
+                          No está en Odoo: {a.errorOdoo}
+                        </span>
+                      ) : null)}
+                    {/* Anotado sin cuenta (antes de que se pidiera): se elige aquí y va a Odoo. */}
+                    {permisos.editarTodo &&
+                      odoo?.facturaId &&
+                      !a.enOdoo &&
+                      !a.cuenta &&
+                      a.metodo !== "efectivo" &&
+                      !a.id.startsWith("nuevo-") && <CuentaDeAbono codigo={p.codigo} pagoId={a.id} cuentas={cuentas} />}
                   </li>
                 ))}
               </ul>
             </details>
+          )}
+          {/* También los abonos de antes de que existiera esto: no tienen error, pero tampoco están en Odoo. */}
+          {permisos.editarTodo && odoo?.facturaId && p.abonos.some((a) => !a.enOdoo && !a.id.startsWith("nuevo-")) && (
+            <div className="w-full">
+              <ReintentarPagosOdoo codigo={p.codigo} />
+            </div>
           )}
         </div>
       </div>

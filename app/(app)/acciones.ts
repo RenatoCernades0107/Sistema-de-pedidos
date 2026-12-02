@@ -51,6 +51,7 @@ import { ODOO_NO_CONFIGURADO, odooConfigurado } from "@/lib/odoo/rpc";
 import { exigirCrearPedido, exigirSesion, type Perfil } from "@/lib/sesion";
 import { ROLES, admiteDecimales, ofreceComprobante, requiereMotivo, tiposDeLineas } from "@/lib/dominio";
 import { ERROR_SIN_FILAS, mensajeDeError } from "@/lib/errores";
+import { avisoDePagos, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
 import {
   esquemaAbono,
   esquemaCambioEstado,
@@ -64,7 +65,7 @@ import {
   esquemaResponsable,
   esquemaUbicacion,
 } from "@/lib/esquemas";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Json, TablesUpdate } from "@/lib/supabase-tipos";
 
 /** Las columnas de `pedidos` que se pueden mandar en un UPDATE. */
@@ -249,6 +250,7 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     p_cotizacion_id: cotizacionId,
     p_indicaciones_lineas: indicacionesLineas,
     p_notas_entrega: sinValor(v.notasEntrega),
+    p_cuenta_bancaria_id: sinValor(v.metodoPago === "efectivo" ? null : v.cuentaAbono),
   });
 
   if (error) {
@@ -582,7 +584,7 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
 
   const datos = esquemaAbono.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
-  const { codigo, monto, metodo } = datos.data;
+  const { codigo, monto, metodo, cuentaId } = datos.data;
 
   const pedidoId = await idDePedido(codigo);
   if (!pedidoId) return fallo(ERROR_SIN_FILAS);
@@ -593,12 +595,16 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
     monto,
     metodo,
     registrado_por: perfil.id,
+    cuenta_bancaria_id: metodo === "efectivo" ? null : cuentaId,
   });
 
   if (error) return fallo(mensajeDeError(error));
 
+  // Si el pedido ya tiene comprobante, el abono va a Odoo como pago de la factura.
+  const enOdoo = await sincronizarPagosDePedido(codigo);
+
   refresh();
-  return { ok: true };
+  return { ok: true, aviso: avisoDePagos(enOdoo) };
 }
 
 /* ── Comprobante en Odoo ────────────────────────────────────────────────────── */
@@ -608,7 +614,9 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
  * operación. El número que da Odoo queda como comprobante del pedido. Se puede
  * repetir: si ya está facturado, devuelve la misma factura.
  */
-export async function emitirComprobante(entrada: unknown): Promise<Resultado & { nombre?: string }> {
+export async function emitirComprobante(
+  entrada: unknown,
+): Promise<Resultado & { nombre?: string; direccionRellenada?: boolean }> {
   const perfil = await exigirSesion();
   if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración emite comprobantes.");
 
@@ -621,6 +629,53 @@ export async function emitirComprobante(entrada: unknown): Promise<Resultado & {
   if (data.estado === "anulado") return fallo("Un pedido anulado no se factura.");
 
   const r = await facturarPedido(datos.data);
+  if (!r.ok) {
+    refresh();
+    return fallo(r.error);
+  }
+  // Los abonos que ya tenía (el inicial, al menos) se registran como pagos de la factura.
+  const pagos = await sincronizarPagosDePedido(datos.data.codigo);
   refresh();
-  return r.ok ? { ok: true, nombre: r.nombre } : fallo(r.error);
+  return { ok: true, nombre: r.nombre, direccionRellenada: r.direccionRellenada, aviso: avisoDePagos(pagos) };
+}
+
+const esquemaCuentaDeAbono = z.object({ codigo: z.string().min(1), pagoId: z.uuid(), cuentaId: z.uuid() });
+
+/**
+ * Dice a qué cuenta entró un abono que no la tiene (los anotados antes de que se
+ * pidiera) y lo registra en Odoo. Solo mientras no esté en Odoo: después, la
+ * cuenta es la del pago de allá.
+ */
+export async function asignarCuentaAAbono(entrada: unknown): Promise<Resultado> {
+  const perfil = await exigirSesion();
+  if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración corrige los abonos.");
+  const datos = esquemaCuentaDeAbono.safeParse(entrada);
+  if (!datos.success) return falloDeEsquema(datos.error);
+  const { codigo, pagoId, cuentaId } = datos.data;
+
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase
+    .from("pagos")
+    .update({ cuenta_bancaria_id: cuentaId, error_odoo: null })
+    .eq("id", pagoId)
+    .is("odoo_pago_id", null)
+    .neq("metodo", "efectivo")
+    .select("id");
+  if (error) return fallo(mensajeDeError(error));
+  if (!data?.length) return fallo("Ese abono ya está en Odoo o es en efectivo: no lleva cuenta.");
+
+  const r = await sincronizarPagosDePedido(codigo);
+  refresh();
+  const aviso = avisoDePagos(r);
+  return aviso ? fallo(aviso) : { ok: true };
+}
+
+/** Reintenta registrar en Odoo los abonos del pedido que no llegaron. */
+export async function reintentarPagosEnOdoo(codigo: string): Promise<Resultado> {
+  const perfil = await exigirSesion();
+  if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración registra pagos en Odoo.");
+  const r = await sincronizarPagosDePedido(codigo);
+  refresh();
+  const aviso = avisoDePagos(r);
+  return aviso ? fallo(aviso) : { ok: true };
 }

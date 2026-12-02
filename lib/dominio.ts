@@ -62,10 +62,17 @@ export interface EnvioProvincia {
 }
 
 export interface Abono {
+  id: string;
   fecha: string;
   monto: number;
   metodo: MetodoPago;
   usuario: string;
+  /** Dónde entró, si no fue en efectivo: "BCP · Soles · 191-2401358040". */
+  cuenta: string | null;
+  /** Ya está en Odoo como pago de la factura. */
+  enOdoo: boolean;
+  /** Por qué no se pudo registrar en Odoo, hasta que se reintente. */
+  errorOdoo: string | null;
 }
 
 export interface CambioEstado {

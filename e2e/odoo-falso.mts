@@ -50,7 +50,7 @@ type Registro = Record<string, unknown> & { id: number };
  * `compra-por-aprobar`: confirmar una orden de compra la deja "to approve", sin
  * recepción (Odoo con doble validación de compras).
  */
-export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | null;
+export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | "exige-direccion" | "solo-api-key" | null;
 
 interface Llamada {
   modelo: string;
@@ -147,6 +147,19 @@ function sembrar() {
     "stock.backorder.confirmation": [] as Registro[],
     "account.move": [] as Registro[],
     "sale.advance.payment.inv": [] as Registro[],
+    // Los PDF de los comprobantes, y el asistente de "Enviar e imprimir" (18+) que los genera.
+    "ir.attachment": [] as Registro[],
+    "account.move.send.wizard": [] as Registro[],
+    // Los diarios de cobro, como en el Odoo de la empresa: los bancos se llaman como su número de cuenta.
+    "account.journal": [
+      { id: 6, name: "1912401358040", type: "bank", code: "BNK1", bank_acc_number: false },
+      { id: 7, name: "001101170100077724", type: "bank", code: "BNK2", bank_acc_number: false },
+      { id: 8, name: "Banco", type: "bank", code: "BNK3", bank_acc_number: "191-2411016-1-06" },
+      { id: 9, name: "Efectivo", type: "cash", code: "CSH1", bank_acc_number: false },
+      { id: 10, name: "Ventas", type: "sale", code: "INV", bank_acc_number: false },
+    ] as Registro[],
+    "account.payment.register": [] as Registro[],
+    "account.payment": [] as Registro[],
     // Como en Odoo: un plazo es una o varias líneas, cada una a tantos días.
     "account.payment.term": [
       { id: 1, name: "Pago inmediato", line_ids: [1] },
@@ -177,6 +190,7 @@ function sembrar() {
       { id: 6, model: "purchase.order" },
       { id: 7, model: "l10n_latam.document.type" },
       { id: 8, model: "account.move" },
+      { id: 9, model: "account.move.send.wizard" },
     ] as Registro[],
     "ir.model.fields": [] as Registro[],
     "stock.lot": [] as Registro[],
@@ -214,7 +228,7 @@ function sembrar() {
 /** Los campos que "existen" en cada modelo. `res.partner` sin `mobile`, como en las versiones nuevas. */
 const CAMPOS: Record<string, string[]> = {
   "res.partner": [
-    "name", "vat", "phone", "email", "city", "is_company", "parent_id", "write_date", "active",
+    "name", "vat", "phone", "email", "street", "city", "is_company", "parent_id", "write_date", "active",
     "country_id", "l10n_latam_identification_type_id", "customer_rank", "type", "function",
   ],
   "product.product": [
@@ -232,7 +246,13 @@ const CAMPOS: Record<string, string[]> = {
   "account.move": [
     "name", "state", "move_type", "partner_id", "invoice_origin", "amount_total", "invoice_date", "invoice_date_due",
     "invoice_payment_term_id", "payment_state", "ref", "l10n_latam_document_type_id", "l10n_pe_edi_status",
+    "invoice_pdf_report_id", "amount_residual",
   ],
+  "account.journal": ["name", "type", "code", "bank_acc_number"],
+  "account.payment.register": ["journal_id", "amount", "payment_date", "communication"],
+  "account.payment": ["name", "journal_id", "amount", "date", "memo", "state", "move_id"],
+  "ir.attachment": ["name", "datas", "mimetype", "res_model", "res_id", "res_field"],
+  "account.move.send.wizard": ["move_id", "sending_methods"],
   "account.payment.term": ["name", "line_ids"],
   "account.payment.term.line": ["nb_days"],
   "l10n_latam.document.type": ["code", "name"],
@@ -351,7 +371,10 @@ function conActivos(modelo: string, dominio: unknown[]): Predicado {
   const p = evaluarDominio(dominio);
   const mencionaActive = JSON.stringify(dominio).includes('"active"');
   const tieneActive = (CAMPOS[modelo] ?? []).includes("active");
-  return (r) => p(r) && (mencionaActive || !tieneActive || r.active !== false);
+  // Como Odoo: el adjunto de un campo (`res_field`) no sale si el dominio no nombra `res_field`.
+  const escondeDeCampo = modelo === "ir.attachment" && !JSON.stringify(dominio).includes('"res_field"');
+  return (r) =>
+    p(r) && (mencionaActive || !tieneActive || r.active !== false) && !(escondeDeCampo && r.res_field);
 }
 
 /* ── El servidor ───────────────────────────────────────────────────────────── */
@@ -379,6 +402,8 @@ export async function crearOdooFalso(
   let datos = sembrar();
   let modo: Modo = null;
   let llamadas: Llamada[] = [];
+  /** Las facturas que el asistente de "Enviar e imprimir" habría mandado por correo. */
+  let correos: number[] = [];
   /** El `context` de la llamada en curso: `stock.quant` lo mira al crear. */
   let contextoActual: Record<string, unknown> | null = null;
   /** Los campos creados por `ir.model.fields`, por modelo. Se olvidan al reiniciar. */
@@ -746,6 +771,21 @@ export async function crearOdooFalso(
       return id;
     }
 
+    if (modelo === "account.payment.register") {
+      const factura = ((contextoActual ?? {}).active_ids as number[])?.[0];
+      if (!tabla("account.journal").some((j) => j.id === vals.journal_id)) {
+        throw new ErrorRpc("odoo.exceptions.MissingError", "El diario no existe.");
+      }
+      t.push({ id, factura, ...vals });
+      return id;
+    }
+
+    if (modelo === "account.move.send.wizard") {
+      const factura = (vals.move_id as number | undefined) ?? ((contextoActual ?? {}).active_ids as number[])?.[0];
+      t.push({ id, move_id: [factura, ""], sending_methods: vals.sending_methods ?? ["email"] });
+      return id;
+    }
+
     if (modelo === "stock.location") {
       const uso = String(vals.usage ?? "internal");
       t.push({ id, name: vals.name, usage: uso });
@@ -867,9 +907,11 @@ export async function crearOdooFalso(
           .map((r) => limpiar(elegir(r, kwargs.fields)));
       }
       case "search": {
+        const sentido = String(kwargs.order ?? "").trim() === "id desc" ? -1 : 1;
         const ids = deModelo()
           .filter(conActivos(modelo, (args[0] as unknown[]) ?? []))
-          .map((r) => r.id);
+          .map((r) => r.id)
+          .sort((a, b) => sentido * (a - b));
         return kwargs.limit ? ids.slice(0, Number(kwargs.limit)) : ids;
       }
       case "search_count":
@@ -972,6 +1014,44 @@ export async function crearOdooFalso(
         }
         return true;
       }
+      case "action_create_payments": {
+        if (modelo !== "account.payment.register") break;
+        if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+        const [w] = tabla(modelo).filter((r) => (args[0] as number[]).includes(r.id));
+        const factura = tabla("account.move").find((f) => f.id === w.factura);
+        if (!factura || factura.state !== "posted") {
+          throw new ErrorRpc("odoo.exceptions.UserError", "Solo se registran pagos de facturas publicadas.");
+        }
+        const pagos = tabla("account.payment");
+        const idPago = siguienteId(pagos);
+        const diario = tabla("account.journal").find((j) => j.id === w.journal_id)!;
+        pagos.push({
+          id: idPago, name: `P${idPago}`, journal_id: [diario.id, diario.name], amount: w.amount, date: w.payment_date,
+          memo: w.communication ?? false, state: "posted", move_id: [factura.id, factura.name],
+        });
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        factura.amount_residual = r2(Math.max(0, Number(factura.amount_residual) - Number(w.amount)));
+        factura.payment_state = factura.amount_residual === 0 ? (diario.type === "bank" ? "in_payment" : "paid") : "partial";
+        return { type: "ir.actions.act_window", res_model: "account.payment", res_id: idPago };
+      }
+      case "action_send_and_print": {
+        if (modelo !== "account.move.send.wizard") break;
+        if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+        for (const w of tabla(modelo).filter((r) => (args[0] as number[]).includes(r.id))) {
+          const factura = tabla("account.move").find((f) => f.id === valorDe(w, "move_id"));
+          if (!factura) continue;
+          // Lo que hay que vigilar: que la app no le mande un correo al cliente sin querer.
+          if ((w.sending_methods as string[]).includes("email")) correos.push(factura.id);
+          const adjuntos = tabla("ir.attachment");
+          const idAdjunto = siguienteId(adjuntos);
+          adjuntos.push({
+            id: idAdjunto, name: `${factura.name}.pdf`, mimetype: "application/pdf", res_model: "account.move",
+            res_id: factura.id, res_field: "invoice_pdf_report_file", datas: Buffer.from(`%PDF-1.4 falso ${factura.name}`).toString("base64"),
+          });
+          factura.invoice_pdf_report_id = [idAdjunto, `${factura.name}.pdf`];
+        }
+        return { type: "ir.actions.act_url" };
+      }
       case "create_invoices": {
         if (modelo !== "sale.advance.payment.inv") break;
         if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
@@ -987,7 +1067,8 @@ export async function crearOdooFalso(
             const idFactura = siguienteId(facturas);
             facturas.push({
               id: idFactura, name: "/", state: "draft", move_type: "out_invoice", partner_id: orden.partner_id,
-              invoice_origin: orden.name, amount_total: orden.amount_total, invoice_date: false, invoice_date_due: false,
+              invoice_origin: orden.name, amount_total: orden.amount_total, amount_residual: orden.amount_total,
+              invoice_date: false, invoice_date_due: false,
               invoice_payment_term_id: false, payment_state: "not_paid", ref: false,
               l10n_latam_document_type_id: [1, "Factura"], l10n_pe_edi_status: false,
             });
@@ -1003,6 +1084,11 @@ export async function crearOdooFalso(
         for (const f of facturas.filter((r) => (args[0] as number[]).includes(r.id))) {
           if (f.state !== "draft") continue;
           if (!f.invoice_date) throw new ErrorRpc("odoo.exceptions.UserError", "La factura necesita fecha.");
+          // Como la facturación electrónica de algunos Odoo peruanos: sin dirección no publica.
+          const cliente = tabla("res.partner").find((p) => p.id === valorDe(f, "partner_id"));
+          if (modo === "exige-direccion" && !String(cliente?.street || "").trim()) {
+            throw new ErrorRpc("odoo.exceptions.UserError", `El cliente ${cliente?.name} debe de tener una dirección.`);
+          }
           // Como la localización peruana: el tipo de documento va delante de la serie.
           const boleta = valorDe(f, "l10n_latam_document_type_id") === 2;
           const serie = boleta ? "B001" : "F001";
@@ -1377,6 +1463,9 @@ export async function crearOdooFalso(
     partners: datos["res.partner"],
     productos: datos["product.product"],
     facturas: datos["account.move"],
+    adjuntos: datos["ir.attachment"],
+    pagos: datos["account.payment"],
+    correos,
     ordenes: datos["sale.order"].map((o): Registro & { lineas: Registro[]; entregas: EntregaFalsa[] } => ({
       ...o,
       lineas: datos["sale.order.line"].filter((l) => (o.order_line as number[]).includes(l.id)),
@@ -1442,8 +1531,30 @@ export async function crearOdooFalso(
         reiniciarUbicaciones();
         modo = null;
         llamadas = [];
+        correos = [];
         extras = {};
         return json(res, 200, { ok: true });
+      }
+      // "Imprimir": entrar como en el navegador y pedir el reporte. Con una API key no se entra.
+      if (req.url === "/web/session/authenticate" && req.method === "POST") {
+        const { params } = JSON.parse(cuerpo) as { params: { db: string; login: string; password: string } };
+        const valida = params.db === BASE && params.login === USUARIO && params.password === CLAVE;
+        if (!valida || modo === "solo-api-key") {
+          return json(res, 200, { jsonrpc: "2.0", error: { code: 200, message: "Odoo Session Invalid", data: { name: "odoo.exceptions.AccessDenied", message: "Access Denied" } } });
+        }
+        res.setHeader("Set-Cookie", "session_id=sesion-falsa; Path=/; HttpOnly");
+        return json(res, 200, { jsonrpc: "2.0", result: { uid: 2 } });
+      }
+      const reporte = req.url?.match(/^\/report\/pdf\/account\.report_invoice\/(\d+)$/);
+      if (reporte && req.method === "GET") {
+        if (!String(req.headers.cookie ?? "").includes("session_id=sesion-falsa")) {
+          res.writeHead(303, { Location: "/web/login" });
+          return res.end();
+        }
+        const factura = datos["account.move"].find((f) => f.id === Number(reporte[1]));
+        if (!factura) return json(res, 404, { error: "No existe" });
+        res.writeHead(200, { "Content-Type": "application/pdf" });
+        return res.end(`%PDF-1.4 impreso ${factura.name}`);
       }
       if (req.url === "/jsonrpc" && req.method === "POST") {
         const peticion = JSON.parse(cuerpo) as { id: number; params: Parameters<typeof rpc>[0] };
@@ -1479,6 +1590,7 @@ export async function crearOdooFalso(
       reiniciarUbicaciones();
       modo = null;
       llamadas = [];
+      correos = [];
       extras = {};
     },
     cerrar: () => new Promise<void>((resolver) => servidor.close(() => resolver())),

@@ -79,8 +79,13 @@ export function EmitirComprobante({
     iniciar(async () => {
       const r = await acciones.emitirComprobante(entrada);
       if (r.ok) {
-        toast.success(`${tipo === "factura" ? "Factura" : "Boleta"} emitida en Odoo`, { description: r.nombre });
+        toast.success(`${tipo === "factura" ? "Factura" : "Boleta"} emitida en Odoo`, {
+          description: r.direccionRellenada
+            ? `${r.nombre}. El cliente no tenía dirección en Odoo: se le puso "-".`
+            : r.nombre,
+        });
         setAbierto(false);
+        if (r.aviso) toast.warning("Pagos en Odoo", { description: r.aviso, duration: 12_000 });
       } else toast.error("Odoo no la emitió", { description: r.error });
     });
   };

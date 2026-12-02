@@ -59,6 +59,8 @@ export interface CuentaBancaria extends CuentaParaPdf {
   retiradaPor: string | null;
   /** Si sale en el PDF de la cotización (una cuenta vigente, no retirada, y marcada). */
   enPdf: boolean;
+  /** Es la cuenta a la que va Yape / Plin: los abonos así se registran en su diario de Odoo. */
+  recibeYapePlin: boolean;
 }
 
 /** Sin espacios ni puntos: "191 1234567 0 12" y "191.1234567.0.12" se guardan con guiones. */
@@ -127,4 +129,24 @@ export function leerCuentasPublicas(json: unknown): CuentaPublica[] {
       },
     ];
   });
+}
+
+/** Una cuenta donde puede entrar un abono: se elige al registrarlo, y decide el diario del pago en Odoo. */
+export interface CuentaCobro {
+  id: string;
+  banco: string;
+  tipo: TipoCuenta;
+  moneda: MonedaCuenta;
+  numero: string;
+  /** Es la cuenta a la que va Yape / Plin. */
+  recibeYapePlin: boolean;
+}
+
+/** "BCP · Soles · 191-2401358040": como sale en la lista de abonos. */
+export const tituloCuentaCobro = (c: Pick<CuentaCobro, "banco" | "moneda" | "numero">) =>
+  `${c.banco} · ${c.moneda === "PEN" ? "Soles" : "Dólares"} · ${c.numero}`;
+
+/** La cuenta que sale elegida para un método: la de Yape / Plin para ese método; ninguna para los demás. */
+export function cuentaPorDefecto(cuentas: CuentaCobro[], metodo: string): string | null {
+  return metodo === "yape_plin" ? (cuentas.find((c) => c.recibeYapePlin)?.id ?? null) : null;
 }
