@@ -30,7 +30,12 @@ const precios = new Map([
 /** Todas las claves de un objeto anidado. */
 const claves = (o: unknown, out = new Set<string>()): Set<string> => {
   if (Array.isArray(o)) o.forEach((x) => claves(x, out));
-  else if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) (out.add(k), claves(v, out));
+  else if (o && typeof o === "object") {
+    for (const [k, v] of Object.entries(o)) {
+      out.add(k);
+      claves(v, out);
+    }
+  }
   return out;
 };
 
