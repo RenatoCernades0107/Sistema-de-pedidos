@@ -48,6 +48,7 @@ import { AsignacionPedido, MoverPedido } from "@/components/acciones-pedido";
 import { EditarDatos, EditarEnvio } from "@/components/editar-pedido";
 import { RegistrarAbono } from "@/components/registrar-abono";
 import { EmitirComprobante } from "@/components/emitir-comprobante";
+import { CompartirComprobante } from "@/components/compartir-comprobante";
 import { AdjuntosPedido } from "@/components/adjuntos-pedido";
 import { Button } from "@/components/ui/button";
 import {
@@ -1106,6 +1107,11 @@ function PanelPago({
                 </>
               )}
             </p>
+          )}
+          {odoo?.facturaId && odoo.facturaNombre && (
+            <div className="w-full">
+              <CompartirComprobante codigo={p.codigo} nombre={odoo.facturaNombre} telefono={p.telefonoCliente} />
+            </div>
           )}
           {p.abonos.length > 0 && (
             <details className="group w-full">

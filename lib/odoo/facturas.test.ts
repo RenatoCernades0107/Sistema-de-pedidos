@@ -10,6 +10,7 @@ import {
   comprobanteDeOdoo,
   DIRECCION_DE_RELLENO,
   emitirFactura,
+  pdfDeFactura,
   hoyEnLima,
   sumarDias,
   textoOperacion,
@@ -187,5 +188,54 @@ describe("emitirFactura", () => {
     const orderId = await venta();
     await cancelarPedidoDeVenta(orderId);
     await expect(emitirFactura({ orderId, ...datos })).rejects.toThrow(/cancelada/);
+  });
+});
+
+describe("pdfDeFactura", () => {
+  const texto = (pdf: Uint8Array) => Buffer.from(pdf).toString();
+
+  it("si Odoo no lo tiene, lo genera sin mandarle un correo al cliente", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    const r = await pdfDeFactura(f.id);
+    expect(r.nombre).toBe(f.nombre);
+    expect(texto(r.pdf)).toBe(`%PDF-1.4 falso ${f.nombre}`);
+    expect(odoo.estado().correos).toEqual([]);
+  });
+
+  it("usa el que Odoo ya tiene guardado, sin generar otro", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    await pdfDeFactura(f.id);
+    const r = await pdfDeFactura(f.id);
+    expect(texto(r.pdf)).toContain(f.nombre);
+    expect(odoo.estado().adjuntos).toHaveLength(1);
+  });
+
+  it("encuentra el PDF adjunto aunque la factura no lo apunte", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.estado().adjuntos.push({
+      id: 50, name: "otro.pdf", mimetype: "application/pdf", res_model: "account.move", res_id: f.id,
+      datas: Buffer.from("%PDF impreso a mano").toString("base64"),
+    });
+    expect(texto((await pdfDeFactura(f.id)).pdf)).toBe("%PDF impreso a mano");
+    expect(odoo.estado().adjuntos).toHaveLength(1);
+  });
+
+  it("no da el PDF de un comprobante sin publicar", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.estado().facturas[0].state = "draft";
+    await expect(pdfDeFactura(f.id)).rejects.toThrow(/no está publicado/);
+  });
+
+  it("dice qué hacer si Odoo no sabe generarlo", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    // Un Odoo sin el asistente de "Enviar e imprimir".
+    const modelos = odoo.estado().modelos;
+    modelos.splice(modelos.findIndex((m) => m.model === "account.move.send.wizard"), 1);
+    await expect(pdfDeFactura(f.id)).rejects.toThrow(/Ábrelo en Odoo y descárgalo una vez/);
   });
 });
