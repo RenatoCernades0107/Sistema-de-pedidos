@@ -48,7 +48,17 @@ export interface FacturaOdoo {
 export type ResultadoFactura = FacturaOdoo & {
   /** Ya estaba publicada: no se tocó. */
   yaEstaba: boolean;
+  /** El cliente no tenía dirección y se le puso {@link DIRECCION_DE_RELLENO} para poder emitir la boleta. */
+  direccionRellenada?: boolean;
 };
+
+/**
+ * La dirección que se le pone a un cliente que no tiene ninguna para emitirle
+ * una boleta. SUNAT no pide la dirección en una boleta, pero la facturación
+ * electrónica de Odoo no publica un comprobante si el cliente no la tiene. A
+ * una persona natural (DNI) la app la crea sin dirección: RENIEC no la da.
+ */
+export const DIRECCION_DE_RELLENO = "-";
 
 /**
  * El campo de la factura donde va "banco · operación". Por defecto la
@@ -213,6 +223,22 @@ async function crearBorrador(orderId: number): Promise<number> {
 }
 
 /**
+ * Si el cliente del comprobante no tiene dirección, le pone
+ * {@link DIRECCION_DE_RELLENO}. Devuelve si la puso. Una dirección que ya tenga
+ * no se toca.
+ */
+async function rellenarDireccion(facturaId: number): Promise<boolean> {
+  if (!(await camposExistentes("res.partner", ["street"])).length) return false;
+  const [factura] = await ejecutar<Fila[]>("account.move", "read", [[facturaId]], { fields: ["partner_id"] });
+  const clienteId = Array.isArray(factura?.partner_id) ? (factura.partner_id[0] as number) : null;
+  if (!clienteId) return false;
+  const [cliente] = await ejecutar<Fila[]>("res.partner", "read", [[clienteId]], { fields: ["street"] });
+  if (!cliente || texto(cliente.street)?.trim()) return false;
+  await ejecutar("res.partner", "write", [[clienteId], { street: DIRECCION_DE_RELLENO }]);
+  return true;
+}
+
+/**
  * Emite la factura (o boleta) de una venta: la crea si no hay, le pone el tipo,
  * la fecha, el plazo y la operación, y la publica.
  */
@@ -248,11 +274,12 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
   }
 
   await ejecutar("account.move", "write", [[facturaId], valores]);
+  const direccionRellenada = datos.tipo === "boleta" && (await rellenarDireccion(facturaId));
   await ejecutar("account.move", "action_post", [[facturaId]]);
 
   const [fila] = await leerFacturas([facturaId]);
   if (!fila) throw new ErrorOdoo("La factura ya no existe en Odoo.");
   if (fila.state !== "posted") throw new ErrorOdoo("Odoo no publicó la factura. Revísala en Odoo.");
-  return { ...deFila(fila), yaEstaba: false };
+  return { ...deFila(fila), yaEstaba: false, direccionRellenada };
 }
 

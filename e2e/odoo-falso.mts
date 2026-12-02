@@ -50,7 +50,7 @@ type Registro = Record<string, unknown> & { id: number };
  * `compra-por-aprobar`: confirmar una orden de compra la deja "to approve", sin
  * recepción (Odoo con doble validación de compras).
  */
-export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | null;
+export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | "exige-direccion" | null;
 
 interface Llamada {
   modelo: string;
@@ -214,7 +214,7 @@ function sembrar() {
 /** Los campos que "existen" en cada modelo. `res.partner` sin `mobile`, como en las versiones nuevas. */
 const CAMPOS: Record<string, string[]> = {
   "res.partner": [
-    "name", "vat", "phone", "email", "city", "is_company", "parent_id", "write_date", "active",
+    "name", "vat", "phone", "email", "street", "city", "is_company", "parent_id", "write_date", "active",
     "country_id", "l10n_latam_identification_type_id", "customer_rank", "type", "function",
   ],
   "product.product": [
@@ -1003,6 +1003,11 @@ export async function crearOdooFalso(
         for (const f of facturas.filter((r) => (args[0] as number[]).includes(r.id))) {
           if (f.state !== "draft") continue;
           if (!f.invoice_date) throw new ErrorRpc("odoo.exceptions.UserError", "La factura necesita fecha.");
+          // Como la facturación electrónica de algunos Odoo peruanos: sin dirección no publica.
+          const cliente = tabla("res.partner").find((p) => p.id === valorDe(f, "partner_id"));
+          if (modo === "exige-direccion" && !String(cliente?.street || "").trim()) {
+            throw new ErrorRpc("odoo.exceptions.UserError", `El cliente ${cliente?.name} debe de tener una dirección.`);
+          }
           // Como la localización peruana: el tipo de documento va delante de la serie.
           const boleta = valorDe(f, "l10n_latam_document_type_id") === 2;
           const serie = boleta ? "B001" : "F001";
