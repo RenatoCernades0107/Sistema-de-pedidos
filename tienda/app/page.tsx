@@ -59,7 +59,7 @@ export default async function Inicio() {
               </li>
             </ul>
           </div>
-          <HeroLista materiales={materiales} />
+          <HeroLista conPrecio={servicios.cortes === null} />
         </div>
       </section>
 

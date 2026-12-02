@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { servicios } from "@/lib/servicios";
+import { SinMateriales } from "@/components/laser/sin-materiales";
 import { Migas } from "@/components/catalogo/migas";
 import { CargaArchivo } from "@/components/laser/carga-archivo";
 
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "Corte láser: sube tu diseño" };
 
 export default async function Pagina() {
   const materiales = await servicios.materiales.materiales();
+  if (!materiales.some((m) => m.laser.compatible)) return <SinMateriales />;
   return (
     <>
       <Migas items={[{ href: "/corte-laser", etiqueta: "Corte láser" }, { etiqueta: "Sube tu diseño" }]} />

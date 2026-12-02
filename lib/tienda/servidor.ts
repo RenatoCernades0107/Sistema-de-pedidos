@@ -62,7 +62,7 @@ interface FilaGrupoTienda {
 
 /**
  * Los grupos marcados para la tienda (`publicar_en_tienda`), con sus formatos.
- * Si la base aún no tiene la migración `20270103000100`, no hay nada publicado.
+ * Si la base aún no tiene la migración `20270104000100`, no hay nada publicado.
  */
 export async function gruposPublicados(): Promise<GrupoPlancha[]> {
   const { data, error } = await servicio()

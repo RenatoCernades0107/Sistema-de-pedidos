@@ -1,4 +1,4 @@
--- Verifica la migración 20270103000100 (tienda online). No necesita las cuentas
+-- Verifica la migración 20270104000100 (tienda online). No necesita las cuentas
 -- del seed y termina en ROLLBACK: no deja nada en la base.
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/tienda.sql

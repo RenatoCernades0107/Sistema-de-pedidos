@@ -111,7 +111,7 @@ disponibilidad se calcula con el stock libre de **tienda + taller**.
 | Paso | Estado |
 | --- | --- |
 | 1. `perimetroMm?`/`inicios?` en `PiezaPedida` (`lib/cortes/laser.ts`) + pruebas | ✅ Hecho. Los cálculos existentes no cambian. |
-| 2. Migración `20270103000100_tienda_online.sql` (`laser`, `publicar_en_tienda`, canal `ecommerce`) + casillas en Configuración → Catálogo de planchas + `supabase/tests/tienda.sql` | ✅ Hecho y probado en Supabase local. **Pendiente: aplicar en producción** (con aprobación). Si el código llega antes que la migración, el catálogo se lee como antes. |
+| 2. Migración `20270104000100_tienda_online.sql` (`laser`, `publicar_en_tienda`, canal `ecommerce`) + casillas en Configuración → Catálogo de planchas + `supabase/tests/tienda.sql` | ✅ Hecho y probado en Supabase local. Aplicada en producción (dic. 2026). Si el código llega antes que la migración, el catálogo se lee como antes. |
 | 3. `GET /api/tienda/v1/materiales` y `POST /api/tienda/v1/cortes/cotizar` (`lib/tienda/`), con `X-Tienda-Key`, lista blanca (`publico.ts` + pruebas) y solo lectura | ✅ Hecho y probado con Supabase local + Odoo falso. |
 | 4. Tienda: `servicios/api/` + editor de corte con precio y acomodo del servidor | ✅ Hecho y probado de punta a punta en local (sistema con Supabase local + Odoo falso, tienda con `TIENDA_FUENTE_DATOS=api`). Ver abajo. |
 | 5. Variables por entorno en Vercel y verificación de punta a punta | Requiere: migración en producción, `TIENDA_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el proyecto del sistema; `TIENDA_API_URL`/`TIENDA_API_KEY` en el de la tienda |
