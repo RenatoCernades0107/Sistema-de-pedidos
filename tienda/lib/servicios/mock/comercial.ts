@@ -211,7 +211,8 @@ export function costoEnvio(entrega: Pedido["entrega"]) {
   return /lima|callao/i.test(entrega.provincia) ? 15 : 35;
 }
 
-export const pedidosMock: ServicioPedidos = {
+/** Pedidos de demostración, validados con el servicio de precios que se le pase. */
+export const pedidosDemo = (precios: ServicioPrecios): ServicioPedidos => ({
   async crear(entrada) {
     const parsed = esquemaSolicitudPedido.safeParse(entrada);
     if (!parsed.success)
@@ -225,7 +226,7 @@ export const pedidosMock: ServicioPedidos = {
     if (s.comprobante === "factura" && (s.cliente.tipoDocumento !== "RUC" || !s.cliente.razonSocial))
       return { ok: false, error: "Para factura se necesita RUC y razón social." };
 
-    const revisadas = revalidarLinea(s.lineas);
+    const revisadas = await precios.revalidar(s.lineas);
     const invalidas = revisadas.filter((r) => !r.valida);
     if (invalidas.length) return { ok: false, error: "Hay productos que no pudieron validarse.", detalles: invalidas.flatMap((r) => r.problemas) };
     if (revisadas.some((r) => r.requiereRevision))
@@ -258,13 +259,12 @@ export const pedidosMock: ServicioPedidos = {
     procesadas.set(s.claveIdempotencia, pedido);
     return { ok: true, dato: pedido };
   },
-};
+});
 
-function revalidarLinea(lineas: LineaCarrito[]) {
-  return lineas.map(revalidarUna);
-}
+export const pedidosMock = pedidosDemo(preciosMock);
 
-export const cotizacionesMock: ServicioCotizaciones = {
+/** Solicitudes de cotización de demostración (no llegan a ventas). */
+export const cotizacionesDemo = (precios: ServicioPrecios): ServicioCotizaciones => ({
   async crear(entrada) {
     const parsed = esquemaSolicitudCotizacion.safeParse(entrada);
     if (!parsed.success)
@@ -275,7 +275,7 @@ export const cotizacionesMock: ServicioCotizaciones = {
     if (!s.lineas.length && !s.descripcion.trim() && !s.adjuntos.length)
       return { ok: false, error: "Cuéntanos qué necesitas o adjunta un archivo." };
 
-    const revisadas = revalidarLinea(s.lineas);
+    const revisadas = s.lineas.length ? await precios.revalidar(s.lineas) : [];
     const lineas = s.lineas.map((l) => ({ ...l, precioUnitario: revisadas.find((r) => r.id === l.id)?.precioUnitario ?? l.precioUnitario }));
     const ahora = new Date().toISOString();
     const cot: SolicitudCotizacion = {
@@ -293,4 +293,6 @@ export const cotizacionesMock: ServicioCotizaciones = {
     procesadas.set(s.claveIdempotencia, cot);
     return { ok: true, dato: cot };
   },
-};
+});
+
+export const cotizacionesMock = cotizacionesDemo(preciosMock);

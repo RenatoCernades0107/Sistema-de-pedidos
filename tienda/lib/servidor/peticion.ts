@@ -11,12 +11,13 @@ const VENTANA_MS = 60_000;
 const MAX_POR_VENTANA = 30;
 const contadores = new Map<string, { n: number; desde: number }>();
 
-export function limitar(req: Request): Response | null {
+export function limitar(req: Request, { grupo = "general", max = MAX_POR_VENTANA } = {}): Response | null {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const clave = `${grupo}|${ip}`;
   const ahora = Date.now();
-  const c = contadores.get(ip);
-  if (!c || ahora - c.desde > VENTANA_MS) contadores.set(ip, { n: 1, desde: ahora });
-  else if (++c.n > MAX_POR_VENTANA) return Response.json({ ok: false, error: "Demasiadas solicitudes. Intenta en un minuto." }, { status: 429 });
+  const c = contadores.get(clave);
+  if (!c || ahora - c.desde > VENTANA_MS) contadores.set(clave, { n: 1, desde: ahora });
+  else if (++c.n > max) return Response.json({ ok: false, error: "Demasiadas solicitudes. Intenta en un minuto." }, { status: 429 });
   return null;
 }
 

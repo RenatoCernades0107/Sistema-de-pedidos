@@ -12,7 +12,7 @@ export default async function Pagina() {
     <>
       <Migas items={[{ href: "/corte-laser", etiqueta: "Corte láser" }, { etiqueta: "Piezas a medida" }]} />
       <Suspense>
-        <EditorLote materiales={materiales} />
+        <EditorLote materiales={materiales} servidor={servicios.cortes !== null} />
       </Suspense>
     </>
   );

@@ -86,7 +86,19 @@ export function ComprarPlancha({ material, variantes }: { material: Material; va
         </div>
         <p className={cn("flex items-center gap-2 text-sm", enStock ? "text-success" : "text-warning")}>
           {enStock ? <PackageCheck className="size-4" /> : <Timer className="size-4" />}
-          {v ? (enStock ? `${v.stock} planchas en stock (demo)` : "Sin stock suficiente: reposición en ~7 días hábiles") : "Combinación no disponible"}
+          {!v
+            ? "Combinación no disponible"
+            : v.disponibilidad
+              ? v.disponibilidad === "stock"
+                ? "En stock"
+                : v.disponibilidad === "pocas" && enStock
+                  ? "Últimas planchas en stock"
+                  : v.disponibilidad === "desconocida"
+                    ? "Confirmamos el stock al procesar tu pedido"
+                    : "Sin stock suficiente: reposición en ~7 días hábiles"
+              : enStock
+                ? `${v.stock} planchas en stock (demo)`
+                : "Sin stock suficiente: reposición en ~7 días hábiles"}
         </p>
         <div className="flex items-center gap-3">
           <div className="flex h-12 items-center rounded-xl border border-input bg-card">

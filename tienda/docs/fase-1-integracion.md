@@ -113,8 +113,26 @@ disponibilidad se calcula con el stock libre de **tienda + taller**.
 | 1. `perimetroMm?`/`inicios?` en `PiezaPedida` (`lib/cortes/laser.ts`) + pruebas | ✅ Hecho. Los cálculos existentes no cambian. |
 | 2. Migración `20270103000100_tienda_online.sql` (`laser`, `publicar_en_tienda`, canal `ecommerce`) + casillas en Configuración → Catálogo de planchas + `supabase/tests/tienda.sql` | ✅ Hecho y probado en Supabase local. **Pendiente: aplicar en producción** (con aprobación). Si el código llega antes que la migración, el catálogo se lee como antes. |
 | 3. `GET /api/tienda/v1/materiales` y `POST /api/tienda/v1/cortes/cotizar` (`lib/tienda/`), con `X-Tienda-Key`, lista blanca (`publico.ts` + pruebas) y solo lectura | ✅ Hecho y probado con Supabase local + Odoo falso. |
-| 4. Tienda: `servicios/api/` + editor de corte con precio y acomodo del servidor | Siguiente |
+| 4. Tienda: `servicios/api/` + editor de corte con precio y acomodo del servidor | ✅ Hecho y probado de punta a punta en local (sistema con Supabase local + Odoo falso, tienda con `TIENDA_FUENTE_DATOS=api`). Ver abajo. |
 | 5. Variables por entorno en Vercel y verificación de punta a punta | Requiere: migración en producción, `TIENDA_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el proyecto del sistema; `TIENDA_API_URL`/`TIENDA_API_KEY` en el de la tienda |
+
+### Paso 4 en detalle (tienda)
+
+- `lib/servicios/api/`: `contrato.ts` (copia del contrato público), `cliente.ts` (llamada con
+  `X-Tienda-Key`, solo servidor, tiempo límite), `adaptar.ts` (grupos del sistema → `Material`,
+  colores, espesores, formatos y variantes; recuerda el grupo de cada combinación) e `index.ts`.
+- Catálogo con caché de 60 s. Si el sistema no responde, el catálogo sale vacío y la cotización
+  dice "No pudimos calcular el precio ahora": nunca se inventa un precio.
+- `POST /api/laser/cotizar` (tienda) → `POST /api/tienda/v1/cortes/cotizar` (sistema). El editor
+  pide el precio con 450 ms de retardo, cancela el pedido anterior y no deja agregar al carrito
+  hasta tener el precio de lo que está en pantalla. El resumen muestra Material (con la fracción
+  cobrada) y Corte láser; el acomodo dibujado es el del sistema.
+- "Sube tu diseño" usa la misma cotización (caja envolvente + contorno real del archivo), siempre
+  sujeta a revisión.
+- Carrito y checkout revalidan con el sistema (`preciosApi`). Pedidos y cotizaciones siguen siendo
+  de demostración: **no se crea nada en el sistema**.
+- Stock: la tienda ya no muestra cantidades, solo "En stock", "Últimas planchas" o "Confirmamos el
+  stock al procesar tu pedido".
 
 ### Para probar en local
 
@@ -124,6 +142,7 @@ node e2e/odoo-falso.mts                                    # Odoo falso en :8069
 # .env.local del sistema: Supabase local, ODOO_* del Odoo falso, SUPABASE_SERVICE_ROLE_KEY local, TIENDA_API_KEY=...
 npm run dev
 curl -H "X-Tienda-Key: ..." localhost:3000/api/tienda/v1/materiales
+cd tienda && TIENDA_FUENTE_DATOS=api TIENDA_API_URL=http://localhost:3000 TIENDA_API_KEY=... npx next dev -p 3100
 ```
 
 Cada paso se entrega por separado y no cambia lo que ve el personal en el sistema (salvo las

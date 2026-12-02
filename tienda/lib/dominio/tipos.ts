@@ -61,6 +61,11 @@ export interface VariantePlancha {
   formatoId: string;
   precio: number;
   stock: number;
+  /**
+   * Con datos reales el sistema no dice cuántas planchas hay, solo si hay:
+   * `stock` deja de ser una cantidad exacta y la UI muestra esto.
+   */
+  disponibilidad?: "stock" | "pocas" | "sin-stock" | "desconocida";
 }
 
 export type TipoProducto = "plancha" | "estandar" | "personalizable" | "servicio";

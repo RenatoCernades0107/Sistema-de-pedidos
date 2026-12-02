@@ -16,6 +16,8 @@ import { AreaTexto, Campo, Entrada, Selector } from "@/components/ui/campos";
 import { ControlChips, ControlColor, ControlNumero } from "@/components/configurador/controles";
 import { SelloDemo } from "@/components/marca/demo";
 import { ZonaArchivos } from "./zona-archivos";
+import { useCotizacionServidor } from "@/lib/laser/usar-cotizacion";
+import { cn } from "@/lib/utils";
 
 const fmt = (e: number) => `${String(e).replace(".", ",")} mm`;
 const AREA = { ancho: 1300, alto: 900 };
@@ -25,7 +27,7 @@ type Estado =
   | { fase: "analizando"; archivo: File }
   | { fase: "listo"; archivo: File; analisis: AnalisisVectorial | null; error?: string };
 
-export function CargaArchivo({ materiales }: { materiales: Material[] }) {
+export function CargaArchivo({ materiales, servidor = false }: { materiales: Material[]; servidor?: boolean }) {
   const router = useRouter();
   const laser = materiales.filter((m) => m.laser.compatible);
   const [estado, setEstado] = useState<Estado>({ fase: "vacio" });
@@ -73,7 +75,13 @@ export function CargaArchivo({ materiales }: { materiales: Material[] }) {
   const cabe = (medidas.ancho <= AREA.ancho && medidas.alto <= AREA.alto) || (medidas.alto <= AREA.ancho && medidas.ancho <= AREA.alto);
   const muyChico = medidas.ancho < 5 || medidas.alto < 5;
   const conPrecio = !!analisis && cabe && !muyChico;
-  const precio = conPrecio
+  const srv = useCotizacionServidor(servidor && conPrecio, {
+    material: material.id,
+    espesor,
+    color: color.id,
+    piezas: [{ ancho: Math.round(medidas.ancho) / 10, alto: Math.round(medidas.alto) / 10, cantidad, perimetroMm: Math.max(1, Math.round(medidas.perimetro)), inicios: Math.max(1, medidas.contornos) }],
+  });
+  const precioDemo = conPrecio && !servidor
         ? precioCorte(
             { anchoMm: medidas.ancho, altoMm: medidas.alto, areaMm2: medidas.ancho * medidas.alto, perimetroMm: medidas.perimetro, inicios: medidas.contornos },
             { id: material.id, espesor, color: color.id },
@@ -81,6 +89,12 @@ export function CargaArchivo({ materiales }: { materiales: Material[] }) {
             { estimado: true },
           )
         : null;
+  // Con datos reales, el estimado es el del sistema (acomodo + láser por contorno real).
+  const precio = servidor
+    ? srv.cotizacion && conPrecio
+      ? { total: srv.cotizacion.total, unitario: Math.round((srv.cotizacion.total / cantidad) * 100) / 100, plazoDias: 3 }
+      : null
+    : precioDemo;
 
   function linea(): LineaCarrito {
     const id = nuevoId();
@@ -242,11 +256,13 @@ export function CargaArchivo({ materiales }: { materiales: Material[] }) {
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-xs text-muted-foreground">Precio estimado · {cantidad} piezas · IGV incl.</p>
-                <p className="text-3xl font-semibold tabular-nums">{soles(precio.total)}</p>
+                <p className={cn("text-3xl font-semibold tabular-nums", srv.cargando && "opacity-60")}>{soles(precio.total)}</p>
                 <p className="text-xs text-muted-foreground">{soles(precio.unitario)} por pieza · sujeto a revisión técnica</p>
               </div>
               <SelloDemo />
             </div>
+          ) : servidor && conPrecio && !srv.problema ? (
+            <p className="text-sm text-muted-foreground">Calculando precio estimado…</p>
           ) : (
             <p className="text-sm text-muted-foreground">Este archivo se cotiza después de una revisión técnica. Te enviaremos el precio final por correo.</p>
           )}
