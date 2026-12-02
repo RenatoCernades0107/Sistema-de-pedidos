@@ -65,7 +65,7 @@ import {
   esquemaResponsable,
   esquemaUbicacion,
 } from "@/lib/esquemas";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Json, TablesUpdate } from "@/lib/supabase-tipos";
 
 /** Las columnas de `pedidos` que se pueden mandar en un UPDATE. */
@@ -637,6 +637,37 @@ export async function emitirComprobante(
   const pagos = await sincronizarPagosDePedido(datos.data.codigo);
   refresh();
   return { ok: true, nombre: r.nombre, direccionRellenada: r.direccionRellenada, aviso: avisoDePagos(pagos) };
+}
+
+const esquemaCuentaDeAbono = z.object({ codigo: z.string().min(1), pagoId: z.uuid(), cuentaId: z.uuid() });
+
+/**
+ * Dice a qué cuenta entró un abono que no la tiene (los anotados antes de que se
+ * pidiera) y lo registra en Odoo. Solo mientras no esté en Odoo: después, la
+ * cuenta es la del pago de allá.
+ */
+export async function asignarCuentaAAbono(entrada: unknown): Promise<Resultado> {
+  const perfil = await exigirSesion();
+  if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración corrige los abonos.");
+  const datos = esquemaCuentaDeAbono.safeParse(entrada);
+  if (!datos.success) return falloDeEsquema(datos.error);
+  const { codigo, pagoId, cuentaId } = datos.data;
+
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase
+    .from("pagos")
+    .update({ cuenta_bancaria_id: cuentaId, error_odoo: null })
+    .eq("id", pagoId)
+    .is("odoo_pago_id", null)
+    .neq("metodo", "efectivo")
+    .select("id");
+  if (error) return fallo(mensajeDeError(error));
+  if (!data?.length) return fallo("Ese abono ya está en Odoo o es en efectivo: no lleva cuenta.");
+
+  const r = await sincronizarPagosDePedido(codigo);
+  refresh();
+  const aviso = avisoDePagos(r);
+  return aviso ? fallo(aviso) : { ok: true };
 }
 
 /** Reintenta registrar en Odoo los abonos del pedido que no llegaron. */
