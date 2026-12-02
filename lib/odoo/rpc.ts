@@ -336,3 +336,60 @@ export async function campoCantidad() {
   ]);
   return { picked, campoMov: picked ? "quantity" : "quantity_done", campoLinea: nuevo ? "quantity" : "qty_done" };
 }
+
+/* ── Reportes (PDF) ────────────────────────────────────────────────────────── */
+
+/**
+ * Descarga un reporte de Odoo como lo hace el botón "Imprimir": entra con el
+ * usuario de la integración (`/web/session/authenticate`) y pide
+ * `/report/pdf/<reporte>/<id>`. La API externa no deja generar un PDF, así que
+ * este es el único camino que sirve en todas las versiones.
+ *
+ * Odoo solo acepta aquí la contraseña del usuario: una API key vale para la API
+ * externa, no para entrar como en el navegador. Con una API key devuelve `null`
+ * y quien llama prueba otra cosa.
+ */
+export async function descargarReporte(reporte: string, id: number): Promise<Uint8Array | null> {
+  const config = configOdoo();
+  if (!config) throw new ErrorOdoo(ODOO_NO_CONFIGURADO);
+  const opciones = { cache: "no-store" as const, signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS * 2) };
+
+  let entrada: Response;
+  try {
+    entrada = await medir("odoo.web.authenticate", () =>
+      fetch(`${config.url}/web/session/authenticate`, {
+        ...opciones,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          method: "call",
+          params: { db: config.db, login: config.usuario, password: config.clave },
+          id: siguienteId++,
+        }),
+      }),
+    );
+  } catch {
+    throw new ErrorOdoo("No se pudo conectar con Odoo.");
+  }
+  const json = (await entrada.json().catch(() => null)) as { result?: { uid?: unknown }; error?: unknown } | null;
+  const cookie = entrada.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .find((c) => c.startsWith("session_id="));
+  if (!json || json.error || !json.result?.uid || !cookie) return null;
+
+  let pdf: Response;
+  try {
+    pdf = await medir("odoo.web.report", () =>
+      fetch(`${config.url}/report/pdf/${reporte}/${id}`, { ...opciones, headers: { Cookie: cookie } }),
+    );
+  } catch {
+    throw new ErrorOdoo("Odoo no respondió a tiempo al generar el PDF.");
+  }
+  if (!pdf.ok) throw new ErrorOdoo(`Odoo respondió ${pdf.status} al generar el PDF.`);
+  if (!pdf.headers.get("Content-Type")?.includes("application/pdf")) {
+    throw new ErrorOdoo("Odoo no devolvió un PDF al imprimir el comprobante.");
+  }
+  return new Uint8Array(await pdf.arrayBuffer());
+}

@@ -50,7 +50,7 @@ type Registro = Record<string, unknown> & { id: number };
  * `compra-por-aprobar`: confirmar una orden de compra la deja "to approve", sin
  * recepción (Odoo con doble validación de compras).
  */
-export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | "exige-direccion" | null;
+export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | "exige-direccion" | "solo-api-key" | null;
 
 interface Llamada {
   modelo: string;
@@ -238,7 +238,7 @@ const CAMPOS: Record<string, string[]> = {
     "invoice_payment_term_id", "payment_state", "ref", "l10n_latam_document_type_id", "l10n_pe_edi_status",
     "invoice_pdf_report_id",
   ],
-  "ir.attachment": ["name", "datas", "mimetype", "res_model", "res_id"],
+  "ir.attachment": ["name", "datas", "mimetype", "res_model", "res_id", "res_field"],
   "account.move.send.wizard": ["move_id", "sending_methods"],
   "account.payment.term": ["name", "line_ids"],
   "account.payment.term.line": ["nb_days"],
@@ -358,7 +358,10 @@ function conActivos(modelo: string, dominio: unknown[]): Predicado {
   const p = evaluarDominio(dominio);
   const mencionaActive = JSON.stringify(dominio).includes('"active"');
   const tieneActive = (CAMPOS[modelo] ?? []).includes("active");
-  return (r) => p(r) && (mencionaActive || !tieneActive || r.active !== false);
+  // Como Odoo: el adjunto de un campo (`res_field`) no sale si el dominio no nombra `res_field`.
+  const escondeDeCampo = modelo === "ir.attachment" && !JSON.stringify(dominio).includes('"res_field"');
+  return (r) =>
+    p(r) && (mencionaActive || !tieneActive || r.active !== false) && !(escondeDeCampo && r.res_field);
 }
 
 /* ── El servidor ───────────────────────────────────────────────────────────── */
@@ -1001,7 +1004,7 @@ export async function crearOdooFalso(
           const idAdjunto = siguienteId(adjuntos);
           adjuntos.push({
             id: idAdjunto, name: `${factura.name}.pdf`, mimetype: "application/pdf", res_model: "account.move",
-            res_id: factura.id, datas: Buffer.from(`%PDF-1.4 falso ${factura.name}`).toString("base64"),
+            res_id: factura.id, res_field: "invoice_pdf_report_file", datas: Buffer.from(`%PDF-1.4 falso ${factura.name}`).toString("base64"),
           });
           factura.invoice_pdf_report_id = [idAdjunto, `${factura.name}.pdf`];
         }
@@ -1487,6 +1490,27 @@ export async function crearOdooFalso(
         correos = [];
         extras = {};
         return json(res, 200, { ok: true });
+      }
+      // "Imprimir": entrar como en el navegador y pedir el reporte. Con una API key no se entra.
+      if (req.url === "/web/session/authenticate" && req.method === "POST") {
+        const { params } = JSON.parse(cuerpo) as { params: { db: string; login: string; password: string } };
+        const valida = params.db === BASE && params.login === USUARIO && params.password === CLAVE;
+        if (!valida || modo === "solo-api-key") {
+          return json(res, 200, { jsonrpc: "2.0", error: { code: 200, message: "Odoo Session Invalid", data: { name: "odoo.exceptions.AccessDenied", message: "Access Denied" } } });
+        }
+        res.setHeader("Set-Cookie", "session_id=sesion-falsa; Path=/; HttpOnly");
+        return json(res, 200, { jsonrpc: "2.0", result: { uid: 2 } });
+      }
+      const reporte = req.url?.match(/^\/report\/pdf\/account\.report_invoice\/(\d+)$/);
+      if (reporte && req.method === "GET") {
+        if (!String(req.headers.cookie ?? "").includes("session_id=sesion-falsa")) {
+          res.writeHead(303, { Location: "/web/login" });
+          return res.end();
+        }
+        const factura = datos["account.move"].find((f) => f.id === Number(reporte[1]));
+        if (!factura) return json(res, 404, { error: "No existe" });
+        res.writeHead(200, { "Content-Type": "application/pdf" });
+        return res.end(`%PDF-1.4 impreso ${factura.name}`);
       }
       if (req.url === "/jsonrpc" && req.method === "POST") {
         const peticion = JSON.parse(cuerpo) as { id: number; params: Parameters<typeof rpc>[0] };

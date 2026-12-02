@@ -193,12 +193,26 @@ describe("emitirFactura", () => {
 
 describe("pdfDeFactura", () => {
   const texto = (pdf: Uint8Array) => Buffer.from(pdf).toString();
+  const sinAsistente = () => {
+    const modelos = odoo.estado().modelos;
+    modelos.splice(modelos.findIndex((m) => m.model === "account.move.send.wizard"), 1);
+  };
 
-  it("si Odoo no lo tiene, lo genera sin mandarle un correo al cliente", async () => {
+  it("lo imprime como el botón de Odoo, sin guardar ni enviar nada", async () => {
     const orderId = await venta();
     const f = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
     const r = await pdfDeFactura(f.id);
     expect(r.nombre).toBe(f.nombre);
+    expect(texto(r.pdf)).toBe(`%PDF-1.4 impreso ${f.nombre}`);
+    expect(odoo.estado().adjuntos).toHaveLength(0);
+    expect(odoo.estado().correos).toEqual([]);
+  });
+
+  it("con una API key, lo genera con Enviar e imprimir en modo Descargar, sin mandar correo", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    odoo.fijarModo("solo-api-key");
+    const r = await pdfDeFactura(f.id);
     expect(texto(r.pdf)).toBe(`%PDF-1.4 falso ${f.nombre}`);
     expect(odoo.estado().correos).toEqual([]);
   });
@@ -206,21 +220,22 @@ describe("pdfDeFactura", () => {
   it("usa el que Odoo ya tiene guardado, sin generar otro", async () => {
     const orderId = await venta();
     const f = await emitirFactura({ orderId, ...datos });
+    odoo.fijarModo("solo-api-key");
     await pdfDeFactura(f.id);
     const r = await pdfDeFactura(f.id);
     expect(texto(r.pdf)).toContain(f.nombre);
     expect(odoo.estado().adjuntos).toHaveLength(1);
   });
 
-  it("encuentra el PDF adjunto aunque la factura no lo apunte", async () => {
+  it("encuentra el PDF ligado a la factura aunque ella no lo apunte", async () => {
     const orderId = await venta();
     const f = await emitirFactura({ orderId, ...datos });
+    // Como el `invoice_pdf_report_file` de la 17+: Odoo lo esconde de una búsqueda normal.
     odoo.estado().adjuntos.push({
       id: 50, name: "otro.pdf", mimetype: "application/pdf", res_model: "account.move", res_id: f.id,
-      datas: Buffer.from("%PDF impreso a mano").toString("base64"),
+      res_field: "invoice_pdf_report_file", datas: Buffer.from("%PDF-1.7 guardado").toString("base64"),
     });
-    expect(texto((await pdfDeFactura(f.id)).pdf)).toBe("%PDF impreso a mano");
-    expect(odoo.estado().adjuntos).toHaveLength(1);
+    expect(texto((await pdfDeFactura(f.id)).pdf)).toBe("%PDF-1.7 guardado");
   });
 
   it("no da el PDF de un comprobante sin publicar", async () => {
@@ -230,12 +245,14 @@ describe("pdfDeFactura", () => {
     await expect(pdfDeFactura(f.id)).rejects.toThrow(/no está publicado/);
   });
 
-  it("dice qué hacer si Odoo no sabe generarlo", async () => {
+  it("si nada sirve, dice qué pasó en cada paso", async () => {
     const orderId = await venta();
     const f = await emitirFactura({ orderId, ...datos });
-    // Un Odoo sin el asistente de "Enviar e imprimir".
-    const modelos = odoo.estado().modelos;
-    modelos.splice(modelos.findIndex((m) => m.model === "account.move.send.wizard"), 1);
-    await expect(pdfDeFactura(f.id)).rejects.toThrow(/Ábrelo en Odoo y descárgalo una vez/);
+    odoo.fijarModo("solo-api-key");
+    sinAsistente();
+    const error = await pdfDeFactura(f.id).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/contraseña del usuario de Odoo, no una API key/);
+    expect((error as Error).message).toMatch(/no tiene el asistente/);
   });
 });
