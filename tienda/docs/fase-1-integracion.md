@@ -103,10 +103,28 @@ Después (Fases 2–3): `POST /cortes/reservar-precio` (cotización válida N mi
 
 ## 7. Plan de la Fase 1 por pasos
 
-1. **(Sistema, aditivo)** `perimetroMm?`/`inicios?` en `PiezaPedida` + pruebas.
-2. **(Sistema, migración aditiva)** `grupos_plancha.laser`, `publicar_en_tienda` y `canal 'ecommerce'`; casillas en Configuración.
-3. **(Sistema)** `/api/tienda/v1/materiales` y `/api/tienda/v1/cortes/cotizar` con `X-Tienda-Key`, lista blanca de campos y pruebas.
-4. **(Tienda)** `servicios/api/` + editor de corte con precio y acomodo del servidor; `TIENDA_FUENTE_DATOS=api` en el preview.
-5. **(Ambos)** Variables por entorno en Vercel y verificación de punta a punta en el entorno de pruebas.
+Decisiones del propietario (dic. 2026): los entornos de prueba leen **producción en solo
+lectura**; las migraciones se prueban **primero fuera de producción** (Supabase local con
+todas las migraciones y la semilla) y se aplican en producción con su aprobación; la
+disponibilidad se calcula con el stock libre de **tienda + taller**.
 
-Cada paso se entrega por separado y no cambia lo que ve el personal en el sistema.
+| Paso | Estado |
+| --- | --- |
+| 1. `perimetroMm?`/`inicios?` en `PiezaPedida` (`lib/cortes/laser.ts`) + pruebas | ✅ Hecho. Los cálculos existentes no cambian. |
+| 2. Migración `20270102000100_tienda_online.sql` (`laser`, `publicar_en_tienda`, canal `ecommerce`) + casillas en Configuración → Catálogo de planchas + `supabase/tests/tienda.sql` | ✅ Hecho y probado en Supabase local. **Pendiente: aplicar en producción** (con aprobación). Si el código llega antes que la migración, el catálogo se lee como antes. |
+| 3. `GET /api/tienda/v1/materiales` y `POST /api/tienda/v1/cortes/cotizar` (`lib/tienda/`), con `X-Tienda-Key`, lista blanca (`publico.ts` + pruebas) y solo lectura | ✅ Hecho y probado con Supabase local + Odoo falso. |
+| 4. Tienda: `servicios/api/` + editor de corte con precio y acomodo del servidor | Siguiente |
+| 5. Variables por entorno en Vercel y verificación de punta a punta | Requiere: migración en producción, `TIENDA_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el proyecto del sistema; `TIENDA_API_URL`/`TIENDA_API_KEY` en el de la tienda |
+
+### Para probar en local
+
+```bash
+npx supabase start && npx supabase migration up --local   # base de pruebas
+node e2e/odoo-falso.mts                                    # Odoo falso en :8069
+# .env.local del sistema: Supabase local, ODOO_* del Odoo falso, SUPABASE_SERVICE_ROLE_KEY local, TIENDA_API_KEY=...
+npm run dev
+curl -H "X-Tienda-Key: ..." localhost:3000/api/tienda/v1/materiales
+```
+
+Cada paso se entrega por separado y no cambia lo que ve el personal en el sistema (salvo las
+dos casillas nuevas en Configuración).
