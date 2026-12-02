@@ -130,6 +130,30 @@ export function FormularioCliente({
   useEffect(() => {
     if (!esEmpresa) form.resetField("contacto");
   }, [esEmpresa, form]);
+  /* Con 8 dígitos se pregunta por el DNI y se completa el nombre (no pisa lo escrito). */
+  type ResultadoDni = { dni: string; nombre?: string; mensaje?: string };
+  const [resultadoDni, setResultadoDni] = useState<ResultadoDni | null>(null);
+  const dniConsultable = ruc.length === 8;
+  useEffect(() => {
+    if (!dniConsultable) return;
+    const dni = ruc;
+    const control = new AbortController();
+    (async () => {
+      try {
+        const r = await fetch(`/api/clientes/dni/${dni}`, { signal: control.signal });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j?.nombre) {
+          setResultadoDni({ dni, mensaje: j?.error ?? "No se pudo consultar el DNI." });
+          return;
+        }
+        if (!form.getValues("nombre")?.trim()) form.setValue("nombre", j.nombre, { shouldValidate: true });
+        setResultadoDni({ dni, nombre: j.nombre });
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setResultadoDni({ dni, mensaje: "No se pudo consultar el DNI." });
+      }
+    })();
+    return () => control.abort();
+  }, [ruc, dniConsultable, form]);
   useEffect(() => {
     if (!rucConsultable) return;
     const control = new AbortController();
@@ -151,10 +175,16 @@ export function FormularioCliente({
     })();
     return () => control.abort();
   }, [ruc, rucConsultable, form]);
-  const consulta: ConsultaRuc = !rucConsultable
+  const consulta: ConsultaRuc = dniConsultable
+    ? resultadoDni?.dni !== ruc
+      ? { tipo: "buscando", documento: "DNI en RENIEC" }
+      : resultadoDni.nombre
+        ? { tipo: "dni", nombre: resultadoDni.nombre }
+        : { tipo: "error", mensaje: resultadoDni.mensaje ?? "" }
+    : !rucConsultable
     ? { tipo: "nada" }
     : resultado?.ruc !== ruc
-      ? { tipo: "buscando" }
+      ? { tipo: "buscando", documento: "RUC en SUNAT" }
       : resultado.ok
         ? { tipo: "ok", ruc: resultado.ok }
         : { tipo: "error", mensaje: resultado.mensaje ?? "" };
@@ -194,7 +224,7 @@ export function FormularioCliente({
     <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
       <Campo
         label="RUC o DNI"
-        ayuda="Opcional. Con un RUC de 11 dígitos se completan los datos desde SUNAT."
+        ayuda="Opcional. Con un RUC de 11 dígitos o un DNI de 8 se completan los datos desde SUNAT o RENIEC."
         error={errores.documento?.message}
       >
         <Input
@@ -266,14 +296,17 @@ export function FormularioCliente({
 
 type ConsultaRuc =
   | { tipo: "nada" }
-  | { tipo: "buscando" }
+  | { tipo: "buscando"; documento: string }
+  | { tipo: "dni"; nombre: string }
   | { tipo: "ok"; ruc: RespuestaRuc }
   | { tipo: "error"; mensaje: string };
 
 function EstadoRuc({ consulta }: { consulta: ConsultaRuc }) {
   if (consulta.tipo === "nada") return null;
   if (consulta.tipo === "buscando")
-    return <p className="text-sm text-muted-foreground" role="status">Consultando RUC en SUNAT…</p>;
+    return <p className="text-sm text-muted-foreground" role="status">Consultando {consulta.documento}…</p>;
+  if (consulta.tipo === "dni")
+    return <p className="text-sm text-emerald-700" role="status">RENIEC: {consulta.nombre}</p>;
   if (consulta.tipo === "error")
     return <p className="text-sm text-muted-foreground" role="status">{consulta.mensaje}</p>;
   const { ruc } = consulta;
