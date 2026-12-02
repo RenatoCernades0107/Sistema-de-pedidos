@@ -28,6 +28,7 @@ export function PanelParametros({
   ocultar = [],
   enCm = false,
   sinTitulos = false,
+  sinDeslizador = false,
 }: {
   plantilla: Plantilla;
   valores: Valores;
@@ -38,6 +39,7 @@ export function PanelParametros({
   /** Mostrar y capturar las longitudes en centímetros (se guardan siempre en mm). */
   enCm?: boolean;
   sinTitulos?: boolean;
+  sinDeslizador?: boolean;
 }) {
   const errorDe = (id: string) => problemas.find((p) => p.parametroId === id && p.nivel === "error")?.mensaje;
   return (
@@ -59,9 +61,9 @@ export function PanelParametros({
                   const l = limites(p, valores, ctx)!;
                   if (enCm && p.unidad === "mm") {
                     const a = (x: number) => Math.round(x) / 10;
-                    return <ControlNumero key={p.id} etiqueta={p.etiqueta} valor={a(Number(v))} min={a(l.min)} max={a(l.max)} paso={Math.max(p.paso / 10, 0.05)} unidad="cm" deslizador={p.deslizador} ayuda={p.ayuda} error={errorDe(p.id)} alCambiar={(x) => cambiar(Math.round(x * 100) / 10)} />;
+                    return <ControlNumero key={p.id} etiqueta={p.etiqueta} valor={a(Number(v))} min={a(l.min)} max={a(l.max)} paso={Math.max(p.paso / 10, 0.05)} unidad="cm" deslizador={p.deslizador && !sinDeslizador} ayuda={p.ayuda} error={errorDe(p.id)} alCambiar={(x) => cambiar(Math.round(x * 100) / 10)} />;
                   }
-                  return <ControlNumero key={p.id} etiqueta={p.etiqueta} valor={Number(v)} min={l.min} max={l.max} paso={p.paso} unidad={p.unidad} deslizador={p.deslizador} ayuda={p.ayuda} error={errorDe(p.id)} alCambiar={cambiar} />;
+                  return <ControlNumero key={p.id} etiqueta={p.etiqueta} valor={Number(v)} min={l.min} max={l.max} paso={p.paso} unidad={p.unidad} deslizador={p.deslizador && !sinDeslizador} ayuda={p.ayuda} error={errorDe(p.id)} alCambiar={cambiar} />;
                 }
                 case "opcion": {
                   const ops = opcionesDe(p, valores, ctx);

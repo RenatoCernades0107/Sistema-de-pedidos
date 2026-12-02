@@ -12,6 +12,8 @@ import { FIGURAS, piezaLaser } from "@/lib/configurador/plantillas/pieza-laser";
 import { geometriaPieza } from "@/lib/configurador/plantillas/pieza-laser-geometria";
 import type { Contexto, Problema } from "@/lib/configurador/tipos";
 import { precioLote, REGLAS_LASER, type ResultadoLote } from "@/lib/precios/simulado/laser";
+import { precioM2 } from "@/lib/servicios/mock/datos/materiales";
+import { optimizarLote, type Optimizacion } from "./optimizacion";
 
 export const CAMPOS_COMUNES = ["material", "espesor", "color"] as const;
 export const MAX_TIPOS = 20;
@@ -77,16 +79,38 @@ export function problemasLote(piezas: PiezaLote[], comun: Valores, ctx: Contexto
   return { porPieza, generales };
 }
 
+/** Marca las piezas que no entran en la plancha del material según el optimizador. */
+export function problemasOptimizacion(o: Optimizacion | undefined): Record<string, Problema[]> {
+  const out: Record<string, Problema[]> = {};
+  for (const id of o?.noCaben ?? []) {
+    out[id] = [{ nivel: "error", mensaje: `No entra en la plancha de ${o!.plancha.ancho} × ${o!.plancha.alto} cm. Reduce sus medidas.` }];
+  }
+  return out;
+}
+
 export function precioDeLote(piezas: PiezaLote[], comun: Valores, ctx: Contexto, juegos = 1): ResultadoLote {
-  return precioLote(
-    piezas.map((p) => {
-      const v = valoresPieza(p, comun, ctx);
-      const g = geometriaPieza(v);
-      return { id: p.id, cantidad: Number(v.cantidad) || 1, medidas: { anchoMm: g.ancho, altoMm: g.alto, areaMm2: g.areaMm2, perimetroMm: g.perimetroMm, inicios: g.inicios } };
-    }),
-    { id: String(comun.material), espesor: Number(comun.espesor), color: String(comun.color) },
-    juegos,
-  );
+  const k = Math.max(1, juegos);
+  const items = piezas.map((p) => {
+    const v = valoresPieza(p, comun, ctx);
+    const g = geometriaPieza(v);
+    return { id: p.id, cantidad: Number(v.cantidad) || 1, medidas: { anchoMm: g.ancho, altoMm: g.alto, areaMm2: g.areaMm2, perimetroMm: g.perimetroMm, inicios: g.inicios } };
+  });
+  const material = { id: String(comun.material), espesor: Number(comun.espesor), color: String(comun.color) };
+  const formato = ctx.materiales.find((m) => m.id === material.id)?.formatos[0];
+
+  // Material: lo que se cobra según el acomodo en planchas, repartido por área envolvente.
+  let optimizacion: Optimizacion | undefined;
+  let materialUnitario: Record<string, number> | undefined;
+  if (formato) {
+    optimizacion = optimizarLote(
+      items.map((i) => ({ filaId: i.id, anchoMm: i.medidas.anchoMm, altoMm: i.medidas.altoMm, cantidad: i.cantidad * k })),
+      formato,
+    );
+    const costo = optimizacion.m2Cobrados * precioM2(material.id, material.espesor, material.color);
+    const areaTotal = items.reduce((s, i) => s + i.medidas.anchoMm * i.medidas.altoMm * i.cantidad * k, 0) || 1;
+    materialUnitario = Object.fromEntries(items.map((i) => [i.id, (costo * i.medidas.anchoMm * i.medidas.altoMm) / areaTotal]));
+  }
+  return { ...precioLote(items, material, k, materialUnitario), optimizacion };
 }
 
 export function aConfiguracionLote(piezas: PiezaLote[], comun: Valores, ctx: Contexto): ConfiguracionGuardada {

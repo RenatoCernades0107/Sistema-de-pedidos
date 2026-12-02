@@ -14,14 +14,20 @@ proyecto especial), **planchas enteras** y **accesorios**. Los productos termina
 (configuradores 3D de cajas, ánforas, etc.) están **ocultos, no borrados**: se activan con
 `NEXT_PUBLIC_TIENDA_TERMINADOS=1` (ver `lib/config/modulos.ts`), previstos para la última fase.
 
-### Corte láser: lista de piezas
+### Corte láser: formas con varias medidas
 
-`/corte-laser/figuras` permite armar una lista (p. ej. 5 círculos de Ø 15 cm + 5 rectángulos de
-8 × 10 cm) en un mismo material, con medidas en cm o mm. Cada pieza reutiliza la plantilla
-`pieza-laser` (figura, medidas, perforaciones, cantidad); el material es común
-(`lib/laser/lote.ts`). Precio demo: valor por pieza + preparación **una vez por lista** +
-descuento por volumen según el total de piezas + cargo mínimo. Se guarda como una línea
-`laser-lote` cuya `ConfiguracionGuardada` trae `piezas[]`; el servidor valida cada pieza.
+`/corte-laser/figuras`: el cliente elige el material y agrega **formas** (rectángulo, círculo…).
+En cada forma escribe filas de **cantidad + medidas** (cm o mm, botones ±1, Enter agrega otra
+fila), como el formulario de cortes del sistema. Esquinas redondeadas y perforaciones son
+opcionales (casilla por forma). Lógica en `lib/laser/grupos.ts` (formas ↔ piezas) y
+`lib/laser/lote.ts` (validación y precio).
+
+**Optimizador:** se usa el MISMO optimizador de guillotina del sistema
+(`lib/compartido/cortes/optimizador.ts`, copia idéntica vigilada por `sincronia.test.ts`).
+Cada pieza ocupa su rectángulo envolvente; cada plancha se reempaqueta contra fracciones
+(1/4, 1/2) y se cobra la primera en que caben, como `lib/cortes/cobro.ts`
+(`lib/laser/optimizacion.ts`, con separación, fracciones y recargos de demostración). El
+material del precio sale de ese acomodo; preparación una vez por lista; descuento por volumen.
 
 ## Levantarla
 

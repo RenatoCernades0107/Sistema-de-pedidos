@@ -13,6 +13,7 @@ import { precioM2 } from "@/lib/servicios/mock/datos/materiales";
 import type { ResultadoPrecio } from "../tipos";
 import { aPrecio, armarResultado, descuentoVolumen, redondear, tarifaCorteM } from "./comun";
 import { IGV } from "../tipos";
+import type { Optimizacion } from "@/lib/laser/optimizacion";
 
 export const REGLAS_LASER = "demo-laser-1";
 
@@ -29,9 +30,9 @@ export interface MedidasCorte {
 }
 
 /** Costo de una unidad de pieza, sin preparación ni cargo mínimo (demo). */
-export function valorUnitarioPieza(m: MedidasCorte, material: { id: string; espesor: number; color: string }) {
+export function valorUnitarioPieza(m: MedidasCorte, material: { id: string; espesor: number; color: string }, materialUnitario?: number) {
   const envolvente = (m.anchoMm * m.altoMm) / 1e6;
-  const costoMaterial = envolvente * 1.15 * precioM2(material.id, material.espesor, material.color);
+  const costoMaterial = materialUnitario ?? envolvente * 1.15 * precioM2(material.id, material.espesor, material.color);
   const corte = (m.perimetroMm / 1000) * tarifaCorteM(material.espesor);
   return (costoMaterial + corte + m.inicios * POR_INICIO) * 1.2;
 }
@@ -51,6 +52,8 @@ export interface ResultadoLote {
   baseImponible: number;
   igv: number;
   plazoDias: number;
+  /** Acomodo en planchas que justifica el material cobrado. */
+  optimizacion?: Optimizacion;
 }
 
 /**
@@ -62,12 +65,14 @@ export function precioLote(
   piezas: { id: string; medidas: MedidasCorte; cantidad: number }[],
   material: { id: string; espesor: number; color: string },
   juegos = 1,
+  /** Material por unidad de cada pieza (sale del optimizador); si falta, se estima por envolvente. */
+  materialUnitario?: Record<string, number>,
 ): ResultadoLote {
   const k = Math.max(1, juegos);
   const totalPiezas = piezas.reduce((s, p) => s + p.cantidad, 0) * k;
   const descuentoPct = descuentoVolumen(totalPiezas);
   const lineas = piezas.map((p) => {
-    const unitario = aPrecio(valorUnitarioPieza(p.medidas, material));
+    const unitario = aPrecio(valorUnitarioPieza(p.medidas, material, materialUnitario?.[p.id]));
     return { id: p.id, cantidad: p.cantidad, unitario, subtotal: redondear(unitario * p.cantidad) };
   });
   const bruto = lineas.reduce((s, l) => s + l.subtotal, 0) * k;
