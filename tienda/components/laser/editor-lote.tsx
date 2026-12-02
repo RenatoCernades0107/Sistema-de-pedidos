@@ -199,6 +199,8 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
 
   // ── Carrito ──
   function construirLinea(id: string): LineaCarrito {
+    // Precio recalculado con los valores actuales (el de pantalla puede ir un instante atrás).
+    const precio = precioDeLote(piezas, comun, ctx);
     const total = precio.totalPiezas;
     return {
       id,
@@ -224,16 +226,17 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
     };
   }
   function alCarrito() {
-    if (conErrores || calculando) return;
+    if (conErrores) return;
     if (editando) {
       reemplazarLinea(editando.id, construirLinea(editando.id));
       toast.success("Lista de corte actualizada en el carrito");
       router.push("/carrito");
       return;
     }
-    agregarLinea(construirLinea(nuevoId()));
+    const linea = construirLinea(nuevoId());
+    agregarLinea(linea);
     toast.success("Lista de corte agregada al carrito", {
-      description: `${precio.totalPiezas} piezas · ${soles(precio.total)} · precio demo`,
+      description: `${linea.configuracion?.piezas?.reduce((s, p) => s + Number(p.valores.cantidad), 0)} piezas · ${soles(linea.precioUnitario)} · precio demo`,
       action: { label: "Ver carrito", onClick: () => router.push("/carrito") },
     });
   }
