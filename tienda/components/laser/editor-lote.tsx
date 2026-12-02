@@ -11,7 +11,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, FileQuestion, LayoutGrid, Plus, Ruler, ShoppingBag, Trash2, TrendingDown, X } from "lucide-react";
+import { AlertTriangle, FileQuestion, LayoutGrid, Leaf, Plus, Ruler, ShoppingBag, Trash2, TrendingDown, X } from "lucide-react";
 import type { LineaCarrito, Material, Valores, ValorParametro } from "@/lib/dominio/tipos";
 import { hayErrores, limites, normalizar, valoresIniciales } from "@/lib/configurador/motor";
 import { FIGURAS, piezaLaser } from "@/lib/configurador/plantillas/pieza-laser";
@@ -91,6 +91,8 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
   const [vista, setVista] = useState<"plancha" | "pieza">("plancha");
   const [sel, setSel] = useState<string>(() => grupos[0].filas[0].id);
   const [editando, setEditando] = useState<LineaCarrito | null>(null);
+  /** true: el cliente se lleva los retazos; false: Plexiacril los recicla. */
+  const [retazos, setRetazos] = useState(true);
   const focoPendiente = useRef<string | null>(null);
 
   useEffect(() => {
@@ -101,6 +103,7 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setEditando(l);
     setComun(soloComunes(l.configuracion.valores));
+    setRetazos(l.configuracion.valores.retazos !== false);
     const gs = agrupar(l.configuracion.piezas.map((p) => ({ id: p.id, valores: p.valores })));
     setGrupos(gs);
     setSel(gs[0].filas[0].id);
@@ -210,8 +213,12 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
       resumen: [
         ...piezas.map((p) => `${etiquetas[p.id]}. ${Number(p.valores.cantidad)} × ${nombrePieza(valoresPieza(p, comun, ctx))}`),
         `${materiales.find((m) => m.id === comun.material)?.nombre} ${String(comun.espesor).replace(".", ",")} mm · ${color?.nombre}`,
+        retazos ? "Retazos: se entregan al cliente" : "Retazos: los recicla Plexiacril ♻",
       ],
-      configuracion: aConfiguracionLote(piezas, comun, ctx),
+      configuracion: (() => {
+        const c = aConfiguracionLote(piezas, comun, ctx);
+        return { ...c, valores: { ...c.valores, retazos } };
+      })(),
       proceso: "corte-laser",
       cantidad: editando?.cantidad ?? 1,
       precioUnitario: precio.total,
@@ -469,6 +476,38 @@ export function EditorLote({ materiales }: { materiales: Material[] }) {
               <FileQuestion className="mt-0.5 size-4 shrink-0" /> {x.mensaje}
             </p>
           ))}
+
+          {/* Retazos */}
+          <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4" aria-labelledby="t-retazos">
+            <h2 id="t-retazos" className="text-sm font-semibold">
+              ¿Te quedas con tus retazos?
+            </h2>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="t-retazos">
+              {[
+                { v: true, t: "Sí, entréguenmelos" },
+                { v: false, t: "No, recíclenlos" },
+              ].map((o) => (
+                <button
+                  key={String(o.v)}
+                  type="button"
+                  role="radio"
+                  aria-checked={retazos === o.v}
+                  onClick={() => setRetazos(o.v)}
+                  className={cn(
+                    "h-10 rounded-xl border text-sm font-medium transition-colors",
+                    retazos === o.v ? (o.v ? "border-primary bg-primary-soft text-primary" : "border-success bg-success-soft text-success") : "border-border hover:border-primary/40",
+                  )}
+                >
+                  {o.t}
+                </button>
+              ))}
+            </div>
+            {!retazos && (
+              <p className="flex items-start gap-2 rounded-lg bg-success-soft px-3 py-2 text-sm text-success animate-aparecer">
+                <Leaf className="mt-0.5 size-4 shrink-0" /> Nosotros los reciclamos. ¡Gracias por ayudar al medio ambiente!
+              </p>
+            )}
+          </section>
 
           {/* 3. Resumen */}
           <div id="resumen" className={cn("flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-card", calculando && "opacity-70")} aria-live="polite">
