@@ -214,11 +214,15 @@ export interface PedidoParaFacturar {
  * Una venta que Odoo todavía no confirmó (se registró con Odoo caído) se
  * confirma primero: una cotización no se factura.
  */
-export async function facturarPedido(datos: PedidoParaFacturar): Promise<ResultadoOdoo & { nombre?: string }> {
+export async function facturarPedido(
+  datos: PedidoParaFacturar,
+): Promise<ResultadoOdoo & { nombre?: string; direccionRellenada?: boolean }> {
   const odoo = await leerOdooDePedido(datos.codigo);
   if (!odoo) return { ok: false, error: "Este pedido no tiene una venta en Odoo que facturar." };
 
-  let resultado: { ok: true; id: number; nombre: string } | { ok: false; error: string };
+  let resultado:
+    | { ok: true; id: number; nombre: string; direccionRellenada: boolean }
+    | { ok: false; error: string };
   if (!odooConfigurado()) {
     resultado = { ok: false, error: ODOO_NO_CONFIGURADO };
   } else if (!odoo.orderId) {
@@ -241,7 +245,7 @@ export async function facturarPedido(datos: PedidoParaFacturar): Promise<Resulta
         banco: datos.banco,
         operacion: datos.operacion,
       });
-      resultado = { ok: true, id: f.id, nombre: f.nombre };
+      resultado = { ok: true, id: f.id, nombre: f.nombre, direccionRellenada: f.direccionRellenada ?? false };
     } catch (e) {
       resultado = { ok: false, error: mensaje(e, "facturar") };
     }
@@ -262,5 +266,7 @@ export async function facturarPedido(datos: PedidoParaFacturar): Promise<Resulta
       error: `Se emitió ${resultado.nombre} en Odoo, pero no se pudo anotar aquí: ${mensajeDeError(error)}`,
     };
   }
-  return resultado.ok ? { ok: true, nombre: resultado.nombre } : resultado;
+  return resultado.ok
+    ? { ok: true, nombre: resultado.nombre, direccionRellenada: resultado.direccionRellenada }
+    : resultado;
 }

@@ -608,7 +608,9 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
  * operación. El número que da Odoo queda como comprobante del pedido. Se puede
  * repetir: si ya está facturado, devuelve la misma factura.
  */
-export async function emitirComprobante(entrada: unknown): Promise<Resultado & { nombre?: string }> {
+export async function emitirComprobante(
+  entrada: unknown,
+): Promise<Resultado & { nombre?: string; direccionRellenada?: boolean }> {
   const perfil = await exigirSesion();
   if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración emite comprobantes.");
 
@@ -622,5 +624,5 @@ export async function emitirComprobante(entrada: unknown): Promise<Resultado & {
 
   const r = await facturarPedido(datos.data);
   refresh();
-  return r.ok ? { ok: true, nombre: r.nombre } : fallo(r.error);
+  return r.ok ? { ok: true, nombre: r.nombre, direccionRellenada: r.direccionRellenada } : fallo(r.error);
 }

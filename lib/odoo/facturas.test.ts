@@ -6,7 +6,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, CLAVE, USUARIO, crearOdooFalso } from "../../e2e/odoo-falso.mjs";
 import { cancelarPedidoDeVenta } from "./entregas";
-import { comprobanteDeOdoo, emitirFactura, hoyEnLima, sumarDias, textoOperacion } from "./facturas";
+import {
+  comprobanteDeOdoo,
+  DIRECCION_DE_RELLENO,
+  emitirFactura,
+  hoyEnLima,
+  sumarDias,
+  textoOperacion,
+} from "./facturas";
 import { confirmarPedidoDeVenta, crearPedidoDeVenta } from "./pedidos-venta";
 import { reiniciarCacheOdoo } from "./rpc";
 
@@ -123,6 +130,31 @@ describe("emitirFactura", () => {
     const r = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
     expect(comprobanteDeOdoo(r.nombre)).toBe("B001-00000001");
     expect(odoo.estado().facturas[0].l10n_latam_document_type_id).toEqual([2, ""]);
+  });
+
+  it("a un cliente sin dirección le pone '-' para emitirle la boleta", async () => {
+    const orderId = await venta();
+    odoo.fijarModo("exige-direccion");
+    const r = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    expect(r).toMatchObject({ direccionRellenada: true, yaEstaba: false });
+    expect(odoo.estado().partners.find((p) => p.id === 2)?.street).toBe(DIRECCION_DE_RELLENO);
+  });
+
+  it("no toca la dirección que el cliente ya tiene", async () => {
+    const orderId = await venta();
+    odoo.fijarModo("exige-direccion");
+    const cliente = odoo.estado().partners.find((p) => p.id === 2)!;
+    cliente.street = "Av. Arequipa 123";
+    const r = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    expect(r.direccionRellenada).toBe(false);
+    expect(cliente.street).toBe("Av. Arequipa 123");
+  });
+
+  it("en una factura no inventa la dirección: deja que Odoo lo diga", async () => {
+    const orderId = await venta();
+    odoo.fijarModo("exige-direccion");
+    await expect(emitirFactura({ orderId, ...datos })).rejects.toThrow(/debe de tener una dirección/);
+    expect(odoo.estado().partners.find((p) => p.id === 2)?.street).toBeUndefined();
   });
 
   it("al contado lleva el pago inmediato", async () => {
