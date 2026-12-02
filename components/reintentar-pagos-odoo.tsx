@@ -25,7 +25,7 @@ export function ReintentarPagosOdoo({ codigo }: { codigo: string }) {
       }
     >
       <RefreshCw className={pendiente ? "size-3.5 animate-spin" : "size-3.5"} />
-      {pendiente ? "Registrando en Odoo…" : "Reintentar en Odoo"}
+      {pendiente ? "Registrando en Odoo…" : "Registrar abonos en Odoo"}
     </Button>
   );
 }

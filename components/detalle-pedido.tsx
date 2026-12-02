@@ -1149,7 +1149,8 @@ function PanelPago({
               </ul>
             </details>
           )}
-          {permisos.editarTodo && odoo?.facturaId && p.abonos.some((a) => !a.enOdoo && a.errorOdoo) && (
+          {/* También los abonos de antes de que existiera esto: no tienen error, pero tampoco están en Odoo. */}
+          {permisos.editarTodo && odoo?.facturaId && p.abonos.some((a) => !a.enOdoo && !a.id.startsWith("nuevo-")) && (
             <div className="w-full">
               <ReintentarPagosOdoo codigo={p.codigo} />
             </div>
