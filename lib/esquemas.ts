@@ -79,6 +79,18 @@ const estadoPedido = z.enum([
 ]);
 const tipoPago = z.enum(["contado", "a_cuenta", "credito"]);
 const metodoPago = z.enum(["efectivo", "yape_plin", "transferencia", "tarjeta", "otro"]);
+
+/**
+ * Si el método necesita que se diga a qué cuenta de la empresa entró el dinero.
+ * El efectivo va a caja; Yape / Plin, a la cuenta elegida para eso en
+ * Configuración (aunque se puede cambiar). Lo demás hay que elegirlo: es lo que
+ * decide el diario del pago en Odoo.
+ */
+export const pideCuenta = (metodo: z.infer<typeof metodoPago>) =>
+  metodo === "transferencia" || metodo === "tarjeta" || metodo === "otro";
+
+const cuentaBancariaId = z.uuid("Elige la cuenta").nullable();
+const MENSAJE_CUENTA = "Elige la cuenta donde entró el dinero";
 const tipoDocumento = z.enum(["DNI", "CE"]);
 const plazoCredito = z.union([
   z.literal(1),
@@ -172,6 +184,8 @@ export const esquemaFormNuevoPedido = z
     plazoCredito: z.coerce.number().optional(),
     metodoPago,
     abono: z.coerce.number().min(0, "No puede ser negativo").optional(),
+    /** A qué cuenta entró el abono, si no fue en efectivo. */
+    cuentaAbono: z.string().optional(),
     responsableId: z.string().optional(),
     /** Quién entrega el pedido y cómo. */
     notasEntrega: z.string().trim().max(1000, "Las notas son demasiado largas").optional(),
@@ -187,6 +201,10 @@ export const esquemaFormNuevoPedido = z
     reglaDelDocumento(v, ctx);
     if (v.tipoPago === "credito" && !v.plazoCredito) {
       ctx.addIssue({ code: "custom", path: ["plazoCredito"], message: "Elige el plazo del crédito" });
+    }
+    const cobra = v.tipoPago === "contado" || (v.tipoPago === "a_cuenta" && Number(v.abono ?? 0) > 0);
+    if (cobra && pideCuenta(v.metodoPago) && !v.cuentaAbono) {
+      ctx.addIssue({ code: "custom", path: ["cuentaAbono"], message: MENSAJE_CUENTA });
     }
     // Una promesa para ayer no ordena nada en el taller. ISO corto: se comparan como texto.
     if (v.fechaPrometida && v.fechaPrometida < hoy()) {
@@ -237,13 +255,16 @@ export const esquemaFormEnvio = z
  * saldo del pedido, que solo se conoce al pintar el diálogo.
  */
 export const esquemaFormAbono = (saldo: number) =>
-  z.object({
-    monto: z.coerce
-      .number()
-      .positive("El monto tiene que ser mayor que cero")
-      .max(saldo, `Como máximo el saldo: S/ ${saldo.toFixed(2)}`),
-    metodo: metodoPago,
-  });
+  z
+    .object({
+      monto: z.coerce
+        .number()
+        .positive("El monto tiene que ser mayor que cero")
+        .max(saldo, `Como máximo el saldo: S/ ${saldo.toFixed(2)}`),
+      metodo: metodoPago,
+      cuentaId: cuentaBancariaId,
+    })
+    .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
 
 /**
  * Motivo y comprobante del diálogo de cambio de estado (`components/acciones-pedido.tsx`).
@@ -421,11 +442,14 @@ export const esquemaResponsable = z.object({
   responsableId: z.uuid().nullable(),
 });
 
-export const esquemaAbono = z.object({
-  codigo,
-  monto: dinero.refine((n) => n > 0, "El monto tiene que ser mayor que cero"),
-  metodo: metodoPago,
-});
+export const esquemaAbono = z
+  .object({
+    codigo,
+    monto: dinero.refine((n) => n > 0, "El monto tiene que ser mayor que cero"),
+    metodo: metodoPago,
+    cuentaId: cuentaBancariaId.default(null),
+  })
+  .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
 
 /* ── Comprobante en Odoo ────────────────────────────────────────────────────── */
 
@@ -880,6 +904,8 @@ export const esquemaRegistroPedido = z
     plazoCredito: plazoCredito.nullable(),
     abonoInicial: dinero,
     metodoPago,
+    /** A qué cuenta entró el abono inicial, si no fue en efectivo. */
+    cuentaAbono: cuentaBancariaId.default(null),
     responsableId: z.uuid().nullable(),
     // Para dónde va: lo que lo pone en la vista del taller o en la de la tienda.
     ubicacion,
@@ -922,6 +948,10 @@ export const esquemaRegistroPedido = z
     }
     if (v.tipoPago === "credito" && v.plazoCredito === null) {
       ctx.addIssue({ code: "custom", path: ["plazoCredito"], message: "Elige el plazo del crédito" });
+    }
+    const cobra = v.tipoPago === "contado" || (v.tipoPago === "a_cuenta" && v.abonoInicial > 0);
+    if (cobra && pideCuenta(v.metodoPago) && !v.cuentaAbono) {
+      ctx.addIssue({ code: "custom", path: ["cuentaAbono"], message: MENSAJE_CUENTA });
     }
     if (v.tipoPago === "credito" && v.abonoInicial > 0) {
       ctx.addIssue({

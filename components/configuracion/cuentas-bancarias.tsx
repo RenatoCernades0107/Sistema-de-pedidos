@@ -4,7 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Landmark, Plus, ShieldCheck, TriangleAlert } from "lucide-react";
-import { agregarCuentaBancaria, mostrarCuentaEnPdf, retirarCuentaBancaria } from "@/app/(app)/configuracion/cuentas-acciones";
+import {
+  agregarCuentaBancaria,
+  elegirCuentaYapePlin,
+  mostrarCuentaEnPdf,
+  retirarCuentaBancaria,
+} from "@/app/(app)/configuracion/cuentas-acciones";
 import {
   MONEDAS_CUENTA,
   TIPOS_CUENTA,
@@ -125,6 +130,16 @@ function FilaCuenta({ cuenta: c, alRetirar }: { cuenta: CuentaBancaria; alRetira
   const [cambiando, iniciar] = useTransition();
   const estado = estadoCuenta(c);
 
+  const yapePlin = (recibe: boolean) =>
+    iniciar(async () => {
+      const r = await elegirCuentaYapePlin({ id: recibe ? c.id : null });
+      if (!r.ok) {
+        toast.error("No se cambió la cuenta", { description: r.error });
+        return;
+      }
+      router.refresh();
+    });
+
   const mostrar = (mostrar: boolean) =>
     iniciar(async () => {
       const r = await mostrarCuentaEnPdf({ id: c.id, mostrar });
@@ -146,6 +161,7 @@ function FilaCuenta({ cuenta: c, alRetirar }: { cuenta: CuentaBancaria; alRetira
             <Badge className="bg-amber-500/15 text-amber-900 dark:text-amber-200">Desde {cuando(c.vigenteDesde)}</Badge>
           )}
           {estado === "retirada" && <Badge variant="outline">Retirada</Badge>}
+          {c.recibeYapePlin && !c.retiradaEn && <Badge variant="secondary">Recibe Yape / Plin</Badge>}
         </div>
         <dl className="mt-1 grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-muted-foreground text-xs leading-5">N.° de cuenta</dt>
@@ -162,6 +178,12 @@ function FilaCuenta({ cuenta: c, alRetirar }: { cuenta: CuentaBancaria; alRetira
         <label className="flex items-center gap-2 text-xs">
           <Checkbox checked={c.enPdf} disabled={cambiando} onCheckedChange={(v) => mostrar(v === true)} />
           Mostrar en el PDF
+        </label>
+      )}
+      {alRetirar && estado === "vigente" && (
+        <label className="flex items-center gap-2 text-xs">
+          <Checkbox checked={c.recibeYapePlin} disabled={cambiando} onCheckedChange={(v) => yapePlin(v === true)} />
+          Recibe Yape / Plin
         </label>
       )}
       {alRetirar && (

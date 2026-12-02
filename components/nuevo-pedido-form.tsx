@@ -12,7 +12,9 @@ import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { subirAdjuntos } from "@/lib/adjuntos-navegador";
 import { MAX_ARCHIVOS } from "@/lib/adjuntos";
-import { esquemaFormNuevoPedido, FORMATO_DOCUMENTO } from "@/lib/esquemas";
+import { esquemaFormNuevoPedido, FORMATO_DOCUMENTO, pideCuenta } from "@/lib/esquemas";
+import { cuentaPorDefecto, type CuentaCobro } from "@/lib/cuentas-bancarias";
+import { SelectorCuentaCobro } from "@/components/selector-cuenta-cobro";
 import { hoy } from "@/lib/fecha";
 import { DOCUMENTOS, METODOS, PAGOS, PLAZOS, esTerminal, sumarDias, type PlazoCredito } from "@/lib/dominio";
 import { fechaCompleta, money, numero } from "@/lib/formato";
@@ -152,7 +154,10 @@ export function NuevoPedidoForm({
   clienteInicial,
   alCrear,
   alDescartar,
+  cuentasCobro = [],
 }: {
+  /** Dónde puede entrar el abono inicial: decide el diario del pago en Odoo. */
+  cuentasCobro?: CuentaCobro[];
   catalogo: GrupoPlancha[];
   config: ConfigCortes;
   /** El catálogo de productos terminados. */
@@ -501,6 +506,7 @@ export function NuevoPedidoForm({
           // que se hubiera tecleado antes de cambiar el tipo de pago.
           abonoInicial: v.tipoPago === "credito" ? 0 : Number(v.abono ?? 0),
           metodoPago: v.metodoPago,
+          cuentaAbono: v.metodoPago === "efectivo" ? null : v.cuentaAbono || null,
           // El responsable es del taller: si lo atiende la tienda, no hay.
           responsableId: v.ubicacion === "taller" ? v.responsableId || null : null,
           notasEntrega: v.notasEntrega || null,
@@ -1175,7 +1181,14 @@ export function NuevoPedidoForm({
             >
               <Select
                 value={form.watch("metodoPago")}
-                onValueChange={(v) => v && form.setValue("metodoPago", v as Campos["metodoPago"])}
+                onValueChange={(v) => {
+                  if (!v) return;
+                  form.setValue("metodoPago", v as Campos["metodoPago"]);
+                  // Yape / Plin trae su cuenta; al cambiar de método, la de antes no vale.
+                  form.setValue("cuentaAbono", cuentaPorDefecto(cuentasCobro, v) ?? undefined, {
+                    shouldValidate: form.formState.isSubmitted,
+                  });
+                }}
               >
                 <SelectTrigger className="w-full max-w-64">
                   <SelectValue>{METODOS[form.watch("metodoPago")]}</SelectValue>
@@ -1189,6 +1202,17 @@ export function NuevoPedidoForm({
                 </SelectContent>
               </Select>
             </Campo>
+          )}
+          {cobraAhora && form.watch("metodoPago") !== "efectivo" && (
+            <div className="max-w-md">
+              <SelectorCuentaCobro
+                cuentas={cuentasCobro}
+                valor={form.watch("cuentaAbono") || null}
+                onChange={(id) => form.setValue("cuentaAbono", id ?? undefined, { shouldValidate: true })}
+                error={form.formState.errors.cuentaAbono?.message}
+                opcional={!pideCuenta(form.watch("metodoPago"))}
+              />
+            </div>
           )}
         </Seccion>
 

@@ -1942,6 +1942,7 @@ export type Database = {
           id: string
           moneda: string
           numero: string
+          recibe_yape_plin: boolean
           retirada_en: string | null
           retirada_por: string | null
           tipo: string
@@ -1956,6 +1957,7 @@ export type Database = {
           id?: string
           moneda: string
           numero: string
+          recibe_yape_plin?: boolean
           retirada_en?: string | null
           retirada_por?: string | null
           tipo: string
@@ -1970,6 +1972,7 @@ export type Database = {
           id?: string
           moneda?: string
           numero?: string
+          recibe_yape_plin?: boolean
           retirada_en?: string | null
           retirada_por?: string | null
           tipo?: string
@@ -2746,24 +2749,33 @@ export type Database = {
       }
       pagos: {
         Row: {
+          cuenta_bancaria_id: string | null
+          error_odoo: string | null
           fecha: string
           id: string
           metodo: Database["public"]["Enums"]["metodo_pago"]
           monto: number
           nota: string | null
+          odoo_pago_id: number | null
           pedido_id: string
           registrado_por: string | null
         }
         Insert: {
+          cuenta_bancaria_id?: string | null
+          error_odoo?: string | null
           fecha?: string
           id?: string
           metodo: Database["public"]["Enums"]["metodo_pago"]
           monto: number
           nota?: string | null
+          odoo_pago_id?: number | null
           pedido_id: string
           registrado_por?: string | null
         }
         Update: {
+          cuenta_bancaria_id?: string | null
+          error_odoo?: string | null
+          odoo_pago_id?: number | null
           fecha?: string
           id?: string
           metodo?: Database["public"]["Enums"]["metodo_pago"]
@@ -3941,6 +3953,10 @@ export type Database = {
       }
       pagos_pedido: {
         Row: {
+          cuenta: string | null
+          cuenta_bancaria_id: string | null
+          error_odoo: string | null
+          odoo_pago_id: number | null
           fecha: string | null
           id: string | null
           metodo: Database["public"]["Enums"]["metodo_pago"] | null
@@ -4374,6 +4390,10 @@ export type Database = {
         Args: { p_anulada: boolean; p_codigo: string; p_error?: string }
         Returns: undefined
       }
+      anotar_pago_en_odoo: {
+        Args: { p_error?: string; p_odoo_pago_id: number; p_pago_id: string }
+        Returns: undefined
+      }
       anotar_factura_de_pedido: {
         Args: {
           p_banco?: string
@@ -4525,6 +4545,7 @@ export type Database = {
           p_abono_inicial?: number
           p_cantidad: number
           p_cotizacion_id?: string
+          p_cuenta_bancaria_id?: string
           p_departamento_id?: number
           p_detalle?: string
           p_direccion_entrega?: string
@@ -4776,6 +4797,21 @@ export type Database = {
       retirar_cuenta_bancaria: {
         Args: { clave: string; p_id: string }
         Returns: undefined
+      }
+      cuenta_yape_plin: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
+      cuentas_para_cobro: {
+        Args: never
+        Returns: {
+          banco: string
+          id: string
+          moneda: string
+          numero: string
+          recibe_yape_plin: boolean
+          tipo: string
+        }[]
       }
       mostrar_cuenta_en_pdf: {
         Args: { p_id: string; p_mostrar: boolean }

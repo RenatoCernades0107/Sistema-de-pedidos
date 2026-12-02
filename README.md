@@ -334,10 +334,16 @@ El proceso de compras (nacional e importación, con sus costos) está en
   los productos se facturan por lo entregado, primero hay que pasar el pedido a Listo.
   `npm run odoo:facturacion` (solo lee) muestra los plazos, tipos de documento, diarios y campos de
   la factura de ese Odoo.
-  - **Pendiente: el contado sin Punto de Venta.** Hoy el contado se cobra en el Punto de Venta de
-    Odoo. La idea aprobada es emitir la factura desde la app y registrar el pago en el diario de
-    Efectivo o del banco (`account.payment`), sin pasar por la sesión del POS. **Antes hay que
-    probarla en una base de prueba de Odoo**: ese dinero no sale en el cierre de caja del POS.
+  - **Los abonos como pagos en Odoo** (`lib/odoo/pagos.ts`, `lib/pagos-odoo-servidor.ts`, migración
+    `20270103000100`): al emitir el comprobante, y en cada abono posterior, la app registra cada abono
+    como pago de la factura con el asistente *Registrar pago* (`account.payment.register`). El diario
+    es el de lo que entró: *Efectivo*, o el banco de la cuenta donde se depositó, que se elige al
+    registrar el abono (Yape / Plin sale con la cuenta marcada *Recibe Yape / Plin* en Configuración).
+    El diario de un banco se reconoce por el número de la cuenta sin guiones, en su nombre o en su
+    cuenta bancaria. El memo del pago lleva `[app <id>]`: reintentar no lo duplica. Nunca se paga de
+    más: si la factura debe menos, se registra lo que debe. Lo que falla queda en el abono y el
+    detalle ofrece *Reintentar en Odoo*. Estos cobros ya no pasan por el Punto de Venta: no salen en
+    su cierre de caja.
 - **La hoja de corte** (`/pedidos/<código>/hoja-de-corte`, `components/hoja-corte.tsx`): se abre desde
   *Productos y cortes* y se imprime en A4. Lleva los datos del pedido y sus indicaciones (sin la lista
   de productos que el detalle repite, `lib/hoja-corte.ts`), y por cada corte la lista de medidas
