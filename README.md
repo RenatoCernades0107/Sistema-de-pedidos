@@ -342,7 +342,7 @@ El proceso de compras (nacional e importación, con sus costos) está en
     El diario de un banco se reconoce por el número de la cuenta sin guiones, en su nombre o en su
     cuenta bancaria. El memo del pago lleva `[app <id>]`: reintentar no lo duplica. Nunca se paga de
     más: si la factura debe menos, se registra lo que debe. Lo que falla queda en el abono y el
-    detalle ofrece *Reintentar en Odoo*. Estos cobros ya no pasan por el Punto de Venta: no salen en
+    detalle ofrece *Registrar abonos en Odoo*. Estos cobros ya no pasan por el Punto de Venta: no salen en
     su cierre de caja.
 - **La hoja de corte** (`/pedidos/<código>/hoja-de-corte`, `components/hoja-corte.tsx`): se abre desde
   *Productos y cortes* y se imprime en A4. Lleva los datos del pedido y sus indicaciones (sin la lista
