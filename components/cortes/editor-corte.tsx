@@ -5,8 +5,6 @@ import { Loader2, Plus, X } from "lucide-react";
 import type { RespuestaPrecios } from "@/app/api/cortes/precios/route";
 import {
   MODALIDADES,
-  calcularConSobrante,
-  compararFormatos,
   type CalculoCorte,
   type EleccionPlancha,
   type Modalidad,
@@ -38,6 +36,7 @@ import { OpcionesPlancha, faltantesDeStock, useStock, type OpcionSobrante } from
 import { SelectorMaterialPasos } from "./selector-material-pasos";
 import { PlanosPaginados } from "./planos-paginados";
 import { FilaPiezaCorte } from "./fila-pieza";
+import { useOpcionesCorte } from "./use-opciones-corte";
 
 type CorteNuevo = Omit<LineaCorte, "tipo" | "clave"> & { clave?: string };
 
@@ -184,9 +183,6 @@ export function EditorCorte({
     () => piezasDe(filas, modalidad, grupo?.espesorMm ?? 0),
     [filas, modalidad, grupo?.espesorMm],
   );
-  /** La figura de cada pieza del cálculo, para dibujarla en el plano. */
-  const formas = useMemo(() => piezas.map((p) => p.forma), [piezas]);
-
   const entrada = useMemo(
     () => (grupo ? { piezas, espesorMm: grupo.espesorMm, modalidad, rotable: grupo.rotable } : null),
     [grupo, piezas, modalidad],
@@ -225,31 +221,27 @@ export function EditorCorte({
     [grupo, sobrantes, lugar],
   );
 
-  /** La sugerencia según la política de Configuración, con los sobrantes primero. */
-  const calculos = useMemo(() => {
-    if (!entrada || piezas.length === 0) return [];
-    return compararFormatos(entrada, formatos, config, contenedoresDe(delAlmacen), undefined, true);
-  }, [entrada, piezas, formatos, config, delAlmacen]);
-
-  /** Cada formato, solo con planchas nuevas: lo que pasa si se elige ese. */
-  const porFormato = useMemo(() => {
-    if (!entrada || piezas.length === 0) return [];
-    return compararFormatos(entrada, formatos, config, []);
-  }, [entrada, piezas, formatos, config]);
+  /*
+   * El cálculo pesado (sugerencia, cada formato, cada sobrante) corre en un Web
+   * Worker tras una pausa corta al escribir: las teclas no esperan al optimizador.
+   */
+  const pedido = useMemo(
+    () => (entrada ? { entrada, formatos, config, sobrantes: contenedoresDe(delAlmacen) } : null),
+    [entrada, formatos, config, delAlmacen],
+  );
+  const { calculos, porFormato, porSobrante, pedido: calculado, calculando } = useOpcionesCorte(pedido);
+  /** La figura de cada pieza del cálculo a la vista, para dibujarla en el plano. */
+  const formas = useMemo(() => (calculado?.entrada.piezas ?? []).map((p) => p.forma), [calculado]);
 
   /** Cada sobrante, primero él y lo demás de la plancha más chica que sirva. */
-  const opcionesSobrante: OpcionSobrante[] = useMemo(() => {
-    const base = porFormato[0];
-    return delAlmacen.map((s) => ({
-      codigo: s.codigo,
-      largo: s.largo,
-      ancho: s.ancho,
-      calculo:
-        entrada && base
-          ? calcularConSobrante(entrada, base.formato, config, contenedoresDe([s])[0])
-          : null,
-    }));
-  }, [delAlmacen, porFormato, entrada, config]);
+  const opcionesSobrante: OpcionSobrante[] = useMemo(
+    () =>
+      delAlmacen.map((s) => {
+        const i = calculado?.sobrantes.findIndex((c) => c.id === s.codigo) ?? -1;
+        return { codigo: s.codigo, largo: s.largo, ancho: s.ancho, calculo: i >= 0 ? (porSobrante[i] ?? null) : null };
+      }),
+    [delAlmacen, calculado, porSobrante],
+  );
 
   const { stock, porAlmacen, validando, fallo: falloStock } = useStock(formatos.map((f) => f.codigo));
 
@@ -284,7 +276,7 @@ export function EditorCorte({
   const porComprar = elegido && stock ? faltantesDeStock(elegido, stock) : [];
 
   const sinOdoo = grupo && precios ? grupo.formatos.filter((f) => !precios[f.codigo]) : [];
-  const listo = !!grupo && !!elegido && !elegido.problema && errores.size === 0;
+  const listo = !!grupo && !!elegido && !elegido.problema && errores.size === 0 && !calculando;
 
   const elegirGrupo = (g: GrupoPlancha) => {
     setGrupoId(g.id);
@@ -365,7 +357,7 @@ export function EditorCorte({
     {dialogo}
     <Dialog open onOpenChange={(abierto) => !abierto && pedirCierre()}>
       <DialogContent
-        className="flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl lg:max-w-6xl"
+        className="flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl lg:max-w-7xl"
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             // Que no llegue al formulario de debajo: aquí Ctrl+Enter agrega el corte.
@@ -387,7 +379,7 @@ export function EditorCorte({
           plano, cada una con su propio scroll para ver el plano mientras se
           escriben las piezas. Por debajo de `lg` se apilan y scrollea todo junto.
         */}
-        <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-2 lg:overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:overflow-hidden">
         <div className="flex flex-col gap-5 px-5 py-4 lg:min-h-0 lg:overflow-y-auto">
           {/* 1. Material */}
           <SelectorMaterialPasos
@@ -493,7 +485,7 @@ export function EditorCorte({
                   Elige la figura y escribe las medidas y la cantidad de cada pieza para ver qué plancha conviene.
                 </p>
               )}
-              {precios && piezas.length > 0 && calculos.length === 0 && (
+              {precios && piezas.length > 0 && !calculando && calculos.length === 0 && (
                 <p role="alert" className="text-destructive text-sm">
                   Ninguna plancha de este material existe en Odoo con su código. Revisa el catálogo en Configuración.
                 </p>
@@ -592,7 +584,16 @@ export function EditorCorte({
         </div>
 
         {/* El plano: a la derecha en pantallas anchas, debajo en el celular. */}
-        <div className="bg-muted/20 border-t px-5 py-4 lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+        <div className="bg-muted/20 relative border-t px-5 py-4 lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+          {calculando && piezas.length > 0 && (
+            <p
+              role="status"
+              className="text-muted-foreground bg-background/90 absolute top-2 right-3 z-10 flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
+            >
+              <Loader2 className="size-3.5 animate-spin" />
+              Calculando…
+            </p>
+          )}
           {elegido && !elegido.problema ? (
             <PlanosPaginados planchas={elegido.planchas} formas={formas} />
           ) : (

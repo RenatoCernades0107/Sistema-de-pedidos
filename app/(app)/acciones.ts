@@ -616,7 +616,11 @@ export async function editarEnvio(
 /**
  * El sobrepago no lo rechaza `pagos`, lo rechaza `pedidos`: el trigger recalcula
  * `monto_pagado` y ahí choca contra `monto_pagado <= monto_total`. Llega como un
- * 23514 de otra tabla, y por eso `errores.ts` lo traduce por nombre de constraint.
+ * 23514 de otra tabla, y por eso `errores.ts` lo traduce por nombre de constraint
+ * (`pedidos_check3`).
+ *
+ * Lo que no pasa del total pero se hizo sobre una pantalla vieja lo rechaza el
+ * trigger de `pagos` comparando `pagado_previo` con lo pagado de verdad.
  */
 export async function registrarAbono(entrada: unknown): Promise<Resultado> {
   const perfil: Perfil = await exigirSesion();
@@ -624,7 +628,7 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
 
   const datos = esquemaAbono.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
-  const { codigo, monto, metodo, cuentaId, operacion } = datos.data;
+  const { codigo, monto, metodo, cuentaId, operacion, pagadoVisto } = datos.data;
 
   const pedidoId = await idDePedido(codigo);
   if (!pedidoId) return fallo(ERROR_SIN_FILAS);
@@ -637,9 +641,14 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
     registrado_por: perfil.id,
     cuenta_bancaria_id: metodo === "efectivo" ? null : cuentaId,
     operacion: metodo === "transferencia" ? operacion : null,
+    pagado_previo: pagadoVisto,
   });
 
-  if (error) return fallo(mensajeDeError(error));
+  if (error) {
+    // Un rechazo suele ser pantalla vieja: se devuelve ya con los datos al día.
+    refresh();
+    return fallo(mensajeDeError(error));
+  }
 
   // Si el pedido ya tiene comprobante, el abono va a Odoo como pago de la factura.
   const enOdoo = await sincronizarPagosDePedido(codigo);

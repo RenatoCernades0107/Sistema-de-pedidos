@@ -33,7 +33,8 @@ const POR_CONSTRAINT: ReadonlyArray<readonly [RegExp, string]> = [
   [/cuentas_bancarias_numero_check/, "El número de cuenta lleva solo dígitos y guiones."],
   [/cad_disenos_nombre_check/, "El nombre del diseño no puede quedar vacío."],
   [/cad_diseno_versiones_diseno_id_version_key/, "Alguien guardó el diseño a la vez. Vuelve a intentarlo."],
-  [/pedidos_monto_pagado_check/, "El abono supera el total del pedido."],
+  // Mira dos columnas, así que Postgres no la nombró por ninguna: es `pedidos_check3`.
+  [/pedidos_check3/, "El abono supera el total del pedido."],
   [
     /pedidos_comprobante_formato/,
     "Comprobante inválido. Formato: F001-004512 (factura), B001-004512 (boleta), " +
