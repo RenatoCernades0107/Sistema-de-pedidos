@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CircleCheckBig, FlaskConical, Landmark } from "lucide-react";
+import { CircleCheckBig, ExternalLink, FlaskConical, Landmark } from "lucide-react";
 import { useHistorial, useHistorialListo } from "@/lib/carrito/carrito";
 import { fecha, soles } from "@/lib/formato";
 import { BotonEnlace } from "@/components/ui/boton";
@@ -41,11 +41,29 @@ export function DetallePedido({ codigo }: { codigo: string }) {
           <CircleCheckBig className="size-8 text-success" />
           <h1 className="text-2xl font-semibold tracking-tight">¡Gracias, {p.cliente.nombre.split(" ")[0]}! Tu pedido fue registrado.</h1>
           <p className="text-muted-foreground">
-            Código <b className="font-mono text-foreground">{p.codigo}</b> · {fecha(p.creadoEn)} · canal e-commerce
+            Código <b className="font-mono text-foreground">{p.codigo}</b> · {fecha(p.creadoEn)}
+            {p.referencia ? <> · cotización {p.referencia}</> : " · canal e-commerce"}
           </p>
+          {p.seguimientoUrl && (
+            <a href={p.seguimientoUrl} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+              Ver el estado de tu pedido <ExternalLink className="size-3.5" />
+            </a>
+          )}
         </div>
-        <AvisoDemo texto="Pedido de demostración: no se generó un pedido real, no se realizó ningún cobro y no se envió ningún trabajo a fabricación." />
-        {p.pago === "transferencia" && (
+        {p.demo && <AvisoDemo texto="Pedido de demostración: no se generó un pedido real, no se realizó ningún cobro y no se envió ningún trabajo a fabricación." />}
+        {!p.demo && (
+          <section className="rounded-2xl border border-border bg-card p-5 text-sm shadow-card">
+            <h2 className="mb-2 flex items-center gap-2 font-semibold">
+              <Landmark className="size-4 text-primary" /> Siguiente paso: la transferencia
+            </h2>
+            <p className="text-muted-foreground">
+              Te escribiremos por WhatsApp o a <b className="text-foreground">{p.cliente.email}</b> con los datos de la cuenta
+              {p.entrega.tipo === "envio" ? " y el costo del envío" : ""}. Usa el código <b className="font-mono text-foreground">{p.codigo}</b> como
+              referencia. Empezamos a fabricar cuando confirmamos el pago.
+            </p>
+          </section>
+        )}
+        {p.demo && p.pago === "transferencia" && (
           <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
             <h2 className="mb-3 flex items-center gap-2 font-semibold">
               <Landmark className="size-4 text-primary" /> Datos para la transferencia (ficticios)
@@ -94,7 +112,7 @@ export function DetallePedido({ codigo }: { codigo: string }) {
           </ul>
           <dl className="mt-2 grid grid-cols-2 gap-y-1 border-t border-border pt-3 text-sm">
             <dt className="text-muted-foreground">Envío</dt>
-            <dd className="text-right tabular-nums">{p.totales.envio ? soles(p.totales.envio) : "Gratis"}</dd>
+            <dd className="text-right tabular-nums">{p.totales.envio ? soles(p.totales.envio) : !p.demo && p.entrega.tipo === "envio" ? "Por coordinar" : "Gratis"}</dd>
             <dt className="text-muted-foreground">Valor de venta</dt>
             <dd className="text-right tabular-nums">{soles(p.totales.baseImponible)}</dd>
             <dt className="text-muted-foreground">IGV</dt>
@@ -145,7 +163,15 @@ export function DetalleCotizacion({ codigo }: { codigo: string }) {
             Código <b className="font-mono text-foreground">{c.codigo}</b> · {fecha(c.creadaEn)}. Un asesor revisará tu proyecto y te responderá a <b className="text-foreground">{c.cliente.email}</b>.
           </p>
         </div>
-        <AvisoDemo texto="Solicitud de demostración: no se envió a ventas ni se subieron archivos. En producción aparecerá en el sistema administrativo para su revisión técnica." />
+        {c.demo ? (
+          <AvisoDemo texto="Solicitud de demostración: no se envió a ventas ni se subieron archivos. En producción aparecerá en el sistema administrativo para su revisión técnica." />
+        ) : (
+          c.adjuntos.length > 0 && (
+            <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-card">
+              Tus archivos no se suben desde la web: te los pediremos por WhatsApp o correo para revisarlos.
+            </p>
+          )
+        )}
         <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
           <h2 className="mb-2 font-semibold">Detalle de la solicitud</h2>
           {c.descripcion && <p className="text-sm whitespace-pre-wrap text-muted-foreground">{c.descripcion}</p>}

@@ -4,8 +4,8 @@ import "server-only";
  * Fuente de datos real (`TIENDA_FUENTE_DATOS=api`): catálogo, precios y
  * cotización de corte del sistema administrativo, por `/api/tienda/v1`.
  *
- * Pedidos y cotizaciones siguen siendo de demostración (Fases 2–3): no se crea
- * nada en el sistema. Lo que sí es real es el precio con el que se validan.
+ * Pedidos y cotizaciones: de demostración, salvo con NEXT_PUBLIC_PEDIDOS_REALES=1
+ * (ver `comercial.ts`). Lo que siempre es real es el precio con el que se validan.
  */
 
 import type { LineaCarrito } from "@/lib/dominio/tipos";
@@ -18,7 +18,7 @@ import type { MaterialApi, RespuestaCotizarApi } from "./contrato";
 /** El catálogo cambia poco: se guarda un minuto. */
 const CACHE_S = 60;
 
-async function catalogo(): Promise<CatalogoAdaptado> {
+export async function catalogoActual(): Promise<CatalogoAdaptado> {
   try {
     const { materiales } = await llamar<{ materiales: MaterialApi[] }>("/materiales", { revalidar: CACHE_S });
     return adaptarCatalogo(materiales);
@@ -30,19 +30,19 @@ async function catalogo(): Promise<CatalogoAdaptado> {
 
 export const materialesApi: ServicioMateriales = {
   async materiales() {
-    return (await catalogo()).materiales;
+    return (await catalogoActual()).materiales;
   },
   async material(id) {
-    return (await catalogo()).materiales.find((m) => m.id === id) ?? null;
+    return (await catalogoActual()).materiales.find((m) => m.id === id) ?? null;
   },
   async variantesPlancha(materialId) {
-    return (await catalogo()).variantes.filter((v) => v.materialId === materialId);
+    return (await catalogoActual()).variantes.filter((v) => v.materialId === materialId);
   },
 };
 
 export const cortesApi: ServicioCortes = {
   async cotizar({ material, espesor, color, piezas }) {
-    const grupo = (await catalogo()).grupos.get(claveGrupo(material, espesor, color));
+    const grupo = (await catalogoActual()).grupos.get(claveGrupo(material, espesor, color));
     if (!grupo) return { ok: false, problema: "Esa combinación de material, espesor y color no está disponible." };
     if (!grupo.laser) return { ok: false, problema: "Ese material no se corta con láser." };
     try {
@@ -69,7 +69,7 @@ async function revalidarUna(l: LineaCarrito): Promise<LineaRevalidada> {
 
   switch (l.tipo) {
     case "plancha": {
-      const v = (await catalogo()).variantes.find((x) => x.sku === l.varianteId);
+      const v = (await catalogoActual()).variantes.find((x) => x.sku === l.varianteId);
       return v ? bien(v.precio) : mal(["La plancha ya no está disponible."]);
     }
     case "laser-lote":
@@ -89,7 +89,7 @@ async function revalidarUna(l: LineaCarrito): Promise<LineaRevalidada> {
 }
 
 /** Un diseño subido se cotiza por su caja envolvente y su contorno declarado. */
-function piezasDeArchivo(v: Record<string, unknown>, cantidad: number) {
+export function piezasDeArchivo(v: Record<string, unknown>, cantidad: number) {
   const ancho = Number(v.anchoMm), alto = Number(v.altoMm);
   if (!(ancho > 0 && alto > 0)) return null;
   const perimetro = Number(v.perimetroMm);

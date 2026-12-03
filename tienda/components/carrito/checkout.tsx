@@ -9,13 +9,14 @@ import type { Comprobante, DatosCliente, Entrega, MetodoPago, Pedido } from "@/l
 import { guardarPedido, nuevoId, quitarLineas, totalLineas, useCarrito, useCarritoListo } from "@/lib/carrito/carrito";
 import { soles } from "@/lib/formato";
 import { validarDocumento } from "@/lib/validaciones";
+import { PEDIDOS_REALES } from "@/lib/config/modulos";
 import { cn } from "@/lib/utils";
 import { Boton, BotonEnlace } from "@/components/ui/boton";
 import { Campo, Entrada, Selector, AreaTexto } from "@/components/ui/campos";
 import { SelloDemo } from "@/components/marca/demo";
 import { Miniatura } from "./miniatura";
 
-const TIENDAS = ["Tienda principal (demo)", "Punto de recojo norte (demo)"];
+const TIENDAS = PEDIDOS_REALES ? ["Tienda Plexiacril (te confirmamos la dirección)"] : ["Tienda principal (demo)", "Punto de recojo norte (demo)"];
 
 const CLIENTE_DEMO: DatosCliente = { nombre: "Cliente Demo", email: "cliente.demo@example.com", telefono: "999 999 999", tipoDocumento: "DNI", numeroDocumento: "12345678" };
 
@@ -51,7 +52,8 @@ function Opcion({ sel, onClick, icono: Icono, titulo, texto, deshabilitada }: { 
 }
 
 export function costoEnvioEstimado(e: Entrega) {
-  if (e.tipo === "recojo") return 0;
+  // Con pedidos reales el envío se cotiza aparte (agencia, zona): no entra al total.
+  if (e.tipo === "recojo" || PEDIDOS_REALES) return 0;
   return /lima|callao/i.test(e.provincia) ? 15 : 35;
 }
 
@@ -143,7 +145,7 @@ export function Checkout() {
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px]">
       <div className="flex flex-col gap-5">
         <Seccion n={1} titulo="Tus datos" icono={UserRound}>
-          <div className="mb-5 flex flex-col gap-2 sm:flex-row">
+          <div className={cn("mb-5 flex flex-col gap-2 sm:flex-row", PEDIDOS_REALES && "hidden")}>
             <Opcion sel={cuenta === "invitado"} onClick={() => setCuenta("invitado")} icono={UserRound} titulo="Comprar como invitado" texto="Sin crear una cuenta" />
             <Opcion
               sel={cuenta === "demo"}
@@ -191,7 +193,7 @@ export function Checkout() {
                 <option value="RUC">RUC</option>
               </Selector>
             </Campo>
-            <Campo etiqueta="Número" htmlFor="ndoc" error={errores.numeroDocumento} ayuda={cliente.tipoDocumento === "RUC" ? "Prueba con 20100070970 (RUC de ejemplo válido)" : undefined}>
+            <Campo etiqueta="Número" htmlFor="ndoc" error={errores.numeroDocumento} ayuda={cliente.tipoDocumento === "RUC" && !PEDIDOS_REALES ? "Prueba con 20100070970 (RUC de ejemplo válido)" : undefined}>
               <Entrada id="ndoc" inputMode="numeric" value={cliente.numeroDocumento} onChange={(e) => set({ numeroDocumento: e.target.value.trim() })} aria-invalid={!!errores.numeroDocumento} />
             </Campo>
             {comprobante === "factura" && (
@@ -204,7 +206,7 @@ export function Checkout() {
 
         <Seccion n={3} titulo="Entrega" icono={Truck}>
           <div className="mb-5 flex flex-col gap-2 sm:flex-row">
-            <Opcion sel={tipoEntrega === "envio"} onClick={() => setTipoEntrega("envio")} icono={Truck} titulo="Envío a domicilio" texto="Lima y Callao S/ 15 · provincias S/ 35 (demo)" />
+            <Opcion sel={tipoEntrega === "envio"} onClick={() => setTipoEntrega("envio")} icono={Truck} titulo="Envío a domicilio" texto={PEDIDOS_REALES ? "Lima y Callao a domicilio · provincias por agencia · costo por coordinar" : "Lima y Callao S/ 15 · provincias S/ 35 (demo)"} />
             <Opcion sel={tipoEntrega === "recojo"} onClick={() => setTipoEntrega("recojo")} icono={Store} titulo="Recojo en tienda" texto="Gratis" />
           </div>
           {tipoEntrega === "envio" ? (
@@ -232,14 +234,17 @@ export function Checkout() {
             </Campo>
           )}
           <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-            <MapPin className="size-3.5" /> Las tarifas y zonas de envío son de demostración.
+            <MapPin className="size-3.5" />{" "}
+            {PEDIDOS_REALES ? "Te escribimos para coordinar el envío y su costo antes de despacharlo." : "Las tarifas y zonas de envío son de demostración."}
           </p>
         </Seccion>
 
         <Seccion n={4} titulo="Pago" icono={CreditCard}>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Opcion sel={pago === "transferencia"} onClick={() => setPago("transferencia")} icono={Landmark} titulo="Transferencia bancaria" texto="Te mostraremos los datos al confirmar" />
-            <Opcion sel={pago === "pasarela"} onClick={() => setPago("pasarela")} icono={CreditCard} titulo="Tarjeta / billetera digital" texto="Pasarela por definir · en la demo se simula" />
+            {!PEDIDOS_REALES && (
+              <Opcion sel={pago === "pasarela"} onClick={() => setPago("pasarela")} icono={CreditCard} titulo="Tarjeta / billetera digital" texto="Pasarela por definir · en la demo se simula" />
+            )}
           </div>
           {pago === "pasarela" && (
             <p className="mt-4 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary">
@@ -272,7 +277,7 @@ export function Checkout() {
             <dt className="text-muted-foreground">Subtotal</dt>
             <dd className="text-right tabular-nums">{soles(subtotal)}</dd>
             <dt className="text-muted-foreground">Envío</dt>
-            <dd className="text-right tabular-nums">{envio ? soles(envio) : "Gratis"}</dd>
+            <dd className="text-right tabular-nums">{envio ? soles(envio) : tipoEntrega === "envio" && PEDIDOS_REALES ? "Por coordinar" : "Gratis"}</dd>
             <dt className="text-muted-foreground">IGV incluido</dt>
             <dd className="text-right tabular-nums text-muted-foreground">{soles(total - total / 1.18)}</dd>
           </dl>
@@ -284,10 +289,12 @@ export function Checkout() {
             <SelloDemo />
           </div>
           <Boton tamano="lg" onClick={confirmar} disabled={enviando}>
-            {enviando ? <Loader2 className="animate-spin" /> : <Lock />} {enviando ? "Confirmando…" : "Confirmar pedido (simulado)"}
+            {enviando ? <Loader2 className="animate-spin" /> : <Lock />} {enviando ? "Confirmando…" : PEDIDOS_REALES ? "Confirmar pedido" : "Confirmar pedido (simulado)"}
           </Boton>
           <p className="text-xs text-muted-foreground">
-            Al confirmar, el servidor vuelve a validar precios y disponibilidad. Es una demostración: no se realizará ningún cobro ni se generará un pedido real. Ver{" "}
+            {PEDIDOS_REALES
+              ? "Al confirmar registramos tu pedido con los precios vigentes. No se cobra nada en línea: te enviamos los datos para la transferencia y empezamos cuando la confirmamos. Ver "
+              : "Al confirmar, el servidor vuelve a validar precios y disponibilidad. Es una demostración: no se realizará ningún cobro ni se generará un pedido real. Ver "}
             <Link href="/politicas" className="underline">
               políticas
             </Link>

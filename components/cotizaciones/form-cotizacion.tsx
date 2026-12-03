@@ -335,7 +335,10 @@ export function FormCotizacion({
             <Opciones
               valores={[canal]}
               onToggle={(v) => setCanal(v as Canal)}
-              opciones={Object.entries(CANALES).map(([valor, label]) => ({ valor, label }))}
+              opciones={Object.entries(CANALES)
+                // "Tienda online" solo aparece en lo que llegó de la tienda: no se elige a mano.
+                .filter(([valor]) => valor !== "ecommerce" || canal === "ecommerce")
+                .map(([valor, label]) => ({ valor, label }))}
             />
           </Campo>
           <BuscadorCliente

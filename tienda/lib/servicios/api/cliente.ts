@@ -26,7 +26,7 @@ function base() {
 
 export async function llamar<T>(
   ruta: string,
-  init: { method?: "GET" | "POST"; body?: unknown; revalidar?: number } = {},
+  init: { method?: "GET" | "POST"; body?: unknown; revalidar?: number; tiempoMs?: number } = {},
 ): Promise<T> {
   const { url, clave } = base();
   let r: Response;
@@ -35,7 +35,7 @@ export async function llamar<T>(
       method: init.method ?? "GET",
       headers: { "X-Tienda-Key": clave, ...(init.body ? { "Content-Type": "application/json" } : {}) },
       body: init.body ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(TIEMPO_MS),
+      signal: AbortSignal.timeout(init.tiempoMs ?? TIEMPO_MS),
       ...(init.revalidar ? { next: { revalidate: init.revalidar } } : { cache: "no-store" as const }),
     });
   } catch (e) {

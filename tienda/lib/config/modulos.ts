@@ -18,3 +18,11 @@ export const CATEGORIAS_VISIBLES = new Set<string>([
   ...(MODULOS.laser ? ["corte-laser"] : []),
   ...(MODULOS.terminados ? ["cajas", "anforas", "displays", "porta-afiches", "letras", "alzadores", "tarecos", "letreros", "atriles"] : []),
 ]);
+
+/**
+ * Pedidos y cotizaciones reales (Fase 2): con NEXT_PUBLIC_PEDIDOS_REALES=1 y la
+ * fuente de datos `api`, el checkout y el formulario de cotización registran en
+ * el sistema administrativo (que además debe tener TIENDA_ESCRITURA=1). Sin
+ * ella, todo sigue siendo de demostración.
+ */
+export const PEDIDOS_REALES = process.env.NEXT_PUBLIC_PEDIDOS_REALES === "1";

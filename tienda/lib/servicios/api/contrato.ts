@@ -68,3 +68,39 @@ export interface PiezaCorteApi {
 }
 
 export type RespuestaCotizarApi = { ok: true; cotizacion: CotizacionCorteApi } | { ok: false; problema: string };
+
+/* ── Fase 2: lo que la tienda registra en el sistema ─────────────────────────── */
+
+export type LineaEnvioApi =
+  | { tipo: "plancha"; grupoId: string; anchoCm: number; largoCm: number; cantidad: number; precioUnitario: number }
+  | { tipo: "corte"; grupoId: string; piezas: PiezaCorteApi[]; total: number; descripcion: string; revision: boolean };
+
+export interface ClienteEnvioApi {
+  nombre: string;
+  email: string;
+  telefono: string;
+  tipoDocumento: "DNI" | "RUC" | "CE";
+  numeroDocumento: string;
+  razonSocial?: string;
+}
+
+export interface CotizacionEnvioApi {
+  claveIdempotencia: string;
+  cliente: ClienteEnvioApi;
+  lineas: LineaEnvioApi[];
+  notas?: string;
+}
+
+export interface PedidoEnvioApi extends CotizacionEnvioApi {
+  comprobante: "boleta" | "factura";
+  entrega: { tipo: "recojo" } | { tipo: "envio"; direccion: string; distrito: string; provincia: string; referencia?: string };
+  plazoDias: number;
+}
+
+export interface RespuestaEnvioApi {
+  tipo: "cotizacion" | "pedido";
+  referencia: string;
+  pedido: string | null;
+  tokenSeguimiento: string | null;
+  total: number;
+}

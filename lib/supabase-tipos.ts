@@ -3638,6 +3638,38 @@ export type Database = {
           },
         ]
       }
+      tienda_solicitudes: {
+        Row: {
+          clave: string
+          cotizacion_id: string | null
+          creado_en: string
+          pedido_codigo: string | null
+          tipo: string
+        }
+        Insert: {
+          clave: string
+          cotizacion_id?: string | null
+          creado_en?: string
+          pedido_codigo?: string | null
+          tipo: string
+        }
+        Update: {
+          clave?: string
+          cotizacion_id?: string | null
+          creado_en?: string
+          pedido_codigo?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tienda_solicitudes_cotizacion_id_fkey"
+            columns: ["cotizacion_id"]
+            isOneToOne: false
+            referencedRelation: "cotizaciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trabajadores: {
         Row: {
           activo: boolean

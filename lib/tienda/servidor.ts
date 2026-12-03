@@ -36,8 +36,11 @@ export function exigirTienda(request: Request): Response | null {
 
 let cliente: SupabaseClient<Database> | null = null;
 
-/** Cliente de servicio, solo de lectura por convención: este módulo no escribe. */
-function servicio(): SupabaseClient<Database> {
+/**
+ * Cliente de servicio. Aquí solo se lee; las escrituras de la tienda están en
+ * `escritura.ts` y pasan por las mismas funciones que usa el personal.
+ */
+export function servicio(): SupabaseClient<Database> {
   if (cliente) return cliente;
   const clave = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!clave) throw new Error("Falta SUPABASE_SERVICE_ROLE_KEY.");

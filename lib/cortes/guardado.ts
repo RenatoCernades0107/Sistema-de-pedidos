@@ -151,7 +151,14 @@ export function guardarCorte(datos: DatosCorte, calculo: CalculoCorte): CorteGua
     version: 1,
     ...datos,
     lugar: lugarDeCorte(datos),
-    piezas: datos.piezas.map((p) => ({ ancho: p.ancho, alto: p.alto, cantidad: Math.floor(p.cantidad) })),
+    // El contorno real (tienda online) se guarda: sin él, recalcular cobraría el rectángulo.
+    piezas: datos.piezas.map((p) => ({
+      ancho: p.ancho,
+      alto: p.alto,
+      cantidad: Math.floor(p.cantidad),
+      ...(p.perimetroMm ? { perimetroMm: p.perimetroMm } : {}),
+      ...(p.inicios ? { inicios: p.inicios } : {}),
+    })),
     formato: calculo.formato,
     ...(calculo.formatos.length > 1 && { formatos: calculo.formatos.map((f) => ({ ...f })) }),
     planchas: guardarPlanchas(calculo.planchas),
@@ -231,7 +238,7 @@ const esquema = z.object({
   // Los cortes de antes de los almacenes se hicieron todos en el taller.
   lugar: z.enum(["taller", "tienda"]).catch("taller"),
   rotable: z.boolean(),
-  piezas: z.array(z.object({ ancho: numero, alto: numero, cantidad: numero })),
+  piezas: z.array(z.object({ ancho: numero, alto: numero, cantidad: numero, perimetroMm: numero.optional(), inicios: numero.optional() })),
   formato: esquemaFormato,
   formatos: z
     .array(esquemaFormato.extend({ productoId: numero.optional(), nombre: z.string().optional() }))
