@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -73,40 +73,18 @@ export function MoverPedido({
      entregar se le ofrece anotarlo si el pedido todavía no lo tiene. */
   const puedeRegistrarComprobante = permisos.editarTodo;
 
-  const form = useForm<Campos>({
-    resolver: zodResolver(esquemaFormEstado),
-    defaultValues: { motivo: "", numeroComprobante: "" },
-  });
-
   const pedirCambio = (nuevo: Estado) => {
     // El material sale del almacén al terminar: antes se confirma lo que de verdad se usó.
     if (nuevo === "listo" && conMaterial && alPedirListo) {
       alPedirListo();
       return;
     }
-    const pideComprobante = ofreceComprobante(nuevo) && !p.tieneComprobante && puedeRegistrarComprobante;
-    if (requiereMotivo(nuevo) || pideComprobante) {
-      form.reset({ motivo: "", numeroComprobante: "" });
+    if (pideDatosAlCambiar(p, nuevo, puedeRegistrarComprobante)) {
       setDestino(nuevo);
       return;
     }
     cambiarEstado(p.codigo, nuevo);
   };
-
-  const confirmar = form.handleSubmit(async (valores) => {
-    if (!destino) return;
-    if (requiereMotivo(destino) && !valores.motivo) {
-      form.setError("motivo", { message: "El motivo es obligatorio" });
-      return;
-    }
-    const resultado = await cambiarEstado(p.codigo, destino, {
-      motivo: valores.motivo,
-      numeroComprobante: valores.numeroComprobante,
-    });
-    // El diálogo solo se cierra si la base aceptó el cambio: si no, el motivo que
-    // acaba de escribirse se perdería y habría que teclearlo otra vez.
-    if (resultado.ok) setDestino(null);
-  });
 
   return (
     <>
@@ -136,81 +114,137 @@ export function MoverPedido({
         </div>
       )}
 
-      {/* Este diálogo no lo abre un DialogTrigger sino el botón de la transición,
-          así que Base UI necesita `triggerId={null}` para no quedarse esperando
-          un trigger que no existe. Sin eso no abre nunca. */}
-      <Dialog
-        open={destino !== null}
-        onOpenChange={(v) => !v && setDestino(null)}
-        triggerId={null}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              Pasar a {destino && ESTADOS[destino]}
-              {destino && <EstadoBadge estado={destino} size="sm" />}
-            </DialogTitle>
-            <DialogDescription>
-              {destino && requiereMotivo(destino)
-                ? "Este cambio queda en el historial del pedido, así que el motivo es obligatorio."
-                : "Si ya tienes el número de comprobante, anótalo. Puedes dejarlo vacío."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={confirmar} className="flex flex-col gap-4" noValidate>
-            {destino && requiereMotivo(destino) && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="motivo">Motivo</Label>
-                <Textarea
-                  id="motivo"
-                  rows={3}
-                  autoFocus
-                  placeholder="Qué pasó y desde cuándo"
-                  aria-invalid={!!form.formState.errors.motivo}
-                  {...form.register("motivo")}
-                />
-                {form.formState.errors.motivo && (
-                  <p className="text-destructive text-xs">
-                    {form.formState.errors.motivo.message}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {destino && ofreceComprobante(destino) && !p.tieneComprobante && puedeRegistrarComprobante && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="comprobante">
-                  Número de comprobante{" "}
-                  <span className="text-muted-foreground font-normal">(opcional)</span>
-                </Label>
-                <Input
-                  id="comprobante"
-                  autoFocus
-                  placeholder={FORMATO_COMPROBANTE.ejemplo}
-                  className="font-mono"
-                  aria-invalid={!!form.formState.errors.numeroComprobante}
-                  {...form.register("numeroComprobante")}
-                />
-                {form.formState.errors.numeroComprobante && (
-                  <p className="text-destructive text-xs">
-                    {form.formState.errors.numeroComprobante.message}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <DialogFooter>
-              <DialogClose render={<Button variant="outline" type="button" />}>
-                Cancelar
-              </DialogClose>
-              <Button type="submit" disabled={pendiente}>
-                {pendiente ? "Guardando…" : "Confirmar cambio"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <DialogoCambioEstado pedido={p} destino={destino} alCerrar={() => setDestino(null)} />
     </>
+  );
+}
+
+/**
+ * Pasar a Anulado u Observado pide el motivo; pasar a Entregado ofrece anotar el
+ * comprobante a quien puede escribirlo. El resto de cambios no pide nada.
+ */
+export const pideDatosAlCambiar = (p: Pedido, destino: Estado, puedeRegistrarComprobante: boolean) =>
+  requiereMotivo(destino) ||
+  (ofreceComprobante(destino) && !p.tieneComprobante && puedeRegistrarComprobante);
+
+/**
+ * El diálogo que pide lo que haga falta antes de mover el pedido: el motivo o el
+ * comprobante. Lo usan los botones del detalle y el arrastre del kanban.
+ */
+export function DialogoCambioEstado({
+  pedido: p,
+  destino,
+  alCerrar,
+}: {
+  pedido: Pedido;
+  /** A dónde va el pedido. `null`: el diálogo está cerrado. */
+  destino: Estado | null;
+  alCerrar: () => void;
+}) {
+  const { permisos, pendiente, cambiarEstado } = useStore();
+  const puedeRegistrarComprobante = permisos.editarTodo;
+
+  const form = useForm<Campos>({
+    resolver: zodResolver(esquemaFormEstado),
+    defaultValues: { motivo: "", numeroComprobante: "" },
+  });
+
+  // Cada vez que se abre hacia un destino, el formulario empieza vacío.
+  const { reset } = form;
+  useEffect(() => {
+    if (destino) reset({ motivo: "", numeroComprobante: "" });
+  }, [destino, reset]);
+
+  const confirmar = form.handleSubmit(async (valores) => {
+    if (!destino) return;
+    if (requiereMotivo(destino) && !valores.motivo) {
+      form.setError("motivo", { message: "El motivo es obligatorio" });
+      return;
+    }
+    const resultado = await cambiarEstado(p.codigo, destino, {
+      motivo: valores.motivo,
+      numeroComprobante: valores.numeroComprobante,
+    });
+    // El diálogo solo se cierra si la base aceptó el cambio: si no, el motivo que
+    // acaba de escribirse se perdería y habría que teclearlo otra vez.
+    if (resultado.ok) alCerrar();
+  });
+
+  /* Este diálogo no lo abre un DialogTrigger sino el botón de la transición (o
+     el arrastre del kanban), así que Base UI necesita `triggerId={null}` para no
+     quedarse esperando un trigger que no existe. Sin eso no abre nunca. */
+  return (
+    <Dialog
+      open={destino !== null}
+      onOpenChange={(v) => !v && alCerrar()}
+      triggerId={null}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            Pasar a {destino && ESTADOS[destino]}
+            {destino && <EstadoBadge estado={destino} size="sm" />}
+          </DialogTitle>
+          <DialogDescription>
+            {destino && requiereMotivo(destino)
+              ? "Este cambio queda en el historial del pedido, así que el motivo es obligatorio."
+              : "Si ya tienes el número de comprobante, anótalo. Puedes dejarlo vacío."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={confirmar} className="flex flex-col gap-4" noValidate>
+          {destino && requiereMotivo(destino) && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="motivo">Motivo</Label>
+              <Textarea
+                id="motivo"
+                rows={3}
+                autoFocus
+                placeholder="Qué pasó y desde cuándo"
+                aria-invalid={!!form.formState.errors.motivo}
+                {...form.register("motivo")}
+              />
+              {form.formState.errors.motivo && (
+                <p className="text-destructive text-xs">
+                  {form.formState.errors.motivo.message}
+                </p>
+              )}
+            </div>
+          )}
+
+          {destino && ofreceComprobante(destino) && !p.tieneComprobante && puedeRegistrarComprobante && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="comprobante">
+                Número de comprobante{" "}
+                <span className="text-muted-foreground font-normal">(opcional)</span>
+              </Label>
+              <Input
+                id="comprobante"
+                autoFocus
+                placeholder={FORMATO_COMPROBANTE.ejemplo}
+                className="font-mono"
+                aria-invalid={!!form.formState.errors.numeroComprobante}
+                {...form.register("numeroComprobante")}
+              />
+              {form.formState.errors.numeroComprobante && (
+                <p className="text-destructive text-xs">
+                  {form.formState.errors.numeroComprobante.message}
+                </p>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" type="button" />}>
+              Cancelar
+            </DialogClose>
+            <Button type="submit" disabled={pendiente}>
+              {pendiente ? "Guardando…" : "Confirmar cambio"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
