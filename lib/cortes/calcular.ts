@@ -13,7 +13,7 @@ import { cobrarPlancha, opcionesDeCobro, type PlanchaCobrada } from "./cobro";
 import { tiempoLaser, type PiezaPedida } from "./laser";
 import { mensajeSinPrecioManual, tarifaManual } from "./manual";
 import { cortesManuales, largoTotal } from "./metros";
-import { empaquetar, entraSola, piezasDe, type Contenedor, type Origen, type Pieza, type PlanchaCortada, type ResultadoCorte } from "./optimizador";
+import { empaquetar, entraSola, piezasDe, type Contenedor, type Fija, type Origen, type Pieza, type PlanchaCortada, type ResultadoCorte } from "./optimizador";
 
 export type { PiezaPedida } from "./laser";
 
@@ -42,7 +42,22 @@ export interface EntradaCorte {
   modalidad: Modalidad;
   /** `false` si el material tiene veta o dibujo y las piezas no se pueden girar. */
   rotable: boolean;
+  /**
+   * Piezas puestas a mano en el plano, sobre planchas nuevas de un formato. Solo
+   * cuentan al calcular ese formato; en los demás se acomoda todo solo.
+   */
+  fijas?: FijasCorte;
 }
+
+export interface FijasCorte {
+  /** El código del formato en que se pusieron. */
+  formato: string;
+  piezas: Fija[];
+}
+
+/** Las fijas que valen para un formato, o ninguna. */
+export const fijasEn = (entrada: Pick<EntradaCorte, "fijas">, formato: Pick<FormatoCorte, "codigo">): Fija[] | undefined =>
+  entrada.fijas && entrada.fijas.formato === formato.codigo && entrada.fijas.piezas.length ? entrada.fijas.piezas : undefined;
 
 export interface LineaDesglose {
   etiqueta: string;
@@ -150,6 +165,7 @@ export function calcularCorte(
   const originales = new Map(piezas.map((p) => [p.id, p]));
   const kerf = kerfDe(config, entrada.modalidad);
   const cobradas = cobrador(entrada, config, [formato], originales);
+  const fijas = fijasEn(entrada, formato);
 
   // Entre acomodos con las mismas planchas, el que menos cobra: eso concentra
   // las piezas y libera la última plancha.
@@ -159,11 +175,13 @@ export function calcularCorte(
       kerf,
       margen: config.corte.margen,
       costo: (r) => cobradas(r).reduce((s, p) => s + p.cobro.monto, 0),
+      fijas,
     }),
   );
   const precio = cobradas(corte);
   let planchas = precio;
-  if (sobrantes.length) {
+  // Con piezas puestas a mano no se usan sobrantes: las fijas son de planchas nuevas.
+  if (sobrantes.length && !fijas) {
     /* El acomodo físico, con los sobrantes primero. Si no mejora nada (no se usó
        ninguno) o dejara piezas fuera, vale el de planchas nuevas. */
     const fisico = empaquetar(formato.ancho, formato.alto, piezas, {
@@ -178,7 +196,8 @@ export function calcularCorte(
     }
   }
 
-  return armarCalculo(entrada, config, [formato], precio, planchas, corte.noCaben);
+  const calculo = armarCalculo(entrada, config, [formato], precio, planchas, corte.noCaben);
+  return corte.problema ? { ...calculo, problema: corte.problema } : calculo;
 }
 
 /**
@@ -399,6 +418,8 @@ export function calcularMezcla(
   if (formatos.length < 2) return null;
   const total = contarPiezas(entrada.piezas);
   if (entradaInvalida(total)) return null;
+  // Con piezas puestas a mano no se mezclan formatos: se respeta el acomodo.
+  if (entrada.fijas?.piezas.length) return null;
 
   const piezas = expandir(entrada.piezas, entrada.rotable);
   const originales = new Map(piezas.map((p) => [p.id, p]));

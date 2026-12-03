@@ -109,3 +109,22 @@ describe("previsualizarSobrePlano", () => {
     expect(jpeg.length).toBeLessThan(2_000_000);
   });
 });
+
+describe("extraerTrazosPdf", () => {
+  it("lee rellenos y líneas de la página a tamaño real, en mm", async () => {
+    const { extraerTrazosPdf } = await import("./pdf-vector");
+    const t = await extraerTrazosPdf(await pdfDePrueba(), { pagina: 1 });
+    expect(t.paginas).toBe(1);
+    // Rectángulo, su agujero, la curva, la cota (abierta) y el rectángulo rojo.
+    expect(t.trazos).toHaveLength(5);
+    expect(t.trazos.filter((x) => !x.cerrado)).toHaveLength(1);
+    // El rectángulo exterior: 100 pt = 35.28 mm de ancho.
+    const xs = t.trazos[0].puntos.map((p) => p[0]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo((100 * 25.4) / 72, 1);
+  });
+
+  it("rechaza una página que no existe", async () => {
+    const { extraerTrazosPdf } = await import("./pdf-vector");
+    await expect(extraerTrazosPdf(await pdfDePrueba(), { pagina: 3 })).rejects.toThrow(/no existe/);
+  });
+});

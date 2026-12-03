@@ -8,6 +8,7 @@ import { resumenCortes } from "@/lib/cortes/metros";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { LeyendaPlano, PlanoCorte } from "./plano-corte";
+import { PlanoEditable, type EdicionPlano } from "./plano-editable";
 
 /**
  * Los planos de un corte, de a uno por página.
@@ -18,11 +19,17 @@ import { LeyendaPlano, PlanoCorte } from "./plano-corte";
 export function PlanosPaginados({
   planchas,
   formas,
+  edicion,
+  bloqueoEdicion,
   className,
 }: {
   planchas: CalculoCorte["planchas"];
   /** La figura de cada pieza del pedido (por fila), para dibujarla. */
   formas?: (FormaPieza | undefined)[];
+  /** Si se pueden mover y medir las piezas en el plano (en el editor de corte). */
+  edicion?: EdicionPlano;
+  /** Por qué no se pueden mover ahora (una mezcla de formatos, sobrantes…). */
+  bloqueoEdicion?: string | null;
   className?: string;
 }) {
   const [pagina, setPagina] = useState(0);
@@ -74,7 +81,12 @@ export function PlanosPaginados({
       )}
 
       <figure className="flex flex-col gap-1.5">
-        <PlanoCorte plancha={p} cortes={p.cortes} formas={formas} titulo={`Plancha ${actual + 1} de ${total}`} />
+        {edicion && !bloqueoEdicion ? (
+          <PlanoEditable plancha={p} indice={actual} formas={formas} titulo={`Plancha ${actual + 1} de ${total}`} edicion={edicion} />
+        ) : (
+          <PlanoCorte plancha={p} cortes={p.cortes} formas={formas} titulo={`Plancha ${actual + 1} de ${total}`} />
+        )}
+        {edicion && bloqueoEdicion && <p className="text-muted-foreground text-xs">{bloqueoEdicion}</p>}
         <figcaption className="text-muted-foreground text-xs">
           {p.origen.tipo === "sobrante" ? (
             <span className="text-foreground font-medium">Sobrante {p.origen.id} · </span>

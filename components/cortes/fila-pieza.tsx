@@ -1,7 +1,7 @@
 "use client";
 
 import type { KeyboardEvent, Ref } from "react";
-import { SlidersHorizontal, Trash2 } from "lucide-react";
+import { FileText, Lock, LockOpen, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
   FIGURAS,
   PATRONES,
@@ -12,7 +12,7 @@ import {
   type FormaPieza,
   type Patron,
 } from "@/lib/cortes/figuras";
-import { cambiarFigura, conOrificios, type FilaPieza } from "@/lib/cortes/filas-piezas";
+import { cambiarFigura, cambiarUnidadDibujo, conOrificios, formaDeFila, medirDibujo, type FilaPieza } from "@/lib/cortes/filas-piezas";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 /** Una figura de muestra de cada tipo, para su icono. */
-const MUESTRAS: Record<Figura, FormaPieza> = {
+const MUESTRAS: Record<Exclude<Figura, "archivo">, FormaPieza> = {
   rectangulo: { figura: "rectangulo", ancho: 12, alto: 8 },
   cuadrado: { figura: "cuadrado", ancho: 10 },
   circulo: { figura: "circulo", ancho: 10 },
@@ -36,9 +36,10 @@ export function trazoForma(contorno: [number, number][], agujeros: [number, numb
   return [contorno, ...agujeros].map(uno).join("");
 }
 
-/** El dibujo de una figura, a la escala del texto: para el selector. */
-export function SiluetaFigura({ figura, className }: { figura: Figura; className?: string }) {
-  const g = geometriaForma(MUESTRAS[figura]);
+/** El dibujo de una figura, a la escala del texto: para el selector. Un archivo se dibuja con su `forma`. */
+export function SiluetaFigura({ figura, forma, className }: { figura: Figura; forma?: FormaPieza; className?: string }) {
+  if (figura === "archivo" && !forma?.dibujo) return <FileText className={cn("size-4 shrink-0", className)} aria-hidden />;
+  const g = geometriaForma(figura === "archivo" ? forma! : MUESTRAS[figura]);
   const lado = Math.max(g.anchoMm, g.altoMm);
   const ox = (lado - g.anchoMm) / 2;
   const oy = (lado - g.altoMm) / 2;
@@ -96,6 +97,20 @@ export function FilaPiezaCorte({
   const segunda = abierta || figura === "triangulo" || figura === "poligono";
   const patrones = patronesDe(figura);
 
+  if (figura === "archivo") {
+    return (
+      <FilaArchivo
+        fila={f}
+        numero={numero}
+        error={error}
+        refPrimera={refPrimera}
+        alCambiar={alCambiar}
+        alQuitar={alQuitar}
+        alEnterCantidad={alEnterCantidad}
+      />
+    );
+  }
+
   return (
     <li className="flex flex-col gap-1.5" data-testid={`fila-pieza-${numero}`}>
       <div className="flex items-center gap-1.5">
@@ -113,7 +128,7 @@ export function FilaPiezaCorte({
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {FIGURAS.map((x) => (
+            {FIGURAS.filter((x) => x.valor !== "archivo").map((x) => (
               <SelectItem key={x.valor} value={x.valor} disabled={soloRectangulo && x.valor !== "rectangulo"}>
                 <SiluetaFigura figura={x.valor} />
                 {x.etiqueta}
@@ -283,6 +298,136 @@ export function FilaPiezaCorte({
         </div>
       )}
 
+      {error && (
+        <p role="alert" className="text-destructive ml-7.5 text-xs">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+}
+
+const ETIQUETAS_UNIDAD = { mm: "mm", cm: "cm", in: "pulgadas" } as const;
+
+/**
+ * Una pieza cargada desde un PDF o un DXF: el nombre del archivo con su silueta,
+ * el largo y el alto (proporcionales mientras el candado esté cerrado) y cuántas.
+ */
+function FilaArchivo({
+  fila: f,
+  numero,
+  error,
+  refPrimera,
+  alCambiar,
+  alQuitar,
+  alEnterCantidad,
+}: {
+  fila: FilaPieza;
+  numero: number;
+  error: string | null;
+  refPrimera: Ref<HTMLInputElement>;
+  alCambiar: (fila: FilaPieza) => void;
+  alQuitar?: () => void;
+  alEnterCantidad: (e: KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  const proporcional = f.proporcional !== false;
+  const nombre = f.dibujo?.nombre ?? "Archivo";
+  return (
+    <li className="flex flex-col gap-1.5" data-testid={`fila-pieza-${numero}`}>
+      <div className="flex items-center gap-1.5">
+        <span
+          className="bg-primary/15 text-foreground tnum grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold"
+          title="El número con que esta medida aparece en el plano"
+        >
+          {numero}
+        </span>
+        <span
+          className="border-input flex h-8 w-[8.75rem] shrink-0 items-center gap-1.5 rounded-md border px-2 text-sm"
+          title={nombre}
+        >
+          <SiluetaFigura figura="archivo" forma={formaDeFila(f)} />
+          <span className="truncate">{nombre}</span>
+        </span>
+        <Input
+          ref={refPrimera}
+          inputMode="decimal"
+          placeholder="Largo"
+          aria-label={`Largo de la pieza ${numero}`}
+          value={f.ancho}
+          onChange={(e) => alCambiar(medirDibujo(f, "ancho", e.target.value))}
+          className="tnum w-[4.5rem] min-w-0"
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className={cn("text-muted-foreground", proporcional && "text-foreground")}
+          aria-label={proporcional ? `Estirar libre la pieza ${numero}` : `Mantener la proporción de la pieza ${numero}`}
+          aria-pressed={proporcional}
+          title={proporcional ? "Proporcional: el alto sigue al largo. Clic para estirar libre." : "Libre: largo y alto por separado. Clic para mantener la proporción."}
+          onClick={() => alCambiar(proporcional ? { ...f, proporcional: false } : medirDibujo({ ...f, proporcional: true }, "ancho", f.ancho))}
+        >
+          {proporcional ? <Lock /> : <LockOpen />}
+        </Button>
+        <Input
+          inputMode="decimal"
+          placeholder="Alto"
+          aria-label={`Alto de la pieza ${numero}`}
+          value={f.alto}
+          onChange={(e) => alCambiar(medirDibujo(f, "alto", e.target.value))}
+          className="tnum w-[4.5rem] min-w-0"
+        />
+        <span className="text-muted-foreground px-0.5 text-xs">cm,</span>
+        <Input
+          inputMode="numeric"
+          placeholder="Cant."
+          aria-label={`Cantidad de la pieza ${numero}`}
+          value={f.cantidad}
+          onChange={(e) => alCambiar({ ...f, cantidad: e.target.value })}
+          onKeyDown={alEnterCantidad}
+          className="tnum w-14 min-w-0"
+        />
+        <span className="text-muted-foreground text-xs">pzas</span>
+        {alQuitar && (
+          <span className="ml-auto flex items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              aria-label={`Quitar la pieza ${numero}`}
+              onClick={alQuitar}
+            >
+              <Trash2 />
+            </Button>
+          </span>
+        )}
+      </div>
+
+      {f.dibujo?.formato === "dxf" && f.unidadDeclarada === false && (
+        <div className="text-muted-foreground ml-7.5 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label={`Unidad del archivo de la pieza ${numero}`}>
+          El archivo no dice en qué unidad está dibujado:
+          {(["mm", "cm", "in"] as const).map((u) => (
+            <Button
+              key={u}
+              type="button"
+              size="xs"
+              variant={(f.unidad ?? "mm") === u ? "secondary" : "ghost"}
+              aria-pressed={(f.unidad ?? "mm") === u}
+              onClick={() => alCambiar(cambiarUnidadDibujo(f, u))}
+            >
+              {ETIQUETAS_UNIDAD[u]}
+            </Button>
+          ))}
+        </div>
+      )}
+      {!!f.avisos?.length && (
+        <ul className="text-muted-foreground ml-7.5 list-disc pl-4 text-xs">
+          {f.avisos.map((a, i) => (
+            <li key={i}>{a}</li>
+          ))}
+        </ul>
+      )}
       {error && (
         <p role="alert" className="text-destructive ml-7.5 text-xs">
           {error}

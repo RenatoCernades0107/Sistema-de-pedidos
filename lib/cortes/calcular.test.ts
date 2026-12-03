@@ -518,3 +518,44 @@ describe("mezcla con muchas planchas iguales", () => {
     expect(m.material).toBe(48 * 520 + 63 * 400);
   });
 });
+
+describe("piezas fijas en el cálculo", () => {
+  it("se respetan en su formato, también al cobrar por fracción", () => {
+    const entrada = corte([[30, 20, 1], [10, 10, 2]], {
+      fijas: { formato: F20.codigo, piezas: [{ id: "f1#1", plancha: 0, x: 5, y: 5, rotada: false }] },
+    });
+    const c = calcularCorte(entrada, F20, config);
+    expect(c.problema).toBeNull();
+    const p = c.planchas[0].paneles.find((x) => x.piezaId === "f1#1")!;
+    expect(p.x1).toBeCloseTo(5, 6);
+    expect(p.y1).toBeCloseTo(5, 6);
+    expect(c.planchas[0].cobro.factor).toBeLessThan(1);
+  });
+
+  it("lejos de la esquina, se cobra más plancha", () => {
+    const suelta = calcularCorte(corte([[30, 20, 1]]), F20, config);
+    const lejos = calcularCorte(
+      corte([[30, 20, 1]], { fijas: { formato: F20.codigo, piezas: [{ id: "f1#1", plancha: 0, x: 170, y: 280, rotada: false }] } }),
+      F20,
+      config,
+    );
+    expect(lejos.problema).toBeNull();
+    expect(lejos.total).toBeGreaterThan(suelta.total);
+  });
+
+  it("en otro formato no cuentan, y no se mezclan formatos", () => {
+    const entrada = corte([[30, 20, 1]], { fijas: { formato: "OTRO", piezas: [{ id: "f1#1", plancha: 0, x: 500, y: 0, rotada: false }] } });
+    expect(calcularCorte(entrada, F20, config).problema).toBeNull();
+    const conFijas = corte([[30, 20, 1]], { fijas: { formato: F20.codigo, piezas: [{ id: "f1#1", plancha: 0, x: 0, y: 0, rotada: false }] } });
+    expect(calcularMezcla(conFijas, F20, [{ codigo: "X", ancho: 100, alto: 100, precio: 50 }], config)).toBeNull();
+  });
+
+  it("una fija que se sale es un problema", () => {
+    const c = calcularCorte(
+      corte([[30, 20, 1]], { fijas: { formato: F20.codigo, piezas: [{ id: "f1#1", plancha: 0, x: 190, y: 0, rotada: false }] } }),
+      F20,
+      config,
+    );
+    expect(c.problema).toMatch(/se sale/);
+  });
+});

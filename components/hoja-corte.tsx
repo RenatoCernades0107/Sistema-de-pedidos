@@ -8,6 +8,7 @@ import { fechaCompleta } from "@/lib/formato";
 import { hoy } from "@/lib/fecha";
 import { MODALIDADES } from "@/lib/cortes/calcular";
 import { nombreForma } from "@/lib/cortes/figuras";
+import { DescargarArchivoCorte } from "@/components/cortes/descargar-archivo-corte";
 import { fraccionEnPalabras, materialDeCorte, planchasPorFormato, totalPiezas } from "@/lib/cortes/guardado";
 import { materialDeTerminado, tituloTerminado } from "@/lib/terminados/guardado";
 import { indicacionesDe, origenDePlancha, piezasDePlancha } from "@/lib/hoja-corte";
@@ -306,6 +307,7 @@ function Corte({
                 {conNombre && <td className="py-1.5 pr-3">{p.nombre}</td>}
                 <td className="tnum py-1.5 pr-3">
                   {"forma" in p && p.forma ? nombreForma(p.forma) : `${n(p.ancho)} × ${n(p.alto)} cm`}
+                  {"forma" in p && p.forma?.dibujo && <DescargarArchivoCorte dibujo={p.forma.dibujo} className="ml-2" />}
                 </td>
                 <td className="tnum py-1.5 pr-3 text-right">{Math.floor(p.cantidad)}</td>
                 <td className="py-1.5 text-center">
