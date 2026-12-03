@@ -52,7 +52,7 @@ type Matriz = [number, number, number, number, number, number];
 type Punto = [number, number];
 /** Un segmento ya en coordenadas de página: recta (1 punto) o cúbica (3 puntos). */
 type Segmento = { puntos: Punto[] };
-type Subtrazado = { inicio: Punto; segmentos: Segmento[] };
+type Subtrazado = { inicio: Punto; segmentos: Segmento[]; cerrado?: boolean };
 
 /** `a × b`: aplica `b` primero y después `a`, como `ctx.transform` del canvas. */
 function multiplicar(a: Matriz, b: Matriz): Matriz {
@@ -116,6 +116,7 @@ function subtrazadosDe(datos: ArrayLike<number>, m: Matriz): Subtrazado[] {
     } else if (op === draw.closePath) {
       // Tras cerrar, un trazo nuevo sin `moveTo` arranca donde empezó este.
       if (actual) {
+        actual.cerrado = true;
         ultimo = actual.inicio;
         actual = { inicio: actual.inicio, segmentos: [] };
         salida.push(actual);
@@ -308,6 +309,108 @@ export async function extraerContornoVectorial(
       segmentos,
       transformacion: { x0, y1, k },
     };
+  } finally {
+    await doc.destroy();
+  }
+}
+
+/** Puntos de PDF (1/72 de pulgada) a mm. */
+const MM_POR_PUNTO = 25.4 / 72;
+
+/** Una cúbica en tramos rectos, más fina cuanto más larga (en puntos de PDF). */
+function aplanarCubica(p0: Punto, c1: Punto, c2: Punto, p3: Punto): Punto[] {
+  const largo = Math.hypot(c1[0] - p0[0], c1[1] - p0[1]) + Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) + Math.hypot(p3[0] - c2[0], p3[1] - c2[1]);
+  const n = Math.max(4, Math.min(48, Math.ceil((largo * MM_POR_PUNTO) / 1.5)));
+  const salida: Punto[] = [];
+  for (let k = 1; k <= n; k++) {
+    const t = k / n;
+    salida.push([cubica(p0[0], c1[0], c2[0], p3[0], t), cubica(p0[1], c1[1], c2[1], p3[1], t)]);
+  }
+  return salida;
+}
+
+export type TrazosPdf = {
+  paginas: number;
+  /** En mm, con el origen arriba a la izquierda de la página y la y hacia abajo. */
+  trazos: { puntos: Punto[]; cerrado: boolean }[];
+};
+
+/**
+ * Todos los trazos de una página, a su tamaño real, como polilíneas: para cortar
+ * un PDF de diseño (las líneas de corte suelen ser trazos finos, no rellenos).
+ * Un relleno siempre cuenta como cerrado. Se descartan el marco de la página
+ * (un fondo del tamaño de la hoja) y los trazos repetidos (un relleno con su
+ * borde dibujado aparte).
+ */
+export async function extraerTrazosPdf(bytes: Uint8Array, opciones: { pagina: number }): Promise<TrazosPdf> {
+  const { pagina } = opciones;
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    isEvalSupported: false,
+    useSystemFonts: false,
+    verbosity: 0,
+  }).promise;
+  try {
+    if (!Number.isInteger(pagina) || pagina < 1 || pagina > doc.numPages) {
+      throw new ErrorContorno(`El PDF tiene ${doc.numPages} página(s); la ${pagina} no existe.`);
+    }
+    const hoja = await doc.getPage(pagina);
+    const vista = hoja.getViewport({ scale: 1 });
+    const base = vista.transform as Matriz;
+    const OPS = pdfjs.OPS as Record<string, number>;
+    const lista = await hoja.getOperatorList();
+
+    let ctm: Matriz = base;
+    const pila: Matriz[] = [];
+    const salida: TrazosPdf["trazos"] = [];
+    const vistos = new Set<string>();
+    let segmentos = 0;
+
+    for (let i = 0; i < lista.fnArray.length; i++) {
+      const fn = lista.fnArray[i];
+      const args = lista.argsArray[i];
+      if (fn === OPS.save) pila.push(ctm);
+      else if (fn === OPS.restore) ctm = pila.pop() ?? base;
+      else if (fn === OPS.transform) ctm = multiplicar(ctm, args as Matriz);
+      else if (fn === OPS.paintFormXObjectBegin) {
+        pila.push(ctm);
+        if (args?.[0]) ctm = multiplicar(ctm, args[0] as Matriz);
+      } else if (fn === OPS.paintFormXObjectEnd) ctm = pila.pop() ?? base;
+      else if (fn === OPS.constructPath) {
+        const pintura = args[0] as number;
+        const relleno = RELLENO.has(pintura);
+        if (!relleno && !SOLO_TRAZO.has(pintura)) continue;
+        for (const s of (args[1] as ArrayLike<number>[]).flatMap((datos) => subtrazadosDe(datos, ctm))) {
+          const [x0, y0, x1, y1] = cajaDe(s);
+          // El fondo o el marco de la hoja no es una pieza.
+          if (x1 - x0 >= vista.width * 0.98 && y1 - y0 >= vista.height * 0.98) continue;
+          segmentos += s.segmentos.length;
+          if (segmentos > MAX_SEGMENTOS_CONTORNO * 2) {
+            throw new ErrorContorno("El PDF trae demasiado detalle para cortarlo desde aquí.");
+          }
+          const puntos: Punto[] = [s.inicio];
+          let previo = s.inicio;
+          for (const seg of s.segmentos) {
+            if (seg.puntos.length === 1) puntos.push(seg.puntos[0]);
+            else puntos.push(...aplanarCubica(previo, seg.puntos[0], seg.puntos[1], seg.puntos[2]));
+            previo = seg.puntos[seg.puntos.length - 1];
+          }
+          const mm = puntos.map(([x, y]): Punto => [x * MM_POR_PUNTO, y * MM_POR_PUNTO]);
+          const vuelve = mm.length > 2 && Math.hypot(mm[0][0] - mm.at(-1)![0], mm[0][1] - mm.at(-1)![1]) < 0.01;
+          if (vuelve) mm.pop();
+          const cerrado = relleno || !!s.cerrado || vuelve;
+          const clave = mm.map(([x, y]) => `${Math.round(x * 10)},${Math.round(y * 10)}`).sort().join(";");
+          if (vistos.has(clave)) continue;
+          vistos.add(clave);
+          salida.push({ puntos: mm, cerrado });
+        }
+      }
+    }
+    if (!salida.length) {
+      throw new ErrorContorno("La página no trae dibujo vectorial (si es una imagen escaneada, no sirve para cortar).");
+    }
+    return { paginas: doc.numPages, trazos: salida };
   } finally {
     await doc.destroy();
   }

@@ -212,9 +212,20 @@ export async function prepararCorte(
     if (problema) return fallo(`Pieza ${i + 1}: ${problema}`);
     piezas.push(piezaDeForma(p.forma, p.cantidad));
   }
-  const entrada = { piezas, espesorMm: grupo.espesorMm, modalidad: linea.modalidad, rotable: grupo.rotable };
-  const formatoCorte = { codigo: formato.codigo, ancho: formato.anchoCm, alto: formato.largoCm, precio: plancha.precio };
   const eleccion = linea.eleccion ?? null;
+  // Las piezas movidas a mano valen solo sobre planchas nuevas del formato elegido.
+  const fijas = linea.fijas?.piezas.length ? linea.fijas : null;
+  if (fijas && (eleccion?.tipo !== "formato" || eleccion.codigo !== formato.codigo || fijas.formato !== formato.codigo || linea.mezclaDesde)) {
+    return fallo("Las piezas movidas a mano solo valen con un formato de plancha elegido. Abre el corte de nuevo.");
+  }
+  const entrada = {
+    piezas,
+    espesorMm: grupo.espesorMm,
+    modalidad: linea.modalidad,
+    rotable: grupo.rotable,
+    ...(fijas ? { fijas } : {}),
+  };
+  const formatoCorte = { codigo: formato.codigo, ancho: formato.anchoCm, alto: formato.largoCm, precio: plancha.precio };
   let calculo: CalculoCorte;
   /** Con una mezcla, el producto de Odoo de cada formato del material. */
   let productosMezcla: Map<string, { productoId: number; nombre: string }> | null = null;
@@ -282,6 +293,7 @@ export async function prepararCorte(
       sobrantes: grupo.sobrantesActivo,
       eleccion,
       formatosPermitidos: linea.formatosPermitidos ?? null,
+      fijas,
     },
     calculo,
   );

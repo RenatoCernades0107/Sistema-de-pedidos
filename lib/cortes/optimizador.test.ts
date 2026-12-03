@@ -226,3 +226,82 @@ describe("invariantes con cargas aleatorias", () => {
     comprobar(r, piezas);
   });
 });
+
+describe("piezas fijas (puestas a mano)", () => {
+  const panelDe = (r: ResultadoCorte, id: string) => {
+    for (const [i, p] of r.planchas.entries()) {
+      const x = p.paneles.find((q) => q.piezaId === id);
+      if (x) return { plancha: i, ...x };
+    }
+    return null;
+  };
+
+  it("la fija queda donde se puso y las demás no la pisan", () => {
+    const piezas = [pieza("f", 30, 20), ...varias(10, 25, 25)];
+    const r = empaquetar(122, 244, piezas, { fijas: [{ id: "f", plancha: 0, x: 50, y: 100, rotada: false }] });
+    expect(r.problema).toBeUndefined();
+    expect(panelDe(r, "f")).toMatchObject({ plancha: 0, x1: 50, y1: 100, x2: 80, y2: 120, rotada: false });
+    comprobar(r, piezas);
+    expect(r.planchas[0].fijas).toEqual([{ id: "f", plancha: 0, x: 50, y: 100, rotada: false }]);
+  });
+
+  it("con kerf y margen también", () => {
+    const piezas = [pieza("f", 30, 20), ...varias(6, 40, 40)];
+    const r = empaquetar(122, 244, piezas, { kerf: 0.3, margen: 1, fijas: [{ id: "f", plancha: 0, x: 60, y: 60, rotada: true }] });
+    expect(r.problema).toBeUndefined();
+    const f = panelDe(r, "f")!;
+    expect(f.x1).toBeCloseTo(60, 6);
+    expect(f.y1).toBeCloseTo(60, 6);
+    expect(f.x2 - f.x1).toBeCloseTo(20, 6);
+    expect(f.y2 - f.y1).toBeCloseTo(30, 6);
+    expect(r.noCaben).toHaveLength(0);
+    for (const p of r.planchas) {
+      const ocupados = p.paneles.filter((x) => !x.libre);
+      for (const [i, a] of ocupados.entries()) for (const b of ocupados.slice(i + 1)) expect(seSolapan(a, b)).toBe(false);
+    }
+  });
+
+  it("una fija en la segunda plancha abre la primera igual", () => {
+    const r = empaquetar(100, 100, [pieza("f", 10, 10), pieza("a", 10, 10)], {
+      fijas: [{ id: "f", plancha: 1, x: 0, y: 0, rotada: false }],
+    });
+    expect(r.planchas).toHaveLength(2);
+    expect(panelDe(r, "f")?.plancha).toBe(1);
+  });
+
+  it("dice si se sale, si se cruzan, o si no se pueden separar con cortes rectos", () => {
+    const fuera = empaquetar(100, 100, [pieza("f1#1", 30, 30)], { fijas: [{ id: "f1#1", plancha: 0, x: 80, y: 0, rotada: false }] });
+    expect(fuera.problema).toMatch(/se sale/);
+    expect(fuera.planchas).toHaveLength(1); // igual se acomoda, sin la fija
+
+    const cruce = empaquetar(100, 100, [pieza("f1#1", 30, 30), pieza("f2#1", 30, 30)], {
+      fijas: [
+        { id: "f1#1", plancha: 0, x: 0, y: 0, rotada: false },
+        { id: "f2#1", plancha: 0, x: 20, y: 20, rotada: false },
+      ],
+    });
+    expect(cruce.problema).toMatch(/se cruza/);
+
+    // El molinete: cuatro piezas que no se separan con un corte de lado a lado.
+    const molinete = empaquetar(
+      100,
+      100,
+      [pieza("a", 60, 40), pieza("b", 40, 60), pieza("c", 60, 40), pieza("d", 40, 60)],
+      {
+        fijas: [
+          { id: "a", plancha: 0, x: 0, y: 0, rotada: false },
+          { id: "b", plancha: 0, x: 60, y: 0, rotada: false },
+          { id: "c", plancha: 0, x: 40, y: 60, rotada: false },
+          { id: "d", plancha: 0, x: 0, y: 40, rotada: false },
+        ],
+      },
+    );
+    expect(molinete.problema).toMatch(/cortes rectos/);
+  });
+
+  it("es determinista", () => {
+    const piezas = [pieza("f", 30, 20), ...varias(12, 21, 17)];
+    const o = { kerf: 0.2, fijas: [{ id: "f", plancha: 0, x: 40, y: 70, rotada: false }] };
+    expect(empaquetar(122, 183, piezas, o)).toEqual(empaquetar(122, 183, piezas, o));
+  });
+});

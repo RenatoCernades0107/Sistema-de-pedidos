@@ -17,6 +17,7 @@
 
 import { z } from "zod";
 import { esquemaForma } from "./cortes/figuras";
+import { esquemaFijas } from "./cortes/guardado";
 import { admiteDecimales, type TipoPedido } from "./dominio";
 import { rucValido, soloDigitos, tipoDeDocumento } from "./busqueda-inteligente";
 import { PLANCHAS_MAXIMAS, hastaDosDecimales } from "./pedido-lineas";
@@ -660,7 +661,11 @@ export const esquemaLineaCorte = z.object({
       }),
     )
     .min(1, "Un corte necesita al menos una pieza")
-    .max(40, "Son demasiadas medidas distintas para un solo corte"),
+    .max(40, "Son demasiadas medidas distintas para un solo corte")
+    .refine(
+      (ps) => ps.reduce((s, p) => s + (p.forma?.dibujo?.trazos.reduce((t, x) => t + x.length, 0) ?? 0), 0) <= 20_000,
+      "Los dibujos cargados traen demasiado detalle para un solo corte",
+    ),
   formatoCodigo: z.string().trim().min(1, "Elige el formato de plancha").max(40),
   /**
    * Si la sugerencia mezcla formatos: el formato del que partió la mezcla
@@ -675,6 +680,12 @@ export const esquemaLineaCorte = z.object({
   formatosPermitidos: z.array(z.string().trim().min(1).max(40)).min(1).max(40).nullable().optional(),
   /** La plancha o el sobrante elegidos a mano. `null`: la sugerencia. */
   eleccion: esquemaEleccionPlancha,
+  /**
+   * Las piezas que quien cotiza movió a mano en el plano, sobre planchas nuevas
+   * del formato elegido (`eleccion` de tipo formato). El servidor las respeta al
+   * rehacer el acomodo. `null`: todo lo acomoda el optimizador.
+   */
+  fijas: esquemaFijas.nullable().optional(),
   /**
    * El total que la pantalla le enseñó a quien cotiza. Si el servidor calcula
    * otro —cambió un precio mientras tanto—, no se guarda a ciegas.

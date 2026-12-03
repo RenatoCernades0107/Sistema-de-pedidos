@@ -5,8 +5,10 @@ import { Loader2, Plus, X } from "lucide-react";
 import type { RespuestaPrecios } from "@/app/api/cortes/precios/route";
 import {
   MODALIDADES,
+  esMezcla,
   type CalculoCorte,
   type EleccionPlancha,
+  type FijasCorte,
   type Modalidad,
   type PiezaPedida,
 } from "@/lib/cortes/calcular";
@@ -15,8 +17,16 @@ import type { ConfigCortes } from "@/lib/cortes/config";
 import { LUGARES_CORTE, lugarDeCorte, planchasPorFormato, planchasTexto, type LugarCorte } from "@/lib/cortes/guardado";
 import { contenedoresDe } from "@/lib/sobrantes";
 import { problemaForma } from "@/lib/cortes/figuras";
-import { FILA_VACIA, filaCompleta, filaRectangular, piezaDeFila, type FilaPieza } from "@/lib/cortes/filas-piezas";
-import { corteCambiado, estadoInicialCorte, type BorradorCorte } from "@/lib/borradores-editores";
+import {
+  FILA_VACIA,
+  aNumero,
+  filaCompleta,
+  filaRectangular,
+  medirDibujo,
+  piezaDeFila,
+  type FilaPieza,
+} from "@/lib/cortes/filas-piezas";
+import { corteCambiado, estadoInicialCorte, filasEscritas, type BorradorCorte } from "@/lib/borradores-editores";
 import { money } from "@/lib/formato";
 import type { LineaCorte } from "@/lib/lineas-cotizacion";
 import { cn } from "@/lib/utils";
@@ -36,6 +46,8 @@ import { OpcionesPlancha, faltantesDeStock, useStock, type OpcionSobrante } from
 import { SelectorMaterialPasos } from "./selector-material-pasos";
 import { PlanosPaginados } from "./planos-paginados";
 import { FilaPiezaCorte } from "./fila-pieza";
+import { CargarArchivoCorte } from "./cargar-archivo";
+import type { EdicionPlano, MedidaEditable } from "./plano-editable";
 import { useOpcionesCorte } from "./use-opciones-corte";
 
 type CorteNuevo = Omit<LineaCorte, "tipo" | "clave"> & { clave?: string };
@@ -47,6 +59,8 @@ type CorteNuevo = Omit<LineaCorte, "tipo" | "clave"> & { clave?: string };
  */
 function piezasDe(filas: FilaPieza[], modalidad: Modalidad, espesorMm: number) {
   const piezas: PiezaPedida[] = [];
+  /** De qué fila sale cada pieza (las filas incompletas o con problema no dan pieza). */
+  const filaDePieza: number[] = [];
   const errores = new Map<number, string>();
   filas.forEach((f, i) => {
     const pieza = piezaDeFila(f);
@@ -61,9 +75,35 @@ function piezasDe(filas: FilaPieza[], modalidad: Modalidad, espesorMm: number) {
       return;
     }
     piezas.push(pieza);
+    filaDePieza.push(i);
   });
-  return { piezas, errores };
+  return { piezas, errores, filaDePieza };
 }
+
+/*
+ * Las piezas fijas se recuerdan por FILA (`f<fila>#<copia>`): si una fila de
+ * arriba queda incompleta, las piezas del cálculo se corren de número pero la
+ * fija sigue siendo de su fila. Al calcular y al guardar se pasan a los números
+ * de pieza, que son los del cálculo y los del servidor.
+ */
+const partesId = (id: string) => {
+  const m = /^f(\d+)#(\d+)$/.exec(id);
+  return m ? { n: Number(m[1]) - 1, copia: Number(m[2]) } : null;
+};
+function fijasDePiezas(fijas: FijasCorte | null, filaDePieza: number[]): FijasCorte | undefined {
+  if (!fijas?.piezas.length) return undefined;
+  const piezas = fijas.piezas.flatMap((f) => {
+    const p = partesId(f.id);
+    const j = p ? filaDePieza.indexOf(p.n) : -1;
+    return j < 0 ? [] : [{ ...f, id: `f${j + 1}#${p!.copia}` }];
+  });
+  return piezas.length ? { formato: fijas.formato, piezas } : undefined;
+}
+const idDeFila = (id: string, filaDePieza: number[]) => {
+  const p = partesId(id);
+  const fila = p ? filaDePieza[p.n] : undefined;
+  return fila === undefined ? null : `f${fila + 1}#${p!.copia}`;
+};
 
 /* ── Precios y stock ───────────────────────────────────────────────────────── */
 
@@ -169,6 +209,8 @@ export function EditorCorte({
   const [permitidos, setPermitidos] = useState<string[] | null>(arranque.permitidos);
   /** Sugerir la mejor opción aunque haya que comprar planchas: el stock solo se avisa. */
   const [ignorarStock, setIgnorarStock] = useState(arranque.ignorarStock);
+  /** Las piezas puestas a mano en el plano (por fila: ver `fijasDePiezas`). */
+  const [fijas, setFijas] = useState<FijasCorte | null>(arranque.fijas ?? null);
 
   const anchos = useRef(new Map<number, HTMLInputElement>());
   /**
@@ -179,13 +221,23 @@ export function EditorCorte({
 
   const grupo = catalogo.find((g) => g.id === grupoId) ?? null;
   const { precios, sobrantes, error: errorPrecios } = usePrecios(grupoId);
-  const { piezas, errores } = useMemo(
+  const { piezas, errores, filaDePieza } = useMemo(
     () => piezasDe(filas, modalidad, grupo?.espesorMm ?? 0),
     [filas, modalidad, grupo?.espesorMm],
   );
+  const fijasPiezas = useMemo(() => fijasDePiezas(fijas, filaDePieza), [fijas, filaDePieza]);
   const entrada = useMemo(
-    () => (grupo ? { piezas, espesorMm: grupo.espesorMm, modalidad, rotable: grupo.rotable } : null),
-    [grupo, piezas, modalidad],
+    () =>
+      grupo
+        ? {
+            piezas,
+            espesorMm: grupo.espesorMm,
+            modalidad,
+            rotable: grupo.rotable,
+            ...(fijasPiezas ? { fijas: fijasPiezas } : {}),
+          }
+        : null,
+    [grupo, piezas, modalidad, fijasPiezas],
   );
   /** Todos los formatos del material que Odoo vende. */
   const todosLosFormatos = useMemo(
@@ -213,7 +265,18 @@ export function EditorCorte({
     // Todos marcados es lo mismo que no limitar: así un formato nuevo del catálogo entra solo.
     setPermitidos(nuevos.length === todosLosFormatos.length ? null : nuevos);
     // Un formato elegido a mano que se desmarca deja de valer: vuelve a la sugerencia.
-    if (!usar && eleccion?.tipo === "formato" && eleccion.codigo === codigo) setEleccion(null);
+    if (!usar && eleccion?.tipo === "formato" && eleccion.codigo === codigo) soltarEleccion();
+  };
+
+  /** Vuelve a la sugerencia: las piezas puestas a mano eran de la plancha elegida. */
+  const soltarEleccion = () => {
+    setEleccion(null);
+    setFijas(null);
+  };
+  /** Otra plancha elegida: las fijas solo valen en el formato donde se pusieron. */
+  const elegirPlancha = (e: EleccionPlancha | null) => {
+    setEleccion(e);
+    if (!(e?.tipo === "formato" && e.codigo === fijas?.formato)) setFijas(null);
   };
   // Los sobrantes del almacén donde se corta.
   const delAlmacen = useMemo(
@@ -280,7 +343,7 @@ export function EditorCorte({
 
   const elegirGrupo = (g: GrupoPlancha) => {
     setGrupoId(g.id);
-    setEleccion(null);
+    soltarEleccion();
     setPermitidos(null);
     // Con el material elegido, lo siguiente son las medidas.
     porEnfocar.current = 0;
@@ -288,19 +351,37 @@ export function EditorCorte({
 
   const cambiarFila = (i: number, fila: FilaPieza) => {
     setFilas((fs) => fs.map((f, j) => (j === i ? fila : f)));
-    setEleccion(null);
+    // Con piezas puestas a mano se sigue en la plancha elegida: el resto se reacomoda.
+    if (!fijas) setEleccion(null);
   };
 
   const quitarFila = (i: number) => {
     setFilas((fs) => fs.filter((_, j) => j !== i));
     // Las de abajo suben un lugar.
     setAbiertas((a) => new Set([...a].flatMap((j) => (j < i ? [j] : j > i ? [j - 1] : []))));
-    setEleccion(null);
+    if (fijas) {
+      // Las fijas de esa fila se van; las de abajo suben con su fila.
+      const piezas = fijas.piezas.flatMap((f) => {
+        const p = partesId(f.id);
+        if (!p || p.n === i) return [];
+        return [{ ...f, id: p.n > i ? `f${p.n}#${p.copia}` : f.id }];
+      });
+      setFijas(piezas.length ? { ...fijas, piezas } : null);
+    } else setEleccion(null);
   };
 
   const agregarFila = () => {
     porEnfocar.current = filas.length;
     setFilas((fs) => [...fs, FILA_VACIA]);
+  };
+
+  /** Un archivo cargado: en la fila vacía del final, o en una nueva. */
+  const agregarArchivo = (fila: FilaPieza) => {
+    setFilas((fs) => {
+      const ultima = fs[fs.length - 1];
+      return ultima && filasEscritas([ultima]).length === 0 ? [...fs.slice(0, -1), fila] : [...fs, fila];
+    });
+    if (!fijas) setEleccion(null);
   };
 
   /** Enter en la cantidad: otra medida. Así se dictan las piezas sin soltar el teclado. */
@@ -326,12 +407,85 @@ export function EditorCorte({
       piezas,
       eleccion,
       formatosPermitidos: usaTodos ? null : formatos.map((f) => f.codigo),
+      fijas: fijasPiezas && eleccion?.tipo === "formato" ? fijasPiezas : null,
       calculo: elegido,
     });
   };
 
+  /* ── Mover y medir en el plano ── */
+
+  /** Por qué no se puede poner a mano en el plano a la vista; `null` si se puede. */
+  const bloqueoEdicion = !elegido
+    ? null
+    : esMezcla(elegido)
+      ? "Para mover piezas a mano, elige un solo formato de plancha (esta sugerencia mezcla formatos)."
+      : elegido.planchas.some((p) => p.origen.tipo !== "plancha")
+        ? "Para mover piezas a mano, elige una plancha nueva (esta opción usa sobrantes del almacén)."
+        : null;
+
+  const filaDeId = (id: string) => {
+    const f = idDeFila(id, filaDePieza);
+    return f ? partesId(f)!.n : -1;
+  };
+  const edicion: EdicionPlano | undefined = elegido
+    ? {
+        fijas: new Set(fijasPiezas?.piezas.map((f) => f.id) ?? []),
+        margen: config.corte.margen,
+        rotable: !!grupo?.rotable,
+        medida: (id): MedidaEditable | null => {
+          const i = filaDeId(id);
+          const f = filas[i];
+          if (!f) return null;
+          const figura = f.figura ?? "rectangulo";
+          const ancho = aNumero(f.ancho);
+          const uniforme = figura === "cuadrado" || figura === "circulo" || figura === "poligono";
+          const alto = uniforme ? ancho : aNumero(f.alto);
+          return {
+            ancho,
+            alto,
+            redimensionable: figura !== "anillo" && !(figura === "rectangulo" && f.perforar),
+            soloProporcional: uniforme,
+            ...(figura === "archivo" ? { proporcional: f.proporcional !== false } : {}),
+          };
+        },
+        alMover: (id, plancha, x, y, rotada) => {
+          const idFila = idDeFila(id, filaDePieza);
+          if (!idFila) return;
+          const codigo = elegido.formato.codigo;
+          setEleccion({ tipo: "formato", codigo });
+          setFijas((actual) => {
+            const otras = actual?.formato === codigo ? actual.piezas.filter((f) => f.id !== idFila) : [];
+            return { formato: codigo, piezas: [...otras, { id: idFila, plancha, x, y, rotada }] };
+          });
+        },
+        alMedir: (id, ancho, alto) => {
+          const i = filaDeId(id);
+          const f = filas[i];
+          if (!f) return;
+          const t = (x: number) => String(+x.toFixed(2));
+          const figura = f.figura ?? "rectangulo";
+          // El plano ya resolvió la proporción: aquí van las dos medidas tal cual.
+          if (figura === "cuadrado" || figura === "circulo" || figura === "poligono") cambiarFila(i, { ...f, ancho: t(ancho) });
+          else cambiarFila(i, { ...f, ancho: t(ancho), alto: t(alto) });
+        },
+        alProporcional: (id, v) => {
+          const i = filaDeId(id);
+          const f = filas[i];
+          if (f) cambiarFila(i, v ? medirDibujo({ ...f, proporcional: true }, "ancho", f.ancho) : { ...f, proporcional: false });
+        },
+        alSoltar: (id) => {
+          const idFila = idDeFila(id, filaDePieza);
+          setFijas((actual) => {
+            const piezas = actual?.piezas.filter((f) => f.id !== idFila) ?? [];
+            return actual && piezas.length ? { ...actual, piezas } : null;
+          });
+        },
+        alSoltarTodas: () => setFijas(null),
+      }
+    : undefined;
+
   /* Cerrar con medidas escritas o el material cambiado pregunta antes: se perdería. */
-  const actual = { grupoId, modalidad, lugar: lugarManual, filas, eleccion, permitidos, ignorarStock };
+  const actual = { grupoId, modalidad, lugar: lugarManual, filas, eleccion, permitidos, ignorarStock, fijas };
   const sucio = corteCambiado(actual, alAbrir);
 
   /* Lo mismo que se perdería al cerrar es lo que se lleva el borrador del formulario. */
@@ -388,7 +542,7 @@ export function EditorCorte({
             alElegir={elegirGrupo}
             alCambiar={() => {
               setGrupoId(null);
-              setEleccion(null);
+              soltarEleccion();
             }}
             autoFocus
           />
@@ -401,7 +555,7 @@ export function EditorCorte({
                   valores={[modalidad]}
                   onToggle={(v) => {
                     setModalidad(v as Modalidad);
-                    setEleccion(null);
+                    soltarEleccion();
                   }}
                   opciones={Object.entries(MODALIDADES).map(([valor, label]) => ({ valor, label }))}
                 />
@@ -412,7 +566,7 @@ export function EditorCorte({
                     valores={[lugarManual]}
                     onToggle={(v) => {
                       setLugarManual(v as LugarCorte);
-                      setEleccion(null);
+                      soltarEleccion();
                     }}
                     opciones={Object.entries(LUGARES_CORTE).map(([valor, label]) => ({ valor, label }))}
                   />
@@ -460,11 +614,12 @@ export function EditorCorte({
                     />
                   ))}
                 </ol>
-                <div>
+                <div className="flex flex-wrap items-start gap-x-3">
                   <Button type="button" variant="ghost" size="sm" className="text-muted-foreground -ml-2 gap-1" onClick={agregarFila}>
                     <Plus />
                     Otra medida
                   </Button>
+                  {modalidad === "laser" && <CargarArchivoCorte alCargar={agregarArchivo} />}
                 </div>
               </div>
 
@@ -529,7 +684,7 @@ export function EditorCorte({
                     almacenSobrantes={lugar}
                     sugerido={sugerido}
                     eleccion={eleccion}
-                    alElegir={setEleccion}
+                    alElegir={elegirPlancha}
                     stock={stock}
                     porAlmacen={porAlmacen}
                     validando={validando}
@@ -537,7 +692,7 @@ export function EditorCorte({
                     ignorarStock={ignorarStock}
                     alIgnorarStock={(v) => {
                       setIgnorarStock(v);
-                      setEleccion(null);
+                      soltarEleccion();
                     }}
                   />
                   {sinOdoo.length > 0 && (
@@ -594,8 +749,21 @@ export function EditorCorte({
               Calculando…
             </p>
           )}
-          {elegido && !elegido.problema ? (
-            <PlanosPaginados planchas={elegido.planchas} formas={formas} />
+          {elegido && fijas && elegido.problema && (
+            <p role="alert" className="text-destructive mb-2 text-xs">
+              {elegido.problema}{" "}
+              <Button type="button" variant="link" size="xs" className="h-auto px-0" onClick={() => setFijas(null)}>
+                Soltar las piezas puestas a mano
+              </Button>
+            </p>
+          )}
+          {elegido && (!elegido.problema || (fijas && elegido.planchas.length > 0)) ? (
+            <PlanosPaginados
+              planchas={elegido.planchas}
+              formas={formas}
+              edicion={edicion}
+              bloqueoEdicion={bloqueoEdicion}
+            />
           ) : (
             <p className="text-muted-foreground hidden min-h-48 items-center justify-center rounded-lg border border-dashed px-4 py-5 text-center text-sm lg:flex lg:h-full">
               El plano del corte aparecerá aquí cuando haya piezas y una plancha elegida.

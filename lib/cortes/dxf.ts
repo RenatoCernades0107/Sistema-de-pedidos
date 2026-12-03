@@ -226,7 +226,7 @@ export function lineasDePlancha(p: PlanchaParaDxf, kerfCm = 0, formas: (FormaPie
     }
     // En una figura, el número va en una caja chica alrededor de su centro, y no
     // donde caería en un agujero (el centro de un anillo, un orificio central).
-    if (x.forma?.figura === "anillo" || x.forma?.perforaciones?.patron === "centro-1") continue;
+    if (x.forma?.figura === "anillo" || x.forma?.figura === "archivo" || x.forma?.perforaciones?.patron === "centro-1") continue;
     const [cx, cy] = x.figura.centro.map(um);
     const media = Math.round(Math.min(x.x2 - x.x1, x.y2 - x.y1) * 0.22);
     lineas.push(...numeroEnPieza(x.fila, cx - media, cy - media, cx + media, cy + media));

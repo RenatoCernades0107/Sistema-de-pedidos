@@ -15,6 +15,7 @@ import {
   formatoDe,
   type CalculoCorte,
   type EleccionPlancha,
+  type FijasCorte,
   type LineaDesglose,
   type Modalidad,
   type PiezaPedida,
@@ -105,6 +106,8 @@ export interface CorteGuardado {
   eleccion?: EleccionPlancha | null;
   /** Los formatos que se dejaron usar al optimizador; ausente: todos los del material. */
   formatosPermitidos?: string[] | null;
+  /** Las piezas puestas a mano en el plano (sobre el formato elegido). Ausente: todo lo acomodó el optimizador. */
+  fijas?: FijasCorte | null;
 }
 
 /** Los datos del corte que no salen del cálculo. */
@@ -121,6 +124,7 @@ export interface DatosCorte {
   sobrantes: boolean;
   eleccion?: EleccionPlancha | null;
   formatosPermitidos?: string[] | null;
+  fijas?: FijasCorte | null;
 }
 
 const redondear = (n: number, decimales: number) => {
@@ -174,6 +178,7 @@ export function guardarCorte(datos: DatosCorte, calculo: CalculoCorte): CorteGua
     sobrantes: datos.sobrantes,
     eleccion: datos.eleccion ?? null,
     ...(datos.formatosPermitidos?.length && { formatosPermitidos: datos.formatosPermitidos }),
+    ...(datos.fijas?.piezas.length && { fijas: datos.fijas }),
   };
 }
 
@@ -228,6 +233,22 @@ export const esquemaEleccion = z
   .optional()
   .catch(null);
 
+/** Las piezas puestas a mano en el plano. */
+export const esquemaFijas = z.object({
+  formato: z.string().min(1).max(40),
+  piezas: z
+    .array(
+      z.object({
+        id: z.string().regex(/^f\d+#\d+$/),
+        plancha: z.number().int().min(0).max(200),
+        x: z.number().finite().min(0).max(10_000),
+        y: z.number().finite().min(0).max(10_000),
+        rotada: z.boolean(),
+      }),
+    )
+    .max(2000),
+});
+
 const esquemaFormato = z.object({ codigo: z.string(), ancho: numero, alto: numero, precio: numero });
 
 const esquema = z.object({
@@ -267,6 +288,7 @@ const esquema = z.object({
   sobrantes: z.boolean().catch(false),
   eleccion: esquemaEleccion,
   formatosPermitidos: z.array(z.string()).nullable().optional().catch(undefined),
+  fijas: esquemaFijas.nullable().optional().catch(undefined),
 }) satisfies z.ZodType<CorteGuardado>;
 
 /** El corte de una línea, o `null` si la línea no es un corte o el JSON no se entiende. */

@@ -507,6 +507,7 @@ export function lineaParaEnviar(l: Linea) {
       mezclaDesde: l.calculo.mezclaDesde ?? null,
       formatosPermitidos: l.formatosPermitidos ?? null,
       eleccion: l.eleccion ?? null,
+      fijas: l.fijas?.piezas.length ? l.fijas : null,
       totalMostrado: l.calculo.total,
       precioFinal: l.precioFinal ?? null,
     };

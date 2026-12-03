@@ -1,5 +1,7 @@
 import { z } from "zod";
-import type { EleccionPlancha, Modalidad, PiezaPedida } from "./cortes/calcular";
+import type { EleccionPlancha, FijasCorte, Modalidad, PiezaPedida } from "./cortes/calcular";
+import { esquemaDibujo } from "./cortes/figuras";
+import { esquemaFijas } from "./cortes/guardado";
 import { filaDePieza, type FilaPieza } from "./cortes/filas-piezas";
 import type { LugarCorte } from "./cortes/guardado";
 import type { Accesorio } from "./terminados/calcular";
@@ -33,6 +35,8 @@ export interface BorradorCorte {
   eleccion: EleccionPlancha | null;
   permitidos: string[] | null;
   ignorarStock: boolean;
+  /** Las piezas movidas a mano en el plano. Los borradores de antes no lo traen. */
+  fijas?: FijasCorte | null;
 }
 
 /** El formulario de producto terminado de siempre (líneas sin diseño CAD). */
@@ -92,7 +96,12 @@ const esquemaCorte = z.object({
         ancho: texto(40),
         alto: texto(40),
         cantidad: texto(40),
-        figura: z.enum(["rectangulo", "cuadrado", "circulo", "ovalo", "triangulo", "poligono", "anillo"]).optional(),
+        figura: z.enum(["rectangulo", "cuadrado", "circulo", "ovalo", "triangulo", "poligono", "anillo", "archivo"]).optional(),
+        dibujo: esquemaDibujo.optional(),
+        proporcional: z.boolean().optional(),
+        unidad: z.enum(["mm", "cm", "in"]).optional(),
+        unidadDeclarada: z.boolean().optional(),
+        avisos: z.array(texto(300)).max(10).optional(),
         tipoTriangulo: z.enum(["isosceles", "rectangulo"]).optional(),
         lados: texto(40).optional(),
         radio: texto(40).optional(),
@@ -108,6 +117,7 @@ const esquemaCorte = z.object({
   eleccion,
   permitidos: z.array(texto(100)).max(100).nullable(),
   ignorarStock: z.boolean(),
+  fijas: esquemaFijas.nullable().optional().catch(null),
 }) satisfies z.ZodType<BorradorCorte>;
 
 const esquemaTerminado = z.object({
@@ -181,11 +191,12 @@ export function estadoInicialCorte(
     piezas: Pick<PiezaPedida, "ancho" | "alto" | "cantidad" | "forma">[];
     eleccion?: EleccionPlancha | null;
     formatosPermitidos?: string[] | null;
+    fijas?: FijasCorte | null;
   } | null,
   borrador: BorradorCorte | null = null,
 ): Omit<BorradorCorte, "tipo" | "clave"> {
   if (borrador) {
-    const { grupoId, modalidad, lugar, filas, eleccion, permitidos, ignorarStock } = borrador;
+    const { grupoId, modalidad, lugar, filas, eleccion, permitidos, ignorarStock, fijas } = borrador;
     return {
       grupoId,
       modalidad,
@@ -194,6 +205,7 @@ export function estadoInicialCorte(
       eleccion,
       permitidos,
       ignorarStock,
+      ...(fijas ? { fijas } : {}),
     };
   }
   return {
@@ -206,6 +218,7 @@ export function estadoInicialCorte(
     eleccion: inicial?.eleccion ?? null,
     permitidos: inicial?.formatosPermitidos ?? null,
     ignorarStock: false,
+    ...(inicial?.fijas?.piezas.length ? { fijas: inicial.fijas } : {}),
   };
 }
 
@@ -223,6 +236,7 @@ export function corteCambiado(
     actual.lugar !== alAbrir.lugar ||
     JSON.stringify(actual.eleccion) !== JSON.stringify(alAbrir.eleccion) ||
     JSON.stringify(actual.permitidos) !== JSON.stringify(alAbrir.permitidos) ||
+    JSON.stringify(actual.fijas ?? null) !== JSON.stringify(alAbrir.fijas ?? null) ||
     JSON.stringify(filasEscritas(actual.filas)) !== JSON.stringify(filasEscritas(alAbrir.filas))
   );
 }

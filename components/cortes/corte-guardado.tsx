@@ -1,4 +1,5 @@
 import { Scissors } from "lucide-react";
+import { DescargarArchivoCorte } from "./descargar-archivo-corte";
 import { MODALIDADES } from "@/lib/cortes/calcular";
 import {
   fraccionEnPalabras,
@@ -62,6 +63,7 @@ export function CorteGuardadoVista({
             <span className="tnum">
               {p.cantidad} × {medidaDePieza(p)}
             </span>
+            {p.forma?.dibujo && <DescargarArchivoCorte dibujo={p.forma.dibujo} />}
           </li>
         ))}
       </ol>

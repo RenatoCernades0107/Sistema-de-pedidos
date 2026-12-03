@@ -19,7 +19,25 @@
 
 import { z } from "zod";
 
-export type Figura = "rectangulo" | "cuadrado" | "circulo" | "ovalo" | "triangulo" | "poligono" | "anillo";
+export type Figura = "rectangulo" | "cuadrado" | "circulo" | "ovalo" | "triangulo" | "poligono" | "anillo" | "archivo";
+
+/**
+ * Un dibujo cargado desde un PDF o un DXF: sus contornos cerrados en mm, al
+ * tamaño original del archivo, con el origen arriba a la izquierda de su caja y
+ * la y hacia abajo. La pieza lo estira a su `ancho × alto` (cm): proporcional o
+ * no, lo decide quien la mide.
+ */
+export interface DibujoArchivo {
+  /** Dónde quedó el original en Storage (bucket `cortes_archivos`). Vacío si no se subió. */
+  ruta: string;
+  nombre: string;
+  formato: "pdf" | "dxf";
+  /** mm */
+  anchoBase: number;
+  /** mm */
+  altoBase: number;
+  trazos: Pt[][];
+}
 
 export type Patron = "esquinas-4" | "superior-2" | "laterales-2" | "centro-1" | "vertices-3" | "circulo-4" | "circulo-6";
 
@@ -51,6 +69,8 @@ export interface FormaPieza {
   radioEsquinas?: number;
   /** Orificios para tornillo. No en el anillo. */
   perforaciones?: Perforaciones | null;
+  /** Solo archivo: el dibujo cargado. */
+  dibujo?: DibujoArchivo;
 }
 
 export interface OpcionFigura {
@@ -70,7 +90,8 @@ export const FIGURAS: OpcionFigura[] = [
   { valor: "anillo", etiqueta: "Anillo", medidas: ["Ø exterior", "Ø interior"] },
 ];
 
-export const etiquetaFigura = (f: Figura) => FIGURAS.find((x) => x.valor === f)?.etiqueta ?? "Pieza";
+export const etiquetaFigura = (f: Figura) =>
+  f === "archivo" ? "Archivo" : (FIGURAS.find((x) => x.valor === f)?.etiqueta ?? "Pieza");
 
 export const PATRONES: Record<Patron, string> = {
   "esquinas-4": "4 en esquinas",
@@ -91,6 +112,7 @@ export function patronesDe(figura: Figura): Patron[] {
     case "triangulo":
       return ["vertices-3", "centro-1"];
     case "anillo":
+    case "archivo":
       return [];
     default:
       return ["circulo-4", "circulo-6", "centro-1"];
@@ -103,7 +125,8 @@ export const LADOS_MAX = 12;
 export const PARED_MIN_ANILLO = 0.6;
 
 /** ¿Lleva medida de alto (el segundo campo)? */
-export const tieneSegundaMedida = (f: Figura) => FIGURAS.find((x) => x.valor === f)?.medidas[1] !== undefined;
+export const tieneSegundaMedida = (f: Figura) =>
+  f === "archivo" || FIGURAS.find((x) => x.valor === f)?.medidas[1] !== undefined;
 /** ¿Admite esquinas redondeadas? */
 export const admiteEsquinas = (f: Figura) => f === "rectangulo" || f === "cuadrado";
 
@@ -225,6 +248,28 @@ function dentro(pt: Pt, p: Pt[]) {
   return c;
 }
 
+/**
+ * Un dibujo cargado, estirado a `w × h` mm y centrado con la y hacia arriba. El
+ * contorno es el trazo de más área; los demás, agujeros (o piezas sueltas dentro
+ * del mismo dibujo: igual se cortan).
+ */
+function geometriaArchivo(d: DibujoArchivo | undefined, w: number, h: number) {
+  const trazos = (d?.trazos ?? []).filter((t) => t.length >= 3);
+  const sx = d && d.anchoBase > 0 ? w / d.anchoBase : 0;
+  const sy = d && d.altoBase > 0 ? h / d.altoBase : 0;
+  const llevar = (t: Pt[]) => t.map(([x, y]): Pt => [x * sx - w / 2, h / 2 - y * sy]);
+  const escalados = trazos.map(llevar);
+  let mayor = 0;
+  escalados.forEach((t, i) => {
+    if (areaPoligono(t) > areaPoligono(escalados[mayor])) mayor = i;
+  });
+  const contorno: Pt[] = escalados[mayor] ?? [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+  const agujeros = escalados.filter((_, i) => i !== mayor);
+  // La caja es la del dibujo entero, no solo la del contorno mayor.
+  const b = { minX: -w / 2, maxX: w / 2, minY: -h / 2, maxY: h / 2 };
+  return { contorno, agujeros, perforaciones: [] as { centro: Pt; r: number }[], b, ancho: w, alto: h };
+}
+
 /** La geometría en mm con el origen en el centro y la y hacia arriba, como la de la tienda. */
 function geometriaCentrada(f: FormaPieza) {
   const mm = (cm: number | undefined) => (cm ?? 0) * 10;
@@ -233,6 +278,8 @@ function geometriaCentrada(f: FormaPieza) {
   let contorno: Pt[];
   const agujeros: Pt[][] = [];
   const perforaciones: { centro: Pt; r: number }[] = [];
+
+  if (f.figura === "archivo") return geometriaArchivo(f.dibujo, w, h);
 
   switch (f.figura) {
     case "cuadrado":
@@ -339,6 +386,11 @@ const positivo = (x: number | undefined): x is number => typeof x === "number" &
 /** Lo que impide cortar la forma, en palabras; `null` si está bien. `espesorMm`, para el borde de los orificios. */
 export function problemaForma(f: FormaPieza, espesorMm = 0): string | null {
   const nombre = etiquetaFigura(f.figura).toLowerCase();
+  if (f.figura === "archivo") {
+    if (!f.dibujo || !f.dibujo.trazos.some((t) => t.length >= 3)) return "El archivo no trae contornos cerrados para cortar.";
+    if (!positivo(f.ancho) || !positivo(f.alto)) return "Falta el largo o el alto del dibujo.";
+    return null;
+  }
   if (!positivo(f.ancho)) return `Falta la medida del ${nombre}.`;
   if (tieneSegundaMedida(f.figura) && f.figura !== "anillo" && !positivo(f.alto)) return `Falta el alto del ${nombre}.`;
   if (f.figura === "anillo") {
@@ -387,6 +439,7 @@ const redondear = (x: number, d: number) => Math.round((x + Number.EPSILON) * 10
 /** Solo los campos que aplican a la figura: lo que se guarda. */
 export function limpiarForma(f: FormaPieza): FormaPieza {
   const fig = f.figura;
+  if (fig === "archivo") return { figura: fig, ancho: f.ancho, alto: f.alto, ...(f.dibujo ? { dibujo: f.dibujo } : {}) };
   return {
     figura: fig,
     ancho: f.ancho,
@@ -445,6 +498,9 @@ export function nombreForma(f: FormaPieza): string {
     case "anillo":
       medidas = `Ø ${n(f.ancho)} / Ø ${n(f.interior)} cm`;
       break;
+    case "archivo":
+      medidas = `${f.dibujo?.nombre ? `${f.dibujo.nombre} ` : ""}${n(f.ancho)}×${n(f.alto)} cm`;
+      break;
     case "triangulo":
       medidas = `${f.tipoTriangulo === "rectangulo" ? "rectángulo " : ""}${n(f.ancho)}×${n(f.alto)} cm`;
       break;
@@ -464,8 +520,23 @@ export function nombreForma(f: FormaPieza): string {
 
 const medida = z.number().finite().positive().max(10_000);
 
+/** Tope de puntos de un dibujo cargado: más no aporta al corte, engorda lo guardado y no cabe en el envío (1 MB). */
+export const MAX_PUNTOS_DIBUJO = 6_000;
+
+const punto = z.tuple([z.number().finite(), z.number().finite()]);
+export const esquemaDibujo = z
+  .object({
+    ruta: z.string().max(500),
+    nombre: z.string().max(200),
+    formato: z.enum(["pdf", "dxf"]),
+    anchoBase: medida,
+    altoBase: medida,
+    trazos: z.array(z.array(punto).min(3)).min(1).max(2_000),
+  })
+  .refine((d) => d.trazos.reduce((s, t) => s + t.length, 0) <= MAX_PUNTOS_DIBUJO, "El dibujo trae demasiados puntos.");
+
 export const esquemaForma = z.object({
-  figura: z.enum(["rectangulo", "cuadrado", "circulo", "ovalo", "triangulo", "poligono", "anillo"]),
+  figura: z.enum(["rectangulo", "cuadrado", "circulo", "ovalo", "triangulo", "poligono", "anillo", "archivo"]),
   ancho: medida,
   alto: medida.optional(),
   interior: medida.optional(),
@@ -480,6 +551,7 @@ export const esquemaForma = z.object({
     })
     .nullable()
     .optional(),
+  dibujo: esquemaDibujo.optional(),
 }) satisfies z.ZodType<FormaPieza>;
 
 /* ── Contorno corrido (DXF) ────────────────────────────────────────────────── */

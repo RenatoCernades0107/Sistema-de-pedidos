@@ -108,12 +108,15 @@ export function cobrarPlancha(
         continue;
       }
 
-      const r = empaquetar(anchoUtil, altoUtil, piezas, { rotar: o.rotar, kerf: o.kerf, margen: o.margen });
-      if (r.planchas.length !== 1 || r.noCaben.length > 0) continue;
+      // Las piezas puestas a mano se quedan donde están: el pedazo cobrado sale
+      // de la esquina (0,0), así que sus coordenadas valen igual dentro de él.
+      const r = empaquetar(anchoUtil, altoUtil, piezas, { rotar: o.rotar, kerf: o.kerf, margen: o.margen, fijas: plancha.fijas });
+      if (r.problema || r.planchas.length !== 1 || r.noCaben.length > 0) continue;
 
       const dentro = r.planchas[0];
       return {
         ...plancha,
+        ...(dentro.fijas ? { fijas: dentro.fijas } : {}),
         paneles: [...dentro.paneles, ...sobrantes(W, H, w, h)],
         areaUsada: dentro.areaUsada,
         usoPct: (dentro.areaUsada / (W * H)) * 100,

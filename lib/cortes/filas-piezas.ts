@@ -15,6 +15,7 @@ import {
   patronesDe,
   piezaDeForma,
   tieneSegundaMedida,
+  type DibujoArchivo,
   type Figura,
   type FormaPieza,
   type Patron,
@@ -38,6 +39,15 @@ export interface FilaPieza {
   diametroOrificio?: string;
   /** cm, del borde al centro del orificio. */
   margenOrificio?: string;
+  /** Solo archivo: el dibujo cargado del PDF o DXF. */
+  dibujo?: DibujoArchivo;
+  /** Solo archivo: si al cambiar una medida la otra la sigue (por defecto sí). */
+  proporcional?: boolean;
+  /** Solo archivo DXF: la unidad con que se leyó, y si el archivo la decía. */
+  unidad?: "mm" | "cm" | "in";
+  unidadDeclarada?: boolean;
+  /** Solo archivo: lo que avisó la lectura (trazos abiertos, elementos que no se leyeron). */
+  avisos?: string[];
 }
 
 export const FILA_VACIA: FilaPieza = { ancho: "", alto: "", cantidad: "" };
@@ -78,6 +88,7 @@ export const conOrificios = (f: FilaPieza, perforar: boolean): FilaPieza => ({
 /** La figura de la fila, con lo escrito. Los números que falten salen `NaN`: `problemaForma` lo dice. */
 export function formaDeFila(f: FilaPieza): FormaPieza {
   const figura = f.figura ?? "rectangulo";
+  if (figura === "archivo") return { figura, ancho: aNumero(f.ancho), alto: aNumero(f.alto), ...(f.dibujo ? { dibujo: f.dibujo } : {}) };
   const radio = aNumero(f.radio);
   return {
     figura,
@@ -120,6 +131,18 @@ export function piezaDeFila(f: FilaPieza): PiezaPedida | null {
 export function filaDePieza(p: Pick<PiezaPedida, "ancho" | "alto" | "cantidad" | "forma">): FilaPieza {
   const f = p.forma;
   if (!f) return { ancho: String(p.ancho), alto: String(p.alto), cantidad: String(p.cantidad) };
+  if (f.figura === "archivo") {
+    const proporcional =
+      !f.dibujo || Math.abs((f.ancho * 10) / f.dibujo.anchoBase - ((f.alto ?? 0) * 10) / f.dibujo.altoBase) < 1e-3;
+    return {
+      figura: "archivo",
+      ancho: texto(f.ancho),
+      alto: texto(f.alto),
+      cantidad: String(p.cantidad),
+      ...(f.dibujo ? { dibujo: f.dibujo } : {}),
+      proporcional,
+    };
+  }
   return {
     figura: f.figura,
     ancho: texto(f.ancho),
@@ -142,3 +165,53 @@ export function filaDePieza(p: Pick<PiezaPedida, "ancho" | "alto" | "cantidad" |
 /** ¿Es una fila de rectángulo sin nada más? (La única que se corta a mano.) */
 export const filaRectangular = (f: FilaPieza) =>
   (f.figura ?? "rectangulo") === "rectangulo" && !(aNumero(f.radio) > 0) && !f.perforar;
+
+const dosDecimales = (x: number) => String(Math.round((x + Number.EPSILON) * 100) / 100);
+
+/** Una fila nueva con un dibujo cargado, a su tamaño real (en cm, al centésimo). */
+export function filaDeDibujo(
+  dibujo: DibujoArchivo,
+  extra: Pick<FilaPieza, "unidad" | "unidadDeclarada" | "avisos"> = {},
+  cantidad = "1",
+): FilaPieza {
+  return {
+    figura: "archivo",
+    ancho: dosDecimales(dibujo.anchoBase / 10),
+    alto: dosDecimales(dibujo.altoBase / 10),
+    cantidad,
+    dibujo,
+    proporcional: true,
+    ...extra,
+  };
+}
+
+const MM_UNIDAD = { mm: 1, cm: 10, in: 25.4 } as const;
+
+/** El dibujo releído en otra unidad (un DXF que no la declara): vuelve a su tamaño real. */
+export function cambiarUnidadDibujo(f: FilaPieza, unidad: "mm" | "cm" | "in"): FilaPieza {
+  if (!f.dibujo || f.unidad === unidad) return f;
+  const k = MM_UNIDAD[unidad] / MM_UNIDAD[f.unidad ?? "mm"];
+  const r = (x: number) => Math.round(x * k * 100) / 100;
+  const dibujo: DibujoArchivo = {
+    ...f.dibujo,
+    anchoBase: r(f.dibujo.anchoBase),
+    altoBase: r(f.dibujo.altoBase),
+    trazos: f.dibujo.trazos.map((t) => t.map(([x, y]) => [r(x), r(y)] as [number, number])),
+  };
+  return { ...filaDeDibujo(dibujo, { unidad, unidadDeclarada: f.unidadDeclarada, avisos: f.avisos }, f.cantidad) };
+}
+
+/**
+ * Cambia el largo (`ancho`) o el alto de una fila con dibujo. Proporcional, la
+ * otra medida lo sigue según el dibujo original.
+ */
+export function medirDibujo(f: FilaPieza, campo: "ancho" | "alto", valor: string): FilaPieza {
+  const siguiente = { ...f, [campo]: valor };
+  if (f.figura !== "archivo" || f.proporcional === false || !f.dibujo) return siguiente;
+  const v = aNumero(valor);
+  if (!(v > 0)) return siguiente;
+  const { anchoBase, altoBase } = f.dibujo;
+  return campo === "ancho"
+    ? { ...siguiente, alto: dosDecimales((v * altoBase) / anchoBase) }
+    : { ...siguiente, ancho: dosDecimales((v * anchoBase) / altoBase) };
+}
