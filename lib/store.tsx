@@ -159,8 +159,9 @@ export function StoreProvider({
 
       // El total lo puso el servidor: sale de Odoo, con sus impuestos.
       const total = resultado.total ?? 0;
-      const cobrado =
-        datos.tipoPago === "contado"
+      const cobrado = datos.cobrarDespues
+        ? 0
+        : datos.tipoPago === "contado"
           ? total
           : datos.tipoPago === "a_cuenta"
             ? Math.min(datos.abonoInicial, total)

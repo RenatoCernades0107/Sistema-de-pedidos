@@ -199,6 +199,8 @@ export const esquemaFormNuevoPedido = z
     /** A qué cuenta entró el abono, si no fue en efectivo. */
     cuentaAbono: z.string().optional(),
     operacionAbono: z.string().trim().max(40, "Es muy largo (máximo 40 caracteres)").optional(),
+    /** El cliente pide el comprobante antes de pagar: no se cobra nada al registrar. */
+    cobrarDespues: z.boolean().optional(),
     responsableId: z.string().optional(),
     /** Quién entrega el pedido y cómo. */
     notasEntrega: z.string().trim().max(1000, "Las notas son demasiado largas").optional(),
@@ -215,7 +217,7 @@ export const esquemaFormNuevoPedido = z
     if (v.tipoPago === "credito" && !v.plazoCredito) {
       ctx.addIssue({ code: "custom", path: ["plazoCredito"], message: "Elige el plazo del crédito" });
     }
-    const cobra = v.tipoPago === "contado" || (v.tipoPago === "a_cuenta" && Number(v.abono ?? 0) > 0);
+    const cobra = !v.cobrarDespues && (v.tipoPago === "contado" || (v.tipoPago === "a_cuenta" && Number(v.abono ?? 0) > 0));
     if (cobra && pideCuenta(v.metodoPago) && !v.cuentaAbono) {
       ctx.addIssue({ code: "custom", path: ["cuentaAbono"], message: MENSAJE_CUENTA });
     }
@@ -907,6 +909,8 @@ export const esquemaRegistroPedido = z
     /** A qué cuenta entró el abono inicial, si no fue en efectivo. */
     cuentaAbono: cuentaBancariaId.default(null),
     operacionAbono: operacionPago,
+    /** Contado o a cuenta sin cobrar nada al registrar: el pago entra después. */
+    cobrarDespues: z.boolean().default(false),
     responsableId: z.uuid().nullable(),
     // Para dónde va: lo que lo pone en la vista del taller o en la de la tienda.
     ubicacion,
@@ -950,7 +954,13 @@ export const esquemaRegistroPedido = z
     if (v.tipoPago === "credito" && v.plazoCredito === null) {
       ctx.addIssue({ code: "custom", path: ["plazoCredito"], message: "Elige el plazo del crédito" });
     }
-    const cobra = v.tipoPago === "contado" || (v.tipoPago === "a_cuenta" && v.abonoInicial > 0);
+    if (v.cobrarDespues && v.tipoPago === "credito") {
+      ctx.addIssue({ code: "custom", path: ["cobrarDespues"], message: "Un pedido al crédito ya queda sin cobrar" });
+    }
+    if (v.cobrarDespues && v.abonoInicial > 0) {
+      ctx.addIssue({ code: "custom", path: ["abonoInicial"], message: "Si se cobra después, no hay abono al registrar" });
+    }
+    const cobra = !v.cobrarDespues && (v.tipoPago === "contado" || (v.tipoPago === "a_cuenta" && v.abonoInicial > 0));
     if (cobra && pideCuenta(v.metodoPago) && !v.cuentaAbono) {
       ctx.addIssue({ code: "custom", path: ["cuentaAbono"], message: MENSAJE_CUENTA });
     }
