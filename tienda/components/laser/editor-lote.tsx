@@ -49,14 +49,15 @@ const COLORES = ["#1f15c4", "#c2410c", "#15803d", "#be185d", "#0e7490", "#7c3aed
 const OPCIONES_INICIALES: Valores = { lados: 6, tipoTriangulo: "isosceles", radioEsquinas: 0, perforaciones: false, diametroPerforacion: 5, margenPerforacion: 12 };
 const EXTRAS_PARAM = ["radioEsquinas", "perforaciones", "patron", "diametroPerforacion", "margenPerforacion"];
 
-/** "5 planchas + 1/2 + 1/4" */
+/** "5 planchas + 1/2 de plancha + 2 × 1/8 de plancha" (cualquier fracción que use el sistema) */
 function resumenPlanchas(cobros: string[]) {
   const enteras = cobros.filter((c) => c === "1").length;
   const partes = cobros.filter((c) => c !== "1");
   const out = enteras ? [`${enteras} plancha${enteras > 1 ? "s" : ""}`] : [];
-  for (const f of ["1/2", "1/4"]) {
+  const valor = (f: string) => { const [a, b] = f.split("/").map(Number); return b ? a / b : 0; };
+  for (const f of [...new Set(partes)].sort((a, b) => valor(b) - valor(a))) {
     const n = partes.filter((c) => c === f).length;
-    if (n) out.push(`${n > 1 ? `${n} × ` : ""}${f} de plancha`);
+    out.push(`${n > 1 ? `${n} × ` : ""}${f} de plancha`);
   }
   return out.join(" + ");
 }
