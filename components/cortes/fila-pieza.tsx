@@ -218,7 +218,7 @@ export function FilaPiezaCorte({
           )}
           {abierta && admiteEsquinas(figura) && (
             <label className="flex items-center gap-1.5">
-              Esquinas R
+              Esquinas redondeadas, radio
               <Input
                 inputMode="decimal"
                 placeholder="0"
