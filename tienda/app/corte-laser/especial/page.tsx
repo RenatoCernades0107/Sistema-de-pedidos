@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { MODULOS } from "@/lib/config/modulos";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Migas } from "@/components/catalogo/migas";
@@ -6,6 +8,7 @@ import { FormularioCotizacion } from "@/components/carrito/formulario-cotizacion
 export const metadata: Metadata = { title: "Corte láser: proyecto especial" };
 
 export default function Pagina() {
+  if (!MODULOS.archivos) notFound();
   return (
     <>
       <Migas items={[{ href: "/corte-laser", etiqueta: "Corte láser" }, { etiqueta: "Proyecto especial" }]} />

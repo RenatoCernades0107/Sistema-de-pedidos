@@ -9,6 +9,8 @@ export const MODULOS = {
   planchas: true,
   accesorios: process.env.NEXT_PUBLIC_TIENDA_ACCESORIOS === "1",
   terminados: process.env.NEXT_PUBLIC_TIENDA_TERMINADOS === "1",
+  /** Subir diseños (DXF/SVG) y proyectos especiales con archivos: con NEXT_PUBLIC_TIENDA_ARCHIVOS=1. */
+  archivos: process.env.NEXT_PUBLIC_TIENDA_ARCHIVOS === "1",
 } as const;
 
 /** Categorías del catálogo visibles según los módulos activos. */

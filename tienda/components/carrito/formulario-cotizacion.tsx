@@ -9,7 +9,7 @@ import { fijarBorradorCotizacion, guardarCotizacion, nuevoId, quitarLineas, useB
 import { soles } from "@/lib/formato";
 import { Boton } from "@/components/ui/boton";
 import { AreaTexto, Campo, Entrada, Selector } from "@/components/ui/campos";
-import { PEDIDOS_REALES } from "@/lib/config/modulos";
+import { MODULOS, PEDIDOS_REALES } from "@/lib/config/modulos";
 import { validarDocumento } from "@/lib/validaciones";
 import { ZonaArchivos } from "@/components/laser/zona-archivos";
 import { Miniatura } from "./miniatura";
@@ -151,7 +151,7 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
               aria-invalid={!!errores.descripcion}
             />
           </Campo>
-          <div className="flex flex-col gap-2">
+          <div className={MODULOS.archivos ? "flex flex-col gap-2" : "hidden"}>
             <p className="text-sm font-medium">
               Archivos de referencia <span className="font-normal text-muted-foreground">(opcional, hasta 6)</span>
             </p>

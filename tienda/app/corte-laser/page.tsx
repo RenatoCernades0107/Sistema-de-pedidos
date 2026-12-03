@@ -1,3 +1,4 @@
+import { MODULOS } from "@/lib/config/modulos";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Ban, Check, FileUp, PenTool, Ruler } from "lucide-react";
@@ -8,11 +9,13 @@ import { FiguraIcono } from "@/components/configurador/figura-icono";
 
 export const metadata: Metadata = { title: "Servicio de corte láser" };
 
-const MODOS = [
+const TODOS = [
   { href: "/corte-laser/figuras", icono: Ruler, titulo: "Piezas a medida", texto: "Arma una lista con distintas figuras, medidas y cantidades en el mismo material. Plano 2D con cotas y precio al instante.", cta: "Armar mi lista", puntos: ["Varias medidas en un pedido", "Medidas en cm o mm", "Precio por pieza y total"] },
   { href: "/corte-laser/archivo", icono: FileUp, titulo: "Sube tu diseño", texto: "Carga tu archivo DXF o SVG: lo analizamos para mostrarte la vista previa, las medidas y un precio estimado.", cta: "Cargar archivo", puntos: ["DXF y SVG con vista previa", "AI y PDF con revisión", "Precio estimado"] },
   { href: "/corte-laser/especial", icono: PenTool, titulo: "Proyecto especial", texto: "¿Tienes un boceto, una foto o una idea? Cuéntanos qué necesitas y te ayudamos a preparar el diseño.", cta: "Solicitar asesoría", puntos: ["Imágenes y bocetos", "Asesoría técnica", "Cotización a medida"] },
 ];
+// Sin subida de archivos por ahora: solo piezas a medida (ver MODULOS.archivos).
+const MODOS = TODOS.filter((m) => MODULOS.archivos || m.href === "/corte-laser/figuras");
 
 export default async function Pagina() {
   const materiales = await servicios.materiales.materiales();
@@ -21,7 +24,7 @@ export default async function Pagina() {
       <Migas items={[{ etiqueta: "Corte láser" }]} />
       <section className="contenedor pt-6 pb-10">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Servicio de corte láser</h1>
-        <p className="mt-3 max-w-2xl text-muted-foreground">Fabricamos piezas exactas a partir de una figura, de tu archivo o de tu idea. Solo ofrecemos materiales y espesores aptos para nuestras máquinas láser.</p>
+        <p className="mt-3 max-w-2xl text-muted-foreground">{MODULOS.archivos ? "Fabricamos piezas exactas a partir de una figura, de tu archivo o de tu idea." : "Fabricamos piezas exactas con las medidas que necesitas."} Solo ofrecemos materiales y espesores aptos para nuestras máquinas láser.</p>
         <div className="mt-6 flex flex-wrap gap-2">
           {FIGURAS.map((f) => (
             <Link key={f.valor} href={`/corte-laser/figuras?figura=${f.valor}`} className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pr-3 pl-1 text-sm hover:border-primary/40">
@@ -58,7 +61,9 @@ export default async function Pagina() {
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Materiales compatibles</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Configuración de demostración. En producción, la compatibilidad, los espesores y el área útil (hoy {AREA_UTIL.ancho} × {AREA_UTIL.alto} mm) se definen a partir de las máquinas y procedimientos reales de Plexiacril.
+            {servicios.cortes === null
+              ? `Configuración de demostración. En producción, la compatibilidad, los espesores y el área útil (hoy ${AREA_UTIL.ancho} × ${AREA_UTIL.alto} mm) se definen a partir de las máquinas y procedimientos reales de Plexiacril.`
+              : "Estos son los materiales y espesores que cortamos con láser. El precio de cada corte lo calcula nuestro sistema al instante."}
           </p>
           <p className="mt-3 text-sm text-muted-foreground">Por ahora el servicio a medida se limita al corte láser: no ofrecemos corte manual en la tienda online.</p>
         </div>

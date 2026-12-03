@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { MODULOS } from "@/lib/config/modulos";
 import type { Metadata } from "next";
 import { servicios } from "@/lib/servicios";
 import { SinMateriales } from "@/components/laser/sin-materiales";
@@ -7,6 +9,7 @@ import { CargaArchivo } from "@/components/laser/carga-archivo";
 export const metadata: Metadata = { title: "Corte láser: sube tu diseño" };
 
 export default async function Pagina() {
+  if (!MODULOS.archivos) notFound();
   const materiales = await servicios.materiales.materiales();
   if (!materiales.some((m) => m.laser.compatible)) return <SinMateriales />;
   return (
