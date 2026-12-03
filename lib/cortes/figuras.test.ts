@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { desplazar, formaEnPanel, geometriaForma, nombreForma, piezaDeForma, problemaForma, type Pt } from "./figuras";
+import { desplazar, formaEnPanel, geometriaForma, nombreForma, piezaDeForma, problemaForma, puntoApaisado, type Pt } from "./figuras";
 import { filaDePieza, piezaDeFila } from "./filas-piezas";
 import { lineasDePlancha } from "./dxf";
 import { calcularCorte } from "./calcular";
@@ -149,5 +149,37 @@ describe("en la plancha y en el DXF", () => {
     for (const l of corte.filter((x) => x.x1 < 300_000)) {
       expect(Math.hypot(l.x1 - 200_000, l.y1 - 200_000)).toBeLessThanOrEqual(100_001);
     }
+  });
+});
+
+describe("la plancha apaisada", () => {
+  // Área con signo: cambia de signo si la figura se refleja, no si se gira.
+  const giro = (p: Pt[]) => p.reduce((s, [x, y], i) => s + x * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * y, 0);
+  // Un triángulo rectángulo: el ángulo recto abajo a la izquierda. Si se refleja, se nota.
+  const forma = { figura: "triangulo", tipoTriangulo: "rectangulo", ancho: 30, alto: 10 } as const;
+
+  it("gira la figura dentro de su caja en vez de reflejarla", () => {
+    const panel = { x1: 5, y1: 20, x2: 15, y2: 50, rotada: true };
+    const { contorno } = formaEnPanel(forma, panel);
+    const vista = contorno.map((q) => puntoApaisado(panel, q));
+    expect(Math.sign(giro(vista))).toBe(Math.sign(giro(contorno)));
+    // Queda en la caja de la pieza con x e y cambiadas: x de y1 a y2, y de x1 a x2.
+    for (const [x, y] of vista) {
+      expect(x).toBeGreaterThanOrEqual(panel.y1 - 1e-9);
+      expect(x).toBeLessThanOrEqual(panel.y2 + 1e-9);
+      expect(y).toBeGreaterThanOrEqual(panel.x1 - 1e-9);
+      expect(y).toBeLessThanOrEqual(panel.x2 + 1e-9);
+    }
+  });
+
+  it("una pieza puesta girada en la plancha parada se ve derecha en el plano apaisado", () => {
+    const panel = { x1: 0, y1: 0, x2: 10, y2: 30, rotada: true };
+    const derecha = geometriaForma(forma).contorno.map(([x, y]): Pt => [x / 10, y / 10]);
+    const vista = formaEnPanel(forma, panel).contorno.map((q) => puntoApaisado(panel, q));
+    expect(vista.length).toBe(derecha.length);
+    vista.forEach(([x, y], i) => {
+      expect(x).toBeCloseTo(derecha[i][0], 6);
+      expect(y).toBeCloseTo(derecha[i][1], 6);
+    });
   });
 });

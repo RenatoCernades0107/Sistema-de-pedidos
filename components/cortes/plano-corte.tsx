@@ -1,5 +1,5 @@
 import { filaDe } from "@/lib/cortes/calcular";
-import { formaEnPanel, type FormaPieza, type Pt } from "@/lib/cortes/figuras";
+import { formaEnPanel, puntoApaisado, type FormaPieza, type Pt } from "@/lib/cortes/figuras";
 import type { Cobro } from "@/lib/cortes/cobro";
 import type { CorteManual } from "@/lib/cortes/metros";
 import type { Panel } from "@/lib/cortes/optimizador";
@@ -95,7 +95,7 @@ export function PlanoCorte({
       {p.paneles.map((panel, i) => {
         const { x, y, w, h } = caja(panel);
         const forma = panel.libre ? undefined : formas?.[filaDe(panel.piezaId ?? "") - 1];
-        const figura = forma ? figuraEnPlano(forma, panel, punto) : null;
+        const figura = forma ? figuraEnPlano(forma, panel, girar) : null;
         const medida = `${n(panel.x2 - panel.x1)}×${n(panel.y2 - panel.y1)}`;
 
         if (!panel.libre && conCotas) {
@@ -307,13 +307,18 @@ export function PlanoCorte({
   );
 }
 
-/** Una figura en el dibujo: su `path` y dónde va su número. `punto` gira lo que gire la plancha. */
-function figuraEnPlano(
-  forma: FormaPieza,
-  panel: Panel,
-  punto: (x: number, y: number) => { x: number; y: number },
-) {
+/**
+ * Una figura en el dibujo: su `path` y dónde va su número. En la plancha
+ * apaisada, la caja de la pieza cambia x por y como todo el plano, pero la
+ * figura se gira 90° dentro de ella: cambiar x por y la reflejaría, y un texto
+ * o un logo se leería al revés.
+ */
+function figuraEnPlano(forma: FormaPieza, panel: Panel, girar: boolean) {
   const f = formaEnPanel(forma, panel);
+  const punto = (x: number, y: number) => {
+    const [a, b] = girar ? puntoApaisado(panel, [x, y]) : [x, y];
+    return { x: a, y: b };
+  };
   const uno = (pts: Pt[]) =>
     `M${pts
       .map(([a, b]) => {

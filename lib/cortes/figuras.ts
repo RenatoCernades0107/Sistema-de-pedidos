@@ -590,6 +590,15 @@ export function desplazar(p: Pt[], d: number): Pt[] {
 /* ── En la plancha ─────────────────────────────────────────────────────────── */
 
 /**
+ * Un punto de una pieza, en el plano apaisado de una plancha parada. El plano
+ * pone la caja de la pieza con x e y cambiadas; la figura, en cambio, se gira
+ * 90° (antihorario) dentro de esa caja, para no verse reflejada.
+ */
+export function puntoApaisado(panel: { x1: number; x2: number }, [x, y]: Pt): Pt {
+  return [y, panel.x1 + panel.x2 - x];
+}
+
+/**
  * La figura puesta en su lugar de la plancha: el contorno y los agujeros en cm,
  * en las coordenadas del optimizador (origen arriba a la izquierda). Si el
  * optimizador la giró, va girada 90°. La figura se centra en el panel: si el
