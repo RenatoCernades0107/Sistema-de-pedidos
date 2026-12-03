@@ -305,6 +305,82 @@ async function leerAdjuntoPdf(adjuntoId: number): Promise<Uint8Array | null> {
   return esPdf(bytes) ? bytes : null;
 }
 
+/* ── El PDF de la pestaña «Personalización Peruana» ──────────────────────── */
+
+interface MetaCampo { type?: string; string?: string; relation?: string }
+
+const metaPorModelo = new Map<string, Promise<Record<string, MetaCampo>>>();
+registrarReinicio(() => metaPorModelo.clear());
+
+/** Los campos de un modelo con su tipo, su etiqueta y, si apuntan a otro, a cuál. */
+function metaDe(modelo: string): Promise<Record<string, MetaCampo>> {
+  let meta = metaPorModelo.get(modelo);
+  if (!meta) {
+    meta = ejecutar<Record<string, MetaCampo>>(modelo, "fields_get", [], { attributes: ["type", "string", "relation"] });
+    metaPorModelo.set(modelo, meta);
+    meta.catch(() => metaPorModelo.delete(modelo));
+  }
+  return meta;
+}
+
+/** Un binario que es "el PDF": se llama o se rotula así, y no es el XML, el CDR ni un zip. */
+const esCampoPdf = (nombre: string, c: MetaCampo) =>
+  c.type === "binary" && /pdf/i.test(`${nombre} ${c.string ?? ""}`) && !/xml|cdr|zip/i.test(`${nombre} ${c.string ?? ""}`);
+
+/** El PDF de un registro: de sus campos binarios de PDF y, si no, de sus adjuntos. */
+async function pdfDeRegistro(modelo: string, id: number, excluir: string[] = []): Promise<Uint8Array | null> {
+  const campos = Object.entries(await metaDe(modelo))
+    .filter(([nombre, c]) => esCampoPdf(nombre, c) && !excluir.includes(nombre))
+    .map(([nombre]) => nombre);
+  if (campos.length) {
+    const [fila] = await ejecutar<Fila[]>(modelo, "read", [[id]], { fields: campos });
+    for (const campo of campos) {
+      const valor = fila?.[campo];
+      if (typeof valor !== "string" || !valor) continue;
+      const bytes = new Uint8Array(Buffer.from(valor, "base64"));
+      if (esPdf(bytes)) return bytes;
+    }
+  }
+  const adjuntos = await ejecutar<number[]>(
+    "ir.attachment",
+    "search",
+    [[
+      ["res_model", "=", modelo],
+      ["res_id", "=", id],
+      ["mimetype", "=", "application/pdf"],
+      "|", ["res_field", "=", false], ["res_field", "!=", false],
+    ]],
+    { order: "id desc", limit: 1 },
+  );
+  return adjuntos[0] ? leerAdjuntoPdf(adjuntos[0]) : null;
+}
+
+/**
+ * El PDF del comprobante que la localización peruana deja en la pestaña
+ * «Personalización Peruana» de la factura: el del campo «PDF» del «SUNAT CPE»
+ * (`20537795906-01-F010-00038694.pdf`), el que sale de SUNAT con su QR. Los
+ * nombres técnicos de esos campos cambian según el módulo que los ponga, así
+ * que se buscan por lo que son: un many2one «SUNAT CPE» y, en él, el binario
+ * «PDF». Si no hay (aún no lo aceptó SUNAT, o este Odoo no lo tiene), `null`.
+ */
+async function pdfSunat(facturaId: number): Promise<Uint8Array | null> {
+  const factura = await metaDe("account.move");
+  const cpe = Object.entries(factura)
+    .filter(([, c]) => c.type === "many2one" && c.relation && (/sunat\s*cpe/i.test(c.string ?? "") || /cpe/i.test(c.relation)))
+    .sort(([, a], [, b]) => Number(/sunat\s*cpe/i.test(b.string ?? "")) - Number(/sunat\s*cpe/i.test(a.string ?? "")));
+
+  if (cpe.length) {
+    const [fila] = await ejecutar<Fila[]>("account.move", "read", [[facturaId]], { fields: cpe.map(([n]) => n) });
+    for (const [nombre, c] of cpe) {
+      const id = idDe(fila?.[nombre]);
+      const pdf = id && c.relation ? await pdfDeRegistro(c.relation, id) : null;
+      if (pdf) return pdf;
+    }
+  }
+  // Algunas localizaciones lo ponen directo en la factura.
+  return pdfDeRegistro("account.move", facturaId, ["invoice_pdf_report_file"]);
+}
+
 /** El PDF que Odoo ya tiene guardado del comprobante, si tiene uno. */
 async function pdfGuardado(facturaId: number): Promise<Uint8Array | null> {
   const campos = await camposExistentes("account.move", ["invoice_pdf_report_id", "message_main_attachment_id"]);
@@ -373,6 +449,7 @@ const motivo = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * El PDF del comprobante publicado, tal como lo arma Odoo (con el QR y los datos
  * de SUNAT). Se prueba, en orden:
  *
+ *   0. el de la pestaña «Personalización Peruana» (el «PDF» del «SUNAT CPE»);
  *   1. el que Odoo ya tiene guardado;
  *   2. "Imprimir": el reporte de la factura, entrando como el usuario de la
  *      integración (solo con su contraseña, no con una API key);
@@ -386,10 +463,17 @@ export async function pdfDeFactura(facturaId: number): Promise<PdfFactura> {
   if (fila.state !== "posted") throw new ErrorOdoo("El comprobante no está publicado en Odoo.");
   const nombre = texto(fila.name) ?? `#${facturaId}`;
 
+  const fallos: string[] = [];
+
+  try {
+    const sunat = await pdfSunat(facturaId);
+    if (sunat) return { nombre, pdf: sunat };
+  } catch (e) {
+    fallos.push(`SUNAT CPE: ${motivo(e)}`);
+  }
+
   const guardado = await pdfGuardado(facturaId);
   if (guardado) return { nombre, pdf: guardado };
-
-  const fallos: string[] = [];
 
   try {
     const impreso = await descargarReporte(REPORTE_FACTURA, facturaId);

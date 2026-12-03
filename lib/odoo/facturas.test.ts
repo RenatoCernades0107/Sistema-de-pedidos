@@ -241,6 +241,27 @@ describe("pdfDeFactura", () => {
     expect(texto((await pdfDeFactura(f.id)).pdf)).toBe("%PDF-1.7 guardado");
   });
 
+  it("prefiere el PDF de SUNAT (pestaña Personalización Peruana) al que arma Odoo", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.estado().cpes.push({
+      id: 7, name: "F001-00000001", x_pdf: Buffer.from("%PDF-1.7 de SUNAT").toString("base64"),
+      x_pdf_nombre: "20537795906-01-F001-00000001.pdf", x_xml: Buffer.from("<xml/>").toString("base64"),
+    });
+    odoo.estado().facturas[0].x_sunat_cpe_id = [7, "F001-00000001"];
+    const r = await pdfDeFactura(f.id);
+    expect(texto(r.pdf)).toBe("%PDF-1.7 de SUNAT");
+    expect(r.nombre).toBe(f.nombre);
+  });
+
+  it("si el SUNAT CPE aún no tiene PDF, sigue con el de Odoo", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.estado().cpes.push({ id: 7, name: "F001-00000001", x_pdf: false });
+    odoo.estado().facturas[0].x_sunat_cpe_id = [7, "F001-00000001"];
+    expect(texto((await pdfDeFactura(f.id)).pdf)).toBe(`%PDF-1.4 impreso ${f.nombre}`);
+  });
+
   it("no da el PDF de un comprobante sin publicar", async () => {
     const orderId = await venta();
     const f = await emitirFactura({ orderId, ...datos });
