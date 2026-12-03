@@ -11,6 +11,7 @@ import { cache } from "react";
 import { tipoDeDespacho, type Almacen } from "./almacenes";
 import { almacenPorTipo, cargarAlmacenes, odooDeAlmacen } from "./almacenes-servidor";
 import { clienteServidor } from "./supabase-servidor";
+import type { ReferenciaDiseno } from "./cad/referencia";
 import { mensajeDeError } from "./errores";
 import {
   importeDeProducto,
@@ -66,7 +67,8 @@ const COLUMNAS = `
   pedido:pedidos!cotizaciones_pedido_id_fkey ( codigo ),
   cotizacion_productos ( posicion, odoo_product_id, producto_nombre, producto_codigo,
                          descripcion, cantidad, precio_unitario, tipo, corte, terminado, importe,
-                         odoo_produccion_id )
+                         odoo_produccion_id,
+                         diseno:cad_diseno_versiones ( diseno_id, version ) )
 `;
 
 export interface Fila {
@@ -113,11 +115,17 @@ export interface Fila {
     terminado: unknown;
     importe: number | null;
     odoo_produccion_id: number | null;
+    diseno?: { diseno_id: string; version: number } | { diseno_id: string; version: number }[] | null;
   }[];
 }
 
 /** PostgREST devuelve `numeric` como número, pero con decimales largos puede venir como texto. */
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+function referenciaDeDiseno(d: Fila["cotizacion_productos"][number]["diseno"]): ReferenciaDiseno | null {
+  const v = Array.isArray(d) ? d[0] : d;
+  return v ? { disenoId: v.diseno_id, version: v.version } : null;
+}
 
 export function deFila(f: Fila): Cotizacion {
   const creador = Array.isArray(f.creador) ? f.creador[0] : f.creador;
@@ -170,6 +178,7 @@ export function deFila(f: Fila): Cotizacion {
         corte: l.tipo === "corte" ? leerCorte(l.corte) : null,
         terminado: l.tipo === "terminado" ? leerTerminado(l.terminado) : null,
         produccionId: l.odoo_produccion_id,
+        diseno: referenciaDeDiseno(l.diseno),
         importe: num(l.importe) ?? importeDeProducto(Number(l.cantidad), Number(l.precio_unitario)),
       })),
   };

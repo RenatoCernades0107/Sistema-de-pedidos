@@ -14,6 +14,7 @@ import {
   type CorteGuardado,
 } from "./cortes/guardado";
 import { descripcionDeTerminado, tituloTerminado, type TerminadoGuardado } from "./terminados/guardado";
+import type { ReferenciaDiseno } from "./cad/referencia";
 
 export type Canal = "tienda" | "whatsapp" | "ecommerce";
 /** Los que elige el personal al cotizar; `ecommerce` solo lo pone la tienda online. */
@@ -61,6 +62,11 @@ export interface LineaGuardada {
    * de Odoo con que se vende y la cantidad, cuántas unidades.
    */
   terminado: TerminadoGuardado | null;
+  /**
+   * El diseño CAD del que sale la línea, para mostrarlo en 3D. `null` si no
+   * viene de uno (y siempre en la foto pública, que no lo trae).
+   */
+  diseno?: ReferenciaDiseno | null;
   /**
    * Qué clase de línea es tal como se guardó. Aparte de `corte` y `terminado`
    * porque, si su JSON no se pudiera leer, esos quedarían en `null` y la línea
