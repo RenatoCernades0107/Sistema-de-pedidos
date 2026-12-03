@@ -14,8 +14,9 @@ const TODOS = [
   { href: "/corte-laser/archivo", icono: FileUp, titulo: "Sube tu diseño", texto: "Carga tu archivo DXF o SVG: lo analizamos para mostrarte la vista previa, las medidas y un precio estimado.", cta: "Cargar archivo", puntos: ["DXF y SVG con vista previa", "AI y PDF con revisión", "Precio estimado"] },
   { href: "/corte-laser/especial", icono: PenTool, titulo: "Proyecto especial", texto: "¿Tienes un boceto, una foto o una idea? Cuéntanos qué necesitas y te ayudamos a preparar el diseño.", cta: "Solicitar asesoría", puntos: ["Imágenes y bocetos", "Asesoría técnica", "Cotización a medida"] },
 ];
-// Sin subida de archivos por ahora: solo piezas a medida (ver MODULOS.archivos).
-const MODOS = TODOS.filter((m) => MODULOS.archivos || m.href === "/corte-laser/figuras");
+const PROYECTO = { href: "/cotizacion", icono: PenTool, titulo: "Cotiza un proyecto", texto: "¿Tienes un diseño, un boceto o una idea? Cuéntanos qué necesitas, adjunta tus archivos y un asesor te envía la cotización.", cta: "Cotizar mi proyecto", puntos: ["DXF, SVG, AI, PDF o fotos", "Asesoría técnica", "Respuesta por correo o WhatsApp"] };
+// Sin el análisis de archivos en línea por ahora (ver MODULOS.archivos): piezas a medida o cotización de proyecto.
+const MODOS = MODULOS.archivos ? TODOS : [TODOS[0], PROYECTO];
 
 export default async function Pagina() {
   const materiales = await servicios.materiales.materiales();
@@ -24,7 +25,7 @@ export default async function Pagina() {
       <Migas items={[{ etiqueta: "Corte láser" }]} />
       <section className="contenedor pt-6 pb-10">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Servicio de corte láser</h1>
-        <p className="mt-3 max-w-2xl text-muted-foreground">{MODULOS.archivos ? "Fabricamos piezas exactas a partir de una figura, de tu archivo o de tu idea." : "Fabricamos piezas exactas con las medidas que necesitas."} Solo ofrecemos materiales y espesores aptos para nuestras máquinas láser.</p>
+        <p className="mt-3 max-w-2xl text-muted-foreground">Fabricamos piezas exactas a partir de una figura, de tu archivo o de tu idea. Solo ofrecemos materiales y espesores aptos para nuestras máquinas láser.</p>
         <div className="mt-6 flex flex-wrap gap-2">
           {FIGURAS.map((f) => (
             <Link key={f.valor} href={`/corte-laser/figuras?figura=${f.valor}`} className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pr-3 pl-1 text-sm hover:border-primary/40">

@@ -168,7 +168,9 @@ export function DetalleCotizacion({ codigo }: { codigo: string }) {
         ) : (
           c.adjuntos.length > 0 && (
             <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-card">
-              Tus archivos no se suben desde la web: te los pediremos por WhatsApp o correo para revisarlos.
+              {c.codigo.startsWith("PRY-")
+                ? `Recibimos ${c.adjuntos.length === 1 ? "tu archivo" : `tus ${c.adjuntos.length} archivos`}: ${c.adjuntos.map((x) => x.nombre).join(", ")}.`
+                : "Tus archivos no se suben desde la web: te los pediremos por WhatsApp o correo para revisarlos."}
             </p>
           )
         )}
