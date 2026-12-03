@@ -21,6 +21,7 @@ import {
   type Rol,
   type Ubicacion,
 } from "./dominio";
+import type { FotoDatos, FotoEnvio } from "./version-edicion";
 
 interface Store {
   rol: Rol;
@@ -51,8 +52,9 @@ interface Store {
     cuenta?: { id: string; titulo: string } | null,
     operacion?: string | null,
   ) => Promise<Resultado>;
-  editarDatos: (codigo: string, cambios: DatosEditables) => Promise<Resultado>;
-  editarEnvio: (codigo: string, cambios: DatosEnvio) => Promise<Resultado>;
+  /** `alAbrir` es lo que mostraba el formulario: sobre datos que ya cambiaron no se guarda. */
+  editarDatos: (codigo: string, cambios: DatosEditables, alAbrir: FotoDatos) => Promise<Resultado>;
+  editarEnvio: (codigo: string, cambios: DatosEnvio, alAbrir: FotoEnvio) => Promise<Resultado>;
 }
 
 /** Lo que acompaña a un cambio de estado, según a dónde va. */
@@ -312,7 +314,7 @@ export function StoreProvider({
   );
 
   const editarDatos = useCallback(
-    (codigo: string, cambios: DatosEditables) =>
+    (codigo: string, cambios: DatosEditables, alAbrir: FotoDatos) =>
       mutar(
         {
           codigo,
@@ -330,7 +332,7 @@ export function StoreProvider({
             plazoCredito: cambios.plazoCredito,
           },
         },
-        () => acciones.editarDatos(codigo, cambios),
+        () => acciones.editarDatos(codigo, cambios, alAbrir),
         () =>
           toast.success(`${codigo} actualizado`, {
             description: "Cada campo corregido queda en la auditoría",
@@ -340,7 +342,7 @@ export function StoreProvider({
   );
 
   const editarEnvio = useCallback(
-    (codigo: string, cambios: DatosEnvio) => {
+    (codigo: string, cambios: DatosEnvio, alAbrir: FotoEnvio) => {
       const departamento = ubigeo.find((d) => d.id === cambios.departamentoId);
       const provincia = departamento?.provincias.find((p) => p.id === cambios.provinciaId);
       const previo = buscar(codigo)?.envio;
@@ -359,7 +361,7 @@ export function StoreProvider({
             },
           },
         },
-        () => acciones.editarEnvio(codigo, cambios),
+        () => acciones.editarEnvio(codigo, cambios, alAbrir),
         () => toast.success(`Envío de ${codigo} actualizado`),
       );
     },

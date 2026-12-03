@@ -51,6 +51,8 @@ import { ODOO_NO_CONFIGURADO, odooConfigurado } from "@/lib/odoo/rpc";
 import { exigirCrearPedido, exigirSesion, type Perfil } from "@/lib/sesion";
 import { ROLES, admiteDecimales, ofreceComprobante, requiereMotivo, tiposDeLineas } from "@/lib/dominio";
 import { ERROR_SIN_FILAS, mensajeDeError } from "@/lib/errores";
+import { leerParaEditar } from "@/lib/pedidos-servidor";
+import { avisoDeCambioAjeno, camposCambiados, esquemaFotoDatos, esquemaFotoEnvio } from "@/lib/version-edicion";
 import { avisoDePagos, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
 import {
   esquemaAbono,
@@ -107,20 +109,29 @@ async function idDePedido(codigo: string) {
  * Un UPDATE bloqueado por la RLS no lanza error: afecta a cero filas. Sin este
  * `select` la app cantaría un éxito que no ocurrió.
  */
-async function actualizarPedido(codigo: string, cambios: CambiosPedido) {
+async function actualizarPedido(codigo: string, cambios: CambiosPedido, version?: string) {
   const supabase = await clienteServidor();
-  const { data, error } = await supabase
-    .from("pedidos")
-    .update(cambios)
-    .eq("codigo", codigo)
-    .select("id");
+  let consulta = supabase.from("pedidos").update(cambios).eq("codigo", codigo);
+  // Con `version`, solo se escribe si la fila sigue como cuando se comparó.
+  if (version) consulta = consulta.eq("actualizado_en", version);
+  const { data, error } = await consulta.select("id");
 
   if (error) return fallo(mensajeDeError(error));
-  if (!data || data.length === 0) return fallo(ERROR_SIN_FILAS);
+  if (!data || data.length === 0) {
+    return version ? rechazarPorCambioAjeno([]) : fallo(ERROR_SIN_FILAS);
+  }
 
   refresh();
   return { ok: true } as const;
 }
+
+/** Rechaza una edición hecha sobre datos viejos, y repinta la pantalla con los vigentes. */
+function rechazarPorCambioAjeno(campos: string[]) {
+  refresh();
+  return fallo(avisoDeCambioAjeno(campos));
+}
+
+const SIN_FOTO = "Esta pantalla está desactualizada. Recarga la página y vuelve a intentarlo.";
 
 /* ── Registrar un pedido ────────────────────────────────────────────────────── */
 
@@ -512,16 +523,29 @@ export async function asignarResponsable(entrada: unknown): Promise<Resultado> {
 /**
  * Se mandan todos los campos editables, cambien o no: el trigger de auditoría ya
  * compara OLD contra NEW columna a columna y solo deja una fila por lo que de
- * verdad cambió. Diferenciar aquí sería hacer dos veces el mismo trabajo, y con
- * datos más viejos que los de la base.
+ * verdad cambió.
+ *
+ * Mandar todo exige que lo del formulario siga vigente: `alAbrir` es lo que
+ * mostraba, y si ya no coincide con la base no se guarda.
  */
-export async function editarDatos(codigo: string, entrada: unknown): Promise<Resultado> {
+export async function editarDatos(
+  codigo: string,
+  entrada: unknown,
+  alAbrir: unknown,
+): Promise<Resultado> {
   const perfil = await exigirSesion();
   if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración corrige los datos.");
 
   const datos = esquemaDatosEditables.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
   const v = datos.data;
+
+  const foto = esquemaFotoDatos.safeParse(alAbrir);
+  if (!foto.success) return fallo(SIN_FOTO);
+  const vigente = await leerParaEditar(codigo, "pedidos_admin");
+  if (!vigente) return fallo(ERROR_SIN_FILAS);
+  const ajenos = camposCambiados(foto.data, vigente.datos);
+  if (ajenos.length > 0) return rechazarPorCambioAjeno(ajenos);
 
   return actualizarPedido(codigo, {
     nombre_cliente: v.cliente,
@@ -535,12 +559,16 @@ export async function editarDatos(codigo: string, entrada: unknown): Promise<Res
     observaciones: v.observaciones,
     notas_entrega: v.notasEntrega || null,
     plazo_credito_dias: v.plazoCredito,
-  });
+  }, vigente.version);
 }
 
 /* ── Envío a provincia ──────────────────────────────────────────────────────── */
 
-export async function editarEnvio(codigo: string, entrada: unknown): Promise<Resultado> {
+export async function editarEnvio(
+  codigo: string,
+  entrada: unknown,
+  alAbrir: unknown,
+): Promise<Resultado> {
   const perfil = await exigirSesion();
   if (!ROLES[perfil.rol].editarEnvio) return fallo("Tu rol no edita los datos del envío.");
 
@@ -548,8 +576,13 @@ export async function editarEnvio(codigo: string, entrada: unknown): Promise<Res
   if (!datos.success) return falloDeEsquema(datos.error);
   const v = datos.data;
 
-  const pedidoId = await idDePedido(codigo);
-  if (!pedidoId) return fallo(ERROR_SIN_FILAS);
+  const foto = esquemaFotoEnvio.safeParse(alAbrir);
+  if (!foto.success) return fallo(SIN_FOTO);
+  const vigente = await leerParaEditar(codigo, "pedidos_logistica");
+  if (!vigente) return fallo(ERROR_SIN_FILAS);
+  const ajenos = camposCambiados(foto.data, vigente.envio);
+  if (ajenos.length > 0) return rechazarPorCambioAjeno(ajenos);
+  const pedidoId = vigente.id;
 
   const supabase = await clienteServidor();
   /* `upsert` y no `update`: la fila de envío nace con el pedido, pero un pedido a
