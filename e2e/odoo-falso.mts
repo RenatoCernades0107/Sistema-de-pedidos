@@ -245,7 +245,7 @@ const CAMPOS: Record<string, string[]> = {
   ],
   "account.move": [
     "name", "state", "move_type", "partner_id", "invoice_origin", "amount_total", "invoice_date", "invoice_date_due",
-    "invoice_payment_term_id", "payment_state", "ref", "l10n_latam_document_type_id", "l10n_pe_edi_status",
+    "invoice_payment_term_id", "payment_state", "ref", "narration", "l10n_latam_document_type_id", "l10n_pe_edi_status",
     "invoice_pdf_report_id", "amount_residual",
   ],
   "account.journal": ["name", "type", "code", "bank_acc_number"],
@@ -1069,7 +1069,7 @@ export async function crearOdooFalso(
               id: idFactura, name: "/", state: "draft", move_type: "out_invoice", partner_id: orden.partner_id,
               invoice_origin: orden.name, amount_total: orden.amount_total, amount_residual: orden.amount_total,
               invoice_date: false, invoice_date_due: false,
-              invoice_payment_term_id: false, payment_state: "not_paid", ref: false,
+              invoice_payment_term_id: false, payment_state: "not_paid", ref: false, narration: false,
               l10n_latam_document_type_id: [1, "Factura"], l10n_pe_edi_status: false,
             });
             (orden.invoice_ids as number[]).push(idFactura);

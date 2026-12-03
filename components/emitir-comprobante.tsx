@@ -8,7 +8,6 @@ import { esquemaComprobanteOdoo } from "@/lib/esquemas";
 import { PLAZOS, type Pedido } from "@/lib/dominio";
 import { money } from "@/lib/formato";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Campo } from "@/components/ui/campo";
 import {
   Dialog,
@@ -24,16 +23,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 type Tipo = "factura" | "boleta";
 
-/** Los bancos de siempre; se puede escribir otro. */
-const BANCOS = ["BCP", "BBVA", "Interbank", "Scotiabank", "BanBif", "Banco de la Nación", "Yape", "Plin", "Efectivo"];
-
 const PLAZOS_FACTURA = [0, ...PLAZOS];
 const etiquetaPlazo = (d: number) => (d === 0 ? "Pago inmediato" : `${d} días`);
 
 /**
  * Emitir en Odoo la factura o boleta del pedido. Es lo que antes se hacía en
- * Odoo → Ventas: el plazo de crédito, el banco y el número de operación, y
- * publicar. El número que da Odoo queda como comprobante del pedido.
+ * Odoo → Ventas: el plazo de crédito y publicar. El número que da Odoo queda como comprobante del pedido.
  */
 export function EmitirComprobante({
   pedido: p,
@@ -52,16 +47,12 @@ export function EmitirComprobante({
 
   const [tipo, setTipo] = useState<Tipo>(sugerido);
   const [plazo, setPlazo] = useState<number>(plazoInicial);
-  const [banco, setBanco] = useState("");
-  const [operacion, setOperacion] = useState("");
   const [errores, setErrores] = useState<Record<string, string>>({});
 
   const abrir = (v: boolean) => {
     if (v) {
       setTipo(sugerido);
       setPlazo(plazoInicial);
-      setBanco("");
-      setOperacion("");
       setErrores({});
     }
     setAbierto(v);
@@ -69,7 +60,7 @@ export function EmitirComprobante({
 
   const emitir = (e: React.FormEvent) => {
     e.preventDefault();
-    const entrada = { codigo: p.codigo, tipo, plazoDias: plazo, banco, operacion };
+    const entrada = { codigo: p.codigo, tipo, plazoDias: plazo };
     const v = esquemaComprobanteOdoo.safeParse(entrada);
     if (!v.success) {
       setErrores(Object.fromEntries(v.error.issues.map((i) => [String(i.path[0]), i.message])));
@@ -141,37 +132,10 @@ export function EmitirComprobante({
             </Select>
           </Campo>
 
-          <Campo label="Banco" error={errores.banco}>
-            <Input
-              list="bancos-comprobante"
-              value={banco}
-              onChange={(e) => setBanco(e.target.value)}
-              placeholder="BCP, BBVA, Interbank…"
-              maxLength={60}
-              aria-invalid={!!errores.banco}
-            />
-            <datalist id="bancos-comprobante">
-              {BANCOS.map((b) => (
-                <option key={b} value={b} />
-              ))}
-            </datalist>
-          </Campo>
-
-          <Campo
-            label="Número de operación"
-            error={errores.operacion}
-            ayuda="Va en la Referencia de la factura, junto con el banco."
-          >
-            <Input
-              value={operacion}
-              onChange={(e) => setOperacion(e.target.value)}
-              inputMode="numeric"
-              placeholder="123456"
-              className="tnum"
-              maxLength={40}
-              aria-invalid={!!errores.operacion}
-            />
-          </Campo>
+          <p className="text-muted-foreground text-xs">
+            Los números de operación se anotan en cada abono por transferencia y pasan solos a las observaciones de la
+            factura.
+          </p>
 
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />} nativeButton>

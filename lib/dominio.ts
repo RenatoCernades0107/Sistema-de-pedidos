@@ -69,6 +69,8 @@ export interface Abono {
   usuario: string;
   /** Dónde entró, si no fue en efectivo: "BCP · Soles · 191-2401358040". */
   cuenta: string | null;
+  /** Número de operación o referencia de la transferencia (texto libre). */
+  operacion: string | null;
   /** Ya está en Odoo como pago de la factura. */
   enOdoo: boolean;
   /** Por qué no se pudo registrar en Odoo, hasta que se reintente. */

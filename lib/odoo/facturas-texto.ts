@@ -33,3 +33,29 @@ export function mensajeComprobante(nombre: string, codigo: string): string {
   const titulo = tituloComprobante(nombre);
   return `Hola, te enviamos tu ${titulo[0].toLowerCase()}${titulo.slice(1)} del pedido ${codigo}. Gracias por tu compra en ${EMPRESA}.`;
 }
+
+/** Lo que hace falta de un abono para escribirlo en las observaciones de la factura. */
+export interface AbonoConOperacion {
+  /** La cuenta como la arma `pagos_pedido`: "BCP · Soles · 1941234567". */
+  cuenta: string | null;
+  /** Número de operación o referencia, texto libre. */
+  operacion: string | null;
+}
+
+/**
+ * Las operaciones de los abonos, para las observaciones de la factura:
+ * "BCP · 123456 | BBVA". Solo entran los abonos que tienen texto. El banco sale
+ * de la cuenta donde entró el dinero; si el texto ya lo nombra (BBVA no da
+ * número, y ahí solo escriben "BBVA"), no se repite. `null` si no hay nada.
+ */
+export function textoOperaciones(abonos: readonly AbonoConOperacion[]): string | null {
+  const partes: string[] = [];
+  for (const a of abonos) {
+    const texto = a.operacion?.trim();
+    if (!texto) continue;
+    const banco = a.cuenta?.split(" · ")[0]?.trim();
+    const parte = banco && !texto.toLowerCase().includes(banco.toLowerCase()) ? `${banco} · ${texto}` : texto;
+    if (!partes.includes(parte)) partes.push(parte);
+  }
+  return partes.length ? partes.join(" | ") : null;
+}

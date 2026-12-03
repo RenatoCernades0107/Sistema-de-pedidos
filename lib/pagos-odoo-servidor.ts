@@ -10,7 +10,8 @@
 
 import { mensajeDeError } from "./errores";
 import { METODOS, type MetodoPago } from "./dominio";
-import { hoyEnLima } from "./odoo/facturas";
+import { actualizarObservacionesFactura, hoyEnLima } from "./odoo/facturas";
+import { textoOperaciones } from "./odoo/facturas-texto";
 import { diariosDeCobro, elegirDiario, registrarPagoDeFactura } from "./odoo/pagos";
 import { ErrorOdoo, odooConfigurado } from "./odoo/rpc";
 import { leerOdooDePedido } from "./pedido-odoo-servidor";
@@ -31,10 +32,45 @@ const soles = (n: number) => `S/ ${n.toFixed(2)}`;
 export const marcaDeAbono = (pagoId: string) => `[app ${pagoId.slice(0, 8)}]`;
 
 /**
- * Registra en Odoo los abonos del pedido que todavía no están. Sin comprobante
- * emitido desde la app no hace nada: no hay factura a la que pagar.
+ * Registra en Odoo los abonos del pedido que todavía no están y deja en las
+ * observaciones de la factura las operaciones de todos los pagos. Sin
+ * comprobante emitido desde la app no hace nada: no hay factura a la que pagar.
  */
 export async function sincronizarPagosDePedido(codigo: string): Promise<ResultadoPagosOdoo> {
+  const r = await registrarPagosPendientes(codigo);
+  const fallo = await escribirObservaciones(codigo);
+  return fallo ? { ...r, fallos: [...r.fallos, fallo] } : r;
+}
+
+/**
+ * Copia a la factura (Referencia y Notas) el número de operación de cada abono.
+ * Corre siempre, no solo con abonos nuevos: la factura puede haber salido antes
+ * que los pagos (al crédito) o después (a cuenta). Devuelve el motivo si falla.
+ */
+async function escribirObservaciones(codigo: string): Promise<string | null> {
+  if (!odooConfigurado()) return null;
+  try {
+    const odoo = await leerOdooDePedido(codigo);
+    if (!odoo?.facturaId) return null;
+    const supabase = await clienteServidor();
+    const { data: pedido } = await supabase.from("pedidos").select("id").eq("codigo", codigo).maybeSingle();
+    if (!pedido) return null;
+    const { data: abonos, error } = await supabase
+      .from("pagos_pedido")
+      .select("cuenta, operacion, fecha")
+      .eq("pedido_id", pedido.id)
+      .order("fecha", { ascending: true });
+    if (error) throw new ErrorOdoo(mensajeDeError(error));
+    const texto = textoOperaciones(abonos ?? []);
+    if (texto) await actualizarObservacionesFactura(odoo.facturaId, texto);
+    return null;
+  } catch (e) {
+    if (!(e instanceof ErrorOdoo)) console.error("[observaciones factura]", codigo, e);
+    return `Observaciones de la factura: ${e instanceof ErrorOdoo ? e.message : "algo falló al hablar con Odoo."}`;
+  }
+}
+
+async function registrarPagosPendientes(codigo: string): Promise<ResultadoPagosOdoo> {
   if (!odooConfigurado()) return NADA;
   const odoo = await leerOdooDePedido(codigo);
   if (!odoo?.facturaId) return NADA;
@@ -44,7 +80,7 @@ export async function sincronizarPagosDePedido(codigo: string): Promise<Resultad
   if (!pedido) return NADA;
   const { data: pagos, error } = await supabase
     .from("pagos")
-    .select("id, monto, metodo, fecha, cuenta_bancaria_id")
+    .select("id, monto, metodo, fecha, cuenta_bancaria_id, operacion")
     .eq("pedido_id", pedido.id)
     .is("odoo_pago_id", null)
     .order("fecha", { ascending: true });
@@ -91,7 +127,7 @@ export async function sincronizarPagosDePedido(codigo: string): Promise<Resultad
         diarioId: diario.id,
         monto,
         fecha: hoyEnLima(new Date(p.fecha)),
-        memo: `${codigo} · ${METODOS[metodo]} ${marca}`,
+        memo: `${codigo} · ${METODOS[metodo]}${p.operacion ? ` · ${p.operacion}` : ""} ${marca}`,
         marca,
       });
       if (r.pagoId === null) throw new ErrorOdoo("La factura ya figura pagada en Odoo: no se registró este abono.");

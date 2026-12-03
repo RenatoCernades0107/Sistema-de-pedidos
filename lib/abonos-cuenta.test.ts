@@ -31,6 +31,15 @@ describe("cuenta del abono", () => {
     expect(esquemaAbono.safeParse({ codigo: "P2026-001", monto: 50, metodo: "transferencia" }).success).toBe(false);
   });
 
+  it("el número de operación es texto libre y opcional (solo transferencia lo guarda)", () => {
+    const base = { codigo: "P2026-001", monto: 50, metodo: "transferencia" as const, cuentaId: cuentas[0].id };
+    expect(esquemaAbono.parse(base).operacion).toBeNull();
+    expect(esquemaAbono.parse({ ...base, operacion: "  BBVA  " }).operacion).toBe("BBVA");
+    expect(esquemaAbono.parse({ ...base, operacion: "12-AB 34" }).operacion).toBe("12-AB 34");
+    expect(esquemaAbono.safeParse({ ...base, operacion: "x".repeat(41) }).success).toBe(false);
+    expect(esquemaFormAbono(100).safeParse({ monto: 50, metodo: "transferencia", cuentaId: cuentas[0].id, operacion: "BBVA" }).success).toBe(true);
+  });
+
   it("se muestra con banco, moneda y número", () => {
     expect(tituloCuentaCobro(cuentas[0])).toBe("BCP · Soles · 191-2401358040");
   });

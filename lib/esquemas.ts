@@ -90,6 +90,18 @@ export const pideCuenta = (metodo: z.infer<typeof metodoPago>) =>
   metodo === "transferencia" || metodo === "tarjeta" || metodo === "otro";
 
 const cuentaBancariaId = z.uuid("Elige la cuenta").nullable();
+
+/**
+ * Número de operación (o referencia) de una transferencia. Texto libre y
+ * opcional: hay bancos, como BBVA, que no dan número, y ahí solo se escribe el
+ * banco. Va en cada abono y de ahí a las observaciones de la factura.
+ */
+const operacionPago = z
+  .string()
+  .trim()
+  .max(40, "Es muy largo (máximo 40 caracteres)")
+  .nullish()
+  .transform((v) => v || null);
 const MENSAJE_CUENTA = "Elige la cuenta donde entró el dinero";
 const tipoDocumento = z.enum(["DNI", "CE"]);
 const plazoCredito = z.union([
@@ -186,6 +198,7 @@ export const esquemaFormNuevoPedido = z
     abono: z.coerce.number().min(0, "No puede ser negativo").optional(),
     /** A qué cuenta entró el abono, si no fue en efectivo. */
     cuentaAbono: z.string().optional(),
+    operacionAbono: z.string().trim().max(40, "Es muy largo (máximo 40 caracteres)").optional(),
     responsableId: z.string().optional(),
     /** Quién entrega el pedido y cómo. */
     notasEntrega: z.string().trim().max(1000, "Las notas son demasiado largas").optional(),
@@ -263,6 +276,7 @@ export const esquemaFormAbono = (saldo: number) =>
         .max(saldo, `Como máximo el saldo: S/ ${saldo.toFixed(2)}`),
       metodo: metodoPago,
       cuentaId: cuentaBancariaId,
+      operacion: z.string().trim().max(40, "Es muy largo (máximo 40 caracteres)").optional(),
     })
     .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
 
@@ -448,39 +462,21 @@ export const esquemaAbono = z
     monto: dinero.refine((n) => n > 0, "El monto tiene que ser mayor que cero"),
     metodo: metodoPago,
     cuentaId: cuentaBancariaId.default(null),
+    operacion: operacionPago,
   })
   .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
 
 /* ── Comprobante en Odoo ────────────────────────────────────────────────────── */
 
-const textoOpcional = (max: number, mensaje: string) =>
-  z
-    .string()
-    .trim()
-    .max(max, mensaje)
-    .nullish()
-    .transform((v) => v || null);
-
 /**
- * Emitir la factura o boleta en Odoo. El banco y la operación van juntos: es lo
- * que se anota en la factura para saber con qué depósito se pagó.
+ * Emitir la factura o boleta en Odoo. El número de operación ya no se pide acá:
+ * va en cada abono y se copia solo a las observaciones de la factura.
  */
-export const esquemaComprobanteOdoo = z
-  .object({
-    codigo,
-    tipo: z.enum(["factura", "boleta"], "Elige factura o boleta"),
-    plazoDias: z.coerce.number().int("Días enteros").min(0).max(365, "Hasta 365 días").nullable(),
-    banco: textoOpcional(60, "El nombre del banco es muy largo"),
-    operacion: textoOpcional(40, "El número de operación es muy largo"),
-  })
-  .superRefine((v, ctx) => {
-    if (v.banco && !v.operacion) {
-      ctx.addIssue({ code: "custom", path: ["operacion"], message: "Escribe el número de operación" });
-    }
-    if (v.operacion && !v.banco) {
-      ctx.addIssue({ code: "custom", path: ["banco"], message: "Elige el banco" });
-    }
-  });
+export const esquemaComprobanteOdoo = z.object({
+  codigo,
+  tipo: z.enum(["factura", "boleta"], "Elige factura o boleta"),
+  plazoDias: z.coerce.number().int("Días enteros").min(0).max(365, "Hasta 365 días").nullable(),
+});
 
 /* ── Avisos ─────────────────────────────────────────────────────────────────── */
 
@@ -910,6 +906,7 @@ export const esquemaRegistroPedido = z
     metodoPago,
     /** A qué cuenta entró el abono inicial, si no fue en efectivo. */
     cuentaAbono: cuentaBancariaId.default(null),
+    operacionAbono: operacionPago,
     responsableId: z.uuid().nullable(),
     // Para dónde va: lo que lo pone en la vista del taller o en la de la tienda.
     ubicacion,

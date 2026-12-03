@@ -1,6 +1,6 @@
 /**
  * Emitir la factura de una venta contra el Odoo falso: el plazo, el tipo de
- * documento, el banco y la operación, y que reintentar no duplique.
+ * documento y las observaciones con las operaciones, y que reintentar no duplique.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,11 +9,11 @@ import { cancelarPedidoDeVenta } from "./entregas";
 import {
   comprobanteDeOdoo,
   DIRECCION_DE_RELLENO,
+  actualizarObservacionesFactura,
   emitirFactura,
   pdfDeFactura,
   hoyEnLima,
   sumarDias,
-  textoOperacion,
 } from "./facturas";
 import { confirmarPedidoDeVenta, crearPedidoDeVenta } from "./pedidos-venta";
 import { reiniciarCacheOdoo } from "./rpc";
@@ -29,14 +29,6 @@ describe("comprobanteDeOdoo", () => {
     expect(comprobanteDeOdoo("INV/2026/00012")).toBeNull();
     expect(comprobanteDeOdoo("F001-123456789")).toBeNull();
     expect(comprobanteDeOdoo(null)).toBeNull();
-  });
-});
-
-describe("textoOperacion", () => {
-  it("junta el banco y la operación", () => {
-    expect(textoOperacion("BCP", "123456")).toBe("BCP · Op. 123456");
-    expect(textoOperacion(" ", "99")).toBe("Op. 99");
-    expect(textoOperacion(null, null)).toBeNull();
   });
 });
 
@@ -74,10 +66,10 @@ async function venta(confirmar = true) {
   return v.orderId;
 }
 
-const datos = { tipo: "factura" as const, plazoDias: 7, banco: "BCP", operacion: "123456" };
+const datos = { tipo: "factura" as const, plazoDias: 7 };
 
 describe("emitirFactura", () => {
-  it("crea la factura, le pone plazo, tipo y operación, y la publica", async () => {
+  it("crea la factura, le pone plazo y tipo, y la publica", async () => {
     const orderId = await venta();
     const r = await emitirFactura({ orderId, ...datos });
 
@@ -87,7 +79,7 @@ describe("emitirFactura", () => {
     const [factura] = odoo.estado().facturas;
     expect(factura).toMatchObject({
       state: "posted",
-      ref: "BCP · Op. 123456",
+      ref: false,
       invoice_payment_term_id: [2, ""],
       l10n_latam_document_type_id: [1, ""],
       invoice_date: hoyEnLima(),
@@ -120,10 +112,9 @@ describe("emitirFactura", () => {
     const [f] = odoo.estado().facturas;
     // Como si la hubieran devuelto a borrador en Odoo.
     f.state = "draft";
-    const r = await emitirFactura({ orderId, ...datos, operacion: "999" });
+    const r = await emitirFactura({ orderId, ...datos });
     expect(r.id).toBe(f.id);
     expect(odoo.estado().facturas).toHaveLength(1);
-    expect(odoo.estado().facturas[0].ref).toBe("BCP · Op. 999");
   });
 
   it("una boleta lleva el tipo 03", async () => {
@@ -172,10 +163,10 @@ describe("emitirFactura", () => {
     expect(r.vence).toBe(sumarDias(hoyEnLima(), 15));
   });
 
-  it("sin banco ni operación no toca la referencia", async () => {
+  it("al emitir no toca la referencia ni las notas: las operaciones llegan con los pagos", async () => {
     const orderId = await venta();
-    await emitirFactura({ orderId, ...datos, banco: null, operacion: null });
-    expect(odoo.estado().facturas[0].ref).toBe(false);
+    await emitirFactura({ orderId, ...datos });
+    expect(odoo.estado().facturas[0]).toMatchObject({ ref: false, narration: false });
   });
 
   it("explica cuando Odoo no tiene nada que facturar", async () => {
@@ -188,6 +179,18 @@ describe("emitirFactura", () => {
     const orderId = await venta();
     await cancelarPedidoDeVenta(orderId);
     await expect(emitirFactura({ orderId, ...datos })).rejects.toThrow(/cancelada/);
+  });
+});
+
+describe("actualizarObservacionesFactura", () => {
+  it("escribe las operaciones en la referencia y en las notas, también con la factura ya publicada", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    await actualizarObservacionesFactura(f.id, "BCP · 123456 | BBVA");
+    expect(odoo.estado().facturas[0]).toMatchObject({ state: "posted", ref: "BCP · 123456 | BBVA", narration: "BCP · 123456 | BBVA" });
+
+    await actualizarObservacionesFactura(f.id, "BCP · 123456 | BBVA | BCP · 777");
+    expect(odoo.estado().facturas[0].ref).toBe("BCP · 123456 | BBVA | BCP · 777");
   });
 });
 

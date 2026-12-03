@@ -1137,6 +1137,7 @@ function PanelPago({
                       <span className="tnum shrink-0 font-medium">{money(a.monto)}</span>
                     </span>
                     {a.cuenta && <span className="text-muted-foreground font-mono tabular-nums">{a.cuenta}</span>}
+                    {a.operacion && <span className="text-muted-foreground">Operación: {a.operacion}</span>}
                     {odoo?.facturaId &&
                       (a.enOdoo ? (
                         <span className="text-st-entregado">En Odoo como pago de la factura</span>

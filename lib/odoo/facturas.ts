@@ -41,8 +41,6 @@ export interface DatosFactura {
   tipo: TipoComprobanteOdoo;
   /** Días de crédito. 0 (o null): pago inmediato. */
   plazoDias: number | null;
-  banco: string | null;
-  operacion: string | null;
 }
 
 export interface FacturaOdoo {
@@ -73,20 +71,12 @@ export type ResultadoFactura = FacturaOdoo & {
 export const DIRECCION_DE_RELLENO = "-";
 
 /**
- * El campo de la factura donde va "banco · operación". Por defecto la
+ * El campo de la factura donde van las operaciones de los pagos. Por defecto la
  * Referencia (`ref`), que sale en la factura; si la empresa tiene un campo
  * propio, se dice en `ODOO_CAMPO_OPERACION` (`npm run odoo:facturacion` los
  * lista).
  */
 const campoOperacion = () => (process.env.ODOO_CAMPO_OPERACION ?? "").trim() || "ref";
-
-/** Lo que se escribe en ese campo: "BCP · Op. 123456". */
-export function textoOperacion(banco: string | null, operacion: string | null): string | null {
-  const b = banco?.trim();
-  const o = operacion?.trim();
-  if (!b && !o) return null;
-  return [b, o && `Op. ${o}`].filter(Boolean).join(" · ");
-}
 
 /** Hoy en Lima, AAAA-MM-DD: la fecha de la factura. */
 export const hoyEnLima = (ahora = new Date()) =>
@@ -243,7 +233,8 @@ async function rellenarDireccion(facturaId: number): Promise<boolean> {
 
 /**
  * Emite la factura (o boleta) de una venta: la crea si no hay, le pone el tipo,
- * la fecha, el plazo y la operación, y la publica.
+ * la fecha y el plazo, y la publica. Las operaciones de los pagos se escriben
+ * aparte (`actualizarObservacionesFactura`): pueden llegar después.
  */
 export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactura> {
   const facturas = await facturasDeVenta(datos.orderId);
@@ -269,13 +260,6 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
     valores.l10n_latam_document_type_id = documento;
   }
 
-  const operacion = textoOperacion(datos.banco, datos.operacion);
-  if (operacion) {
-    const [campo] = await camposExistentes("account.move", [campoOperacion()]);
-    if (!campo) throw new ErrorOdoo(`La factura de Odoo no tiene el campo ${campoOperacion()} (ODOO_CAMPO_OPERACION).`);
-    valores[campo] = operacion;
-  }
-
   await ejecutar("account.move", "write", [[facturaId], valores]);
   const direccionRellenada = datos.tipo === "boleta" && (await rellenarDireccion(facturaId));
   await ejecutar("account.move", "action_post", [[facturaId]]);
@@ -286,6 +270,22 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
   return { ...deFila(fila), yaEstaba: false, direccionRellenada };
 }
 
+
+/**
+ * Escribe las operaciones de los pagos en la Referencia (o el campo de
+ * `ODOO_CAMPO_OPERACION`) y en las Notas de la factura. Sirve también con la
+ * factura ya publicada: esos campos se pueden editar.
+ */
+export async function actualizarObservacionesFactura(facturaId: number, texto: string): Promise<void> {
+  const pedidos = [campoOperacion(), "narration"];
+  const existentes = await camposExistentes("account.move", pedidos);
+  if (!existentes.includes(campoOperacion())) {
+    throw new ErrorOdoo(`La factura de Odoo no tiene el campo ${campoOperacion()} (ODOO_CAMPO_OPERACION).`);
+  }
+  const valores: Record<string, unknown> = {};
+  for (const campo of new Set(existentes)) valores[campo] = texto;
+  await ejecutar("account.move", "write", [[facturaId], valores]);
+}
 
 /* ── El PDF del comprobante ───────────────────────────────────────────────── */
 
