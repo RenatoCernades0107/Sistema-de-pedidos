@@ -89,14 +89,8 @@ export function FilaPiezaCorte({
   alEnterCantidad: (e: KeyboardEvent<HTMLInputElement>) => void;
 }) {
   const figura = f.figura ?? "rectangulo";
-  const def = FIGURAS.find((x) => x.valor === figura)!;
-  const [medida1, medida2] = def.medidas;
-  const cambiar = (cambios: Partial<FilaPieza>) => alCambiar({ ...f, ...cambios });
-  const conExtras = admiteEsquinas(figura) || figura !== "anillo";
-  // El triángulo y el polígono siempre muestran su opción: sin ella no se sabe qué figura es.
-  const segunda = abierta || figura === "triangulo" || figura === "poligono";
-  const patrones = patronesDe(figura);
 
+  // "archivo" no está en FIGURAS (no se elige del menú): va antes de buscar su definición.
   if (figura === "archivo") {
     return (
       <FilaArchivo
@@ -110,6 +104,14 @@ export function FilaPiezaCorte({
       />
     );
   }
+
+  const def = FIGURAS.find((x) => x.valor === figura)!;
+  const [medida1, medida2] = def.medidas;
+  const cambiar = (cambios: Partial<FilaPieza>) => alCambiar({ ...f, ...cambios });
+  const conExtras = admiteEsquinas(figura) || figura !== "anillo";
+  // El triángulo y el polígono siempre muestran su opción: sin ella no se sabe qué figura es.
+  const segunda = abierta || figura === "triangulo" || figura === "poligono";
+  const patrones = patronesDe(figura);
 
   return (
     <li className="flex flex-col gap-1.5" data-testid={`fila-pieza-${numero}`}>
