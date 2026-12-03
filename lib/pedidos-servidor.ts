@@ -2,6 +2,7 @@ import { ROLES, type Pedido, type Rol } from "./dominio";
 import { diaEnLima, momentoEnLima } from "./fecha";
 import { itemDeLinea } from "./pedido-lineas";
 import { clienteServidor } from "./supabase-servidor";
+import { fotoDeDatos, fotoDeEnvio } from "./version-edicion";
 import { medir } from "./tiempos";
 
 /**
@@ -34,6 +35,67 @@ export function pesoTexto(bytes: number | null): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
   return kb < 1024 ? `${Math.round(kb)} KB` : `${(kb / 1024).toFixed(1)} MB`;
+}
+
+/** Lo que corrige el diálogo de datos, tal como sale de una vista por rol. */
+function datosDeFila(f: Fila) {
+  return {
+    cliente: texto(f.nombre_cliente),
+    telefonoCliente: textoONulo(f.telefono_cliente),
+    tipos: (f.tipos_pedido as Pedido["tipos"]) ?? [],
+    producto: (f.tipo_producto_terminado as Pedido["producto"]) ?? null,
+    cantidad: numero(f.cantidad),
+    entrega: f.lugar_entrega as Pedido["entrega"],
+    direccion: textoONulo(f.direccion_entrega),
+    plazoCredito: (f.plazo_credito_dias as Pedido["plazoCredito"]) ?? null,
+    detalle: texto(f.detalle),
+    observaciones: textoONulo(f.observaciones),
+    notasEntrega: textoONulo(f.notas_entrega),
+  };
+}
+
+function envioDeFila(f: Fila): NonNullable<Pedido["envio"]> {
+  return {
+    departamento: texto(f.departamento),
+    provincia: textoONulo(f.provincia),
+    // Operaciones ve el nombre del destino pero no los ids: no escribe envíos.
+    departamentoId: (f.departamento_id as number | null) ?? null,
+    provinciaId: (f.provincia_id as number | null) ?? null,
+    agencia: textoONulo(f.nombre_agencia),
+    personaQueRecoge: textoONulo(f.nombre_persona_recoge),
+    tipoDocumento: (f.tipo_documento as "DNI" | "CE") ?? "DNI",
+    numeroDocumento: textoONulo(f.numero_documento),
+    telefono: textoONulo(f.telefono_persona_recoge),
+    montoFlete: numero(f.monto_flete),
+    fletePagado: Boolean(f.flete_pagado),
+    observacionesEnvio: textoONulo(f.observaciones_envio),
+  };
+}
+
+/**
+ * Lo vigente de un pedido, para comparar antes de guardar una edición. `version`
+ * se lee antes que los campos: si algo entra entre medias, el UPDATE que la
+ * exige no encuentra la fila.
+ */
+export async function leerParaEditar(codigo: string, vista: "pedidos_admin" | "pedidos_logistica") {
+  const supabase = await clienteServidor();
+  const { data: marca } = await supabase
+    .from("pedidos")
+    .select("id, actualizado_en")
+    .eq("codigo", codigo)
+    .maybeSingle();
+  if (!marca) return null;
+
+  const { data: fila } = await supabase.from(vista).select("*").eq("codigo", codigo).maybeSingle();
+  if (!fila) return null;
+
+  const f = fila as Fila;
+  return {
+    id: marca.id,
+    version: marca.actualizado_en,
+    datos: fotoDeDatos(datosDeFila(f)),
+    envio: fotoDeEnvio({ envio: envioDeFila(f) }),
+  };
 }
 
 /** `usuarioId` es quien tiene la sesión: con él se marca qué pedidos registró. */
@@ -109,17 +171,11 @@ export async function cargarPedidos(rol: Rol, usuarioId: string): Promise<Pedido
 
     return {
       codigo: texto(f.codigo),
-      cliente: texto(f.nombre_cliente),
-      telefonoCliente: textoONulo(f.telefono_cliente),
+      ...datosDeFila(f),
       items: (porPedido.lineas.get(id) ?? []).map(itemDeLinea).sort((a, b) => a.posicion - b.posicion),
-      tipos: (f.tipos_pedido as Pedido["tipos"]) ?? [],
-      producto: (f.tipo_producto_terminado as Pedido["producto"]) ?? null,
-      cantidad: numero(f.cantidad),
       estado: f.estado as Pedido["estado"],
       motivo: textoONulo(f.motivo),
       ubicacion: f.ubicacion_actual as Pedido["ubicacion"],
-      entrega: f.lugar_entrega as Pedido["entrega"],
-      direccion: textoONulo(f.direccion_entrega),
       fechaPrometida: texto(f.fecha_prometida),
       fechaCreacion: diaEnLima(texto(f.fecha_creacion)),
       fechaEntrega: textoONulo(f.fecha_entrega),
@@ -128,35 +184,15 @@ export async function cargarPedidos(rol: Rol, usuarioId: string): Promise<Pedido
       // los pinta. No hay forma de que un cero se confunda con un precio real,
       // porque la sección entera está oculta para ese rol.
       tipoPago: (f.tipo_pago as Pedido["tipoPago"]) ?? "contado",
-      plazoCredito: (f.plazo_credito_dias as Pedido["plazoCredito"]) ?? null,
       montoTotal: numero(f.monto_total),
       montoPagado: numero(f.monto_pagado),
       responsable: textoONulo(f.responsable),
       responsableId: textoONulo(f.responsable_id),
-      detalle: texto(f.detalle),
-      observaciones: textoONulo(f.observaciones),
-      notasEntrega: textoONulo(f.notas_entrega),
       numeroComprobante: textoONulo(f.numero_comprobante),
       // Las tres vistas lo traen; el número, solo la de Administración.
       tieneComprobante: Boolean(f.tiene_comprobante),
       esProvincia: Boolean(f.es_provincia),
-      envio: f.es_provincia
-        ? {
-            departamento: texto(f.departamento),
-            provincia: textoONulo(f.provincia),
-            // Operaciones ve el nombre del destino pero no los ids: no escribe envíos.
-            departamentoId: (f.departamento_id as number | null) ?? null,
-            provinciaId: (f.provincia_id as number | null) ?? null,
-            agencia: textoONulo(f.nombre_agencia),
-            personaQueRecoge: textoONulo(f.nombre_persona_recoge),
-            tipoDocumento: (f.tipo_documento as "DNI" | "CE") ?? "DNI",
-            numeroDocumento: textoONulo(f.numero_documento),
-            telefono: textoONulo(f.telefono_persona_recoge),
-            montoFlete: numero(f.monto_flete),
-            fletePagado: Boolean(f.flete_pagado),
-            observacionesEnvio: textoONulo(f.observaciones_envio),
-          }
-        : undefined,
+      envio: f.es_provincia ? envioDeFila(f) : undefined,
       adjuntos: (porPedido.adjuntos.get(id) ?? []).map((a) => ({
         id: a.id,
         tipo: a.tipo,

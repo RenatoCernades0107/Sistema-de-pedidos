@@ -22,6 +22,7 @@ import {
   type TipoDocumento,
   type TipoPedido,
 } from "@/lib/dominio";
+import { camposCambiados, fotoDeDatos, fotoDeEnvio } from "@/lib/version-edicion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+/** Otra persona cambió lo que este formulario va a escribir: así no se puede guardar. */
+function AvisoDeCambio({ campos, onCargar }: { campos: string[]; onCargar: () => void }) {
+  if (campos.length === 0) return null;
+
+  return (
+    <div
+      role="alert"
+      className="border-destructive/40 bg-destructive/5 flex flex-col items-start gap-2 rounded-md border p-3 text-sm"
+    >
+      <p>
+        El pedido cambió mientras lo editabas: <strong>{campos.join(", ")}</strong>. Para no
+        borrar ese cambio, carga los datos actuales y vuelve a escribir lo tuyo.
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={onCargar}>
+        Cargar datos actuales
+      </Button>
+    </div>
+  );
+}
+
 /* ────────────────────────────────────────────────────────────
    Datos del pedido — solo Administración
    ──────────────────────────────────────────────────────────── */
@@ -56,6 +77,8 @@ type CamposDatos = z.input<typeof esquemaDatos>;
 export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
   const { editarDatos, pendiente } = useStore();
   const [abierto, setAbierto] = useState(false);
+  // Lo que se veía al cargar el formulario; `p` se sigue refrescando por debajo.
+  const [alAbrir, setAlAbrir] = useState(() => fotoDeDatos(p));
 
   const form = useForm<CamposDatos>({
     resolver: zodResolver(esquemaDatos),
@@ -69,10 +92,16 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
   // El tipo del pedido sale de sus líneas y no se edita: solo decide si la cantidad admite decimales.
   const decimales = admiteDecimales(tipos);
 
+  const cargar = () => {
+    form.reset(valoresDe(p));
+    setAlAbrir(fotoDeDatos(p));
+  };
   const abrir = (v: boolean) => {
-    if (v) form.reset(valoresDe(p));
+    if (v) cargar();
     setAbierto(v);
   };
+  // Mientras se guarda, `p` lleva el parche optimista con lo propio: no cuenta.
+  const ajenos = abierto && !pendiente ? camposCambiados(alAbrir, fotoDeDatos(p)) : [];
 
   const guardar = form.handleSubmit(async (v) => {
     const resultado = await editarDatos(p.codigo, {
@@ -90,7 +119,7 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
       notasEntrega: v.notasEntrega || null,
       plazoCredito:
         p.tipoPago === "credito" ? ((Number(v.plazoCredito) || null) as PlazoCredito | null) : null,
-    });
+    }, alAbrir);
     // Solo se cierra si la base aceptó: si no, lo escrito se perdería.
     if (resultado.ok) setAbierto(false);
   });
@@ -241,11 +270,13 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
             />
           </Campo>
 
+          <AvisoDeCambio campos={ajenos} onCargar={cargar} />
+
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />} nativeButton>
               Cancelar
             </DialogClose>
-            <Button type="submit" disabled={pendiente}>
+            <Button type="submit" disabled={pendiente || ajenos.length > 0}>
               {pendiente ? "Guardando…" : "Guardar cambios"}
             </Button>
           </DialogFooter>
@@ -280,6 +311,7 @@ type CamposEnvio = z.input<typeof esquemaEnvio>;
 export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
   const { editarEnvio, pendiente, ubigeo } = useStore();
   const [abierto, setAbierto] = useState(false);
+  const [alAbrir, setAlAbrir] = useState(() => fotoDeEnvio(p));
 
   const form = useForm<CamposEnvio>({
     resolver: zodResolver(esquemaEnvio),
@@ -296,10 +328,15 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
   const provinciaId = Number(form.watch("provinciaId")) || null;
   const provincias = ubigeo.find((d) => d.id === departamentoId)?.provincias ?? [];
 
+  const cargar = () => {
+    form.reset(envioDe(p));
+    setAlAbrir(fotoDeEnvio(p));
+  };
   const abrir = (v: boolean) => {
-    if (v) form.reset(envioDe(p));
+    if (v) cargar();
     setAbierto(v);
   };
+  const ajenos = abierto && !pendiente ? camposCambiados(alAbrir, fotoDeEnvio(p)) : [];
 
   const guardar = form.handleSubmit(async (v) => {
     const resultado = await editarEnvio(p.codigo, {
@@ -313,7 +350,7 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
       montoFlete: Number(v.montoFlete),
       fletePagado: !!v.fletePagado,
       observacionesEnvio: v.observacionesEnvio || null,
-    });
+    }, alAbrir);
     if (resultado.ok) setAbierto(false);
   });
 
@@ -467,11 +504,13 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
             />
           </Campo>
 
+          <AvisoDeCambio campos={ajenos} onCargar={cargar} />
+
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />} nativeButton>
               Cancelar
             </DialogClose>
-            <Button type="submit" disabled={pendiente}>
+            <Button type="submit" disabled={pendiente || ajenos.length > 0}>
               {pendiente ? "Guardando…" : "Guardar cambios"}
             </Button>
           </DialogFooter>
