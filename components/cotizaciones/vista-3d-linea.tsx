@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { Box, Check, Link2 } from "lucide-react";
+import { Box, Check, Link2, LoaderCircle, Rotate3d } from "lucide-react";
 import { toast } from "sonner";
 import { modelo3dDeLinea } from "@/app/(app)/cotizaciones/enlace-3d-acciones";
 import type { ReferenciaDiseno } from "@/lib/cad/referencia";
@@ -17,58 +17,85 @@ const Visor3D = dynamic(() => import("@/components/disenos/visor-3d"), {
 const SIN_PIEZAS: string[] = [];
 
 type Estado =
-  | { tipo: "esperando" }
-  | { tipo: "listo"; token: string; modelo: string }
+  | { tipo: "foto" }
+  | { tipo: "cargando" }
+  | { tipo: "listo"; modelo: string }
   | { tipo: "fallo"; mensaje: string };
 
 /**
- * El modelo 3D de un producto terminado de la cotización, pequeño y que se
- * puede girar, con el botón para copiar el enlace que se le manda al cliente
- * (`/ver-diseno/<token>`: él lo ve y lo mueve, pero no puede cambiarlo).
+ * El producto terminado de la cotización: la foto del modelo (se guardó con el
+ * diseño y carga al instante) y, con "Girar en 3D", el visor de verdad. Y el
+ * botón para copiar el enlace que se le manda al cliente (`/ver-diseno/<token>`:
+ * lo ve y lo mueve, pero no lo puede cambiar).
  *
- * El modelo se pide cuando la tarjeta entra en pantalla: una cotización con
- * muchos terminados no dispara todos los render a la vez.
+ * Sin foto (diseños de antes de guardarlas) el visor se carga solo al entrar en
+ * pantalla.
  */
-export function Vista3DLinea({ diseno, nombre }: { diseno: ReferenciaDiseno; nombre: string }) {
+export function Vista3DLinea({
+  diseno,
+  nombre,
+}: {
+  diseno: ReferenciaDiseno & { miniatura?: string | null };
+  nombre: string;
+}) {
   const contenedor = useRef<HTMLDivElement>(null);
-  const [estado, setEstado] = useState<Estado>({ tipo: "esperando" });
+  const [estado, setEstado] = useState<Estado>({ tipo: diseno.miniatura ? "foto" : "cargando" });
   const [copiado, setCopiado] = useState(false);
+  const [copiando, setCopiando] = useState(false);
+  const [iniciado, setIniciado] = useState(!diseno.miniatura);
 
+  // Pide el modelo: al pulsar "Girar en 3D" o, sin foto, al entrar en pantalla.
+  const [pedir, setPedir] = useState(false);
   useEffect(() => {
+    if (diseno.miniatura) return;
     const el = contenedor.current;
     if (!el) return;
-    let vivo = true;
     const observador = new IntersectionObserver(
       (entradas) => {
         if (!entradas.some((e) => e.isIntersecting)) return;
         observador.disconnect();
-        modelo3dDeLinea(diseno.disenoId, diseno.version).then(
-          (r) => {
-            if (!vivo) return;
-            setEstado(r.ok ? { tipo: "listo", token: r.token, modelo: r.modelo } : { tipo: "fallo", mensaje: r.error });
-          },
-          () => vivo && setEstado({ tipo: "fallo", mensaje: "No se pudo cargar el modelo 3D." }),
-        );
+        setPedir(true);
       },
       { rootMargin: "200px" },
     );
     observador.observe(el);
+    return () => observador.disconnect();
+  }, [diseno.miniatura]);
+
+  useEffect(() => {
+    if (!pedir) return;
+    let vivo = true;
+    modelo3dDeLinea(diseno.disenoId, diseno.version).then(
+      (r) => vivo && setEstado(r.ok ? { tipo: "listo", modelo: r.modelo } : { tipo: "fallo", mensaje: r.error }),
+      () => vivo && setEstado({ tipo: "fallo", mensaje: "No se pudo cargar el modelo 3D." }),
+    );
     return () => {
       vivo = false;
-      observador.disconnect();
     };
-  }, [diseno.disenoId, diseno.version]);
+  }, [pedir, diseno.disenoId, diseno.version]);
+
+  const girar = () => {
+    setIniciado(true);
+    setEstado({ tipo: "cargando" });
+    setPedir(true);
+  };
 
   const copiar = async () => {
-    if (estado.tipo !== "listo") return;
-    const url = new URL(`/ver-diseno/${estado.token}`, window.location.origin).href;
+    setCopiando(true);
     try {
-      await navigator.clipboard.writeText(url);
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 2000);
-      toast.success("Enlace 3D copiado. El cliente lo abre y puede girarlo, no cambiarlo.");
-    } catch {
-      toast.error("No se pudo copiar. Copia el enlace a mano.", { description: url });
+      const r = await modelo3dDeLinea(diseno.disenoId, diseno.version, false);
+      if (!r.ok) return toast.error(r.error);
+      const url = new URL(`/ver-diseno/${r.token}`, window.location.origin).href;
+      try {
+        await navigator.clipboard.writeText(url);
+        setCopiado(true);
+        setTimeout(() => setCopiado(false), 2000);
+        toast.success("Enlace 3D copiado. El cliente lo abre y puede girarlo, no cambiarlo.");
+      } catch {
+        toast.error("No se pudo copiar. Copia el enlace a mano.", { description: url });
+      }
+    } finally {
+      setCopiando(false);
     }
   };
 
@@ -87,23 +114,37 @@ export function Vista3DLinea({ diseno, nombre }: { diseno: ReferenciaDiseno; nom
           </p>
         ) : (
           <>
-            <Skeleton className="h-full w-full rounded-none" />
-            <Box className="text-muted-foreground absolute inset-0 m-auto size-6" aria-hidden />
-            <span className="sr-only" role="status">
-              Cargando el modelo 3D…
-            </span>
+            {diseno.miniatura ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={diseno.miniatura} alt={`Foto de ${nombre}`} className="h-full w-full object-contain" />
+            ) : (
+              <>
+                <Skeleton className="h-full w-full rounded-none" />
+                <Box className="text-muted-foreground absolute inset-0 m-auto size-6" aria-hidden />
+              </>
+            )}
+            {iniciado ? (
+              <span className="bg-background/70 absolute inset-0 grid place-items-center" role="status">
+                <LoaderCircle className="size-5 animate-spin" aria-hidden />
+                <span className="sr-only">Cargando el modelo 3D…</span>
+              </span>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={girar}
+                className="absolute right-2 bottom-2 cursor-pointer shadow-sm"
+              >
+                <Rotate3d aria-hidden />
+                Girar en 3D
+              </Button>
+            )}
           </>
         )}
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={copiar}
-        disabled={estado.tipo !== "listo"}
-        className="cursor-pointer"
-      >
-        {copiado ? <Check aria-hidden /> : <Link2 aria-hidden />}
+      <Button type="button" variant="outline" size="sm" onClick={copiar} disabled={copiando} className="cursor-pointer">
+        {copiando ? <LoaderCircle className="animate-spin" aria-hidden /> : copiado ? <Check aria-hidden /> : <Link2 aria-hidden />}
         {copiado ? "Enlace copiado" : "Copiar enlace 3D"}
       </Button>
     </div>

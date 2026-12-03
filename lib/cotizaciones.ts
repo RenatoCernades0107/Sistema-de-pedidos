@@ -66,7 +66,7 @@ export interface LineaGuardada {
    * El diseño CAD del que sale la línea, para mostrarlo en 3D. `null` si no
    * viene de uno (y siempre en la foto pública, que no lo trae).
    */
-  diseno?: ReferenciaDiseno | null;
+  diseno?: (ReferenciaDiseno & { miniatura?: string | null }) | null;
   /**
    * Qué clase de línea es tal como se guardó. Aparte de `corte` y `terminado`
    * porque, si su JSON no se pudiera leer, esos quedarían en `null` y la línea

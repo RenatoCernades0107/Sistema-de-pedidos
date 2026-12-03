@@ -20,12 +20,14 @@ export type Modelo3dLinea =
   | { ok: true; token: string; nombre: string; modelo: string }
   | { ok: false; error: string };
 
-export async function modelo3dDeLinea(disenoId: unknown, version: unknown): Promise<Modelo3dLinea> {
+/** Con `conModelo: false` solo se prepara el enlace (copiar); el GLB no viaja. */
+export async function modelo3dDeLinea(disenoId: unknown, version: unknown, conModelo = true): Promise<Modelo3dLinea> {
   await exigirCotizaciones();
   const r = esquema.safeParse({ disenoId, version });
   if (!r.success) return { ok: false, error: "Este producto no tiene un modelo 3D." };
   try {
     const enlace = await prepararEnlaceDiseno(r.data.disenoId, r.data.version);
+    if (!conModelo) return { ok: true, token: enlace.token, nombre: enlace.nombre, modelo: "" };
     const supabase = await clienteServidor();
     const { data } = await supabase.rpc("modelo_diseno_publico", { p_token: enlace.token }).maybeSingle();
     if (!data?.modelo) return { ok: false, error: "No se pudo leer el modelo 3D." };
