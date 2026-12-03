@@ -36,6 +36,10 @@ import {
 } from "@/components/ui/sheet";
 import { EstadoVistaPedidos } from "@/components/estado-vista-pedidos";
 import { useNoLeidos } from "@/components/chat/use-no-leidos";
+import { useRefrescoPeriodico } from "@/lib/use-refresco-periodico";
+
+/** Cada cuánto se vuelven a pedir los datos, para ver lo que hicieron otros. */
+const REFRESCO_MS = 60_000;
 
 /** El globo de "Chat": cuántos mensajes sin leer, con @ si alguno te menciona. */
 function GloboChat({ total, menciones, lateral }: { total: number; menciones: number; lateral?: boolean }) {
@@ -135,6 +139,7 @@ export function AppShell({
   const cmd = useCommandMenu();
   const [masAbierto, setMasAbierto] = useState(false);
   const noLeidos = useNoLeidos();
+  useRefrescoPeriodico(REFRESCO_MS);
 
   const grupos = gruposDe(permisos);
   // En el celular el Chat tiene pestaña propia; "Más" se queda con el resto.

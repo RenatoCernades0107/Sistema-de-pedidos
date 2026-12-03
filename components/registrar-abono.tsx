@@ -36,6 +36,9 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
   const { registrarAbono, pendiente } = useStore();
   const [abierto, setAbierto] = useState(false);
   const saldo = saldoDe(p);
+  /* Lo pagado al abrir el diálogo: sobre eso decide quien registra. Los datos se
+     refrescan solos, y si cambia hay que mirarlo antes de registrar. */
+  const [pagadoVisto, setPagadoVisto] = useState(p.montoPagado);
 
   /* El tope es el saldo: pagar de más dejaría el saldo en negativo, y en Postgres
      `saldo` es una columna generada con un CHECK que no lo admite. */
@@ -49,7 +52,10 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
   });
 
   const abrir = (v: boolean) => {
-    if (v) form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "" });
+    if (v) {
+      form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "" });
+      setPagadoVisto(p.montoPagado);
+    }
     setAbierto(v);
   };
 
@@ -59,6 +65,7 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
       p.codigo,
       Number(v.monto),
       v.metodo as MetodoPago,
+      pagadoVisto,
       cuenta ? { id: cuenta.id, titulo: tituloCuentaCobro(cuenta) } : null,
       v.metodo === "transferencia" ? v.operacion : null,
     );
@@ -67,6 +74,13 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
 
   const monto = Number(form.watch("monto")) || 0;
   const restante = Math.max(0, saldo - monto);
+  // Durante el envío propio el pedido ya pinta el abono nuevo: eso no es un cambio ajeno.
+  const enviando = form.formState.isSubmitting;
+  const pagado = saldo <= 0 && !enviando;
+  const cambio = p.montoPagado !== pagadoVisto && !enviando;
+
+  // Sin saldo no se ofrece, pero un diálogo ya abierto se queda para explicar por qué.
+  if (saldo <= 0 && !abierto) return null;
 
   return (
     <Dialog open={abierto} onOpenChange={abrir}>
@@ -86,6 +100,29 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
             <span className="text-foreground tnum font-medium">{money(saldo)}</span>.
           </DialogDescription>
         </DialogHeader>
+
+        {(cambio || pagado) && (
+          <div role="alert" className="border-destructive/40 text-destructive flex flex-col items-start gap-2 rounded-lg border p-3 text-sm">
+            <p>
+              {pagado
+                ? "El pedido ya está pagado: no queda saldo por cobrar."
+                : `Los abonos cambiaron mientras tenías esto abierto. Ahora el saldo es ${money(saldo)}.`}
+            </p>
+            {!pagado && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPagadoVisto(p.montoPagado);
+                  if (form.getValues("monto")) void form.trigger("monto");
+                }}
+              >
+                Ya lo revisé
+              </Button>
+            )}
+          </div>
+        )}
 
         <form onSubmit={guardar} noValidate className="flex flex-col gap-4">
           <Campo
@@ -184,7 +221,7 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
             <DialogClose render={<Button variant="outline" type="button" />} nativeButton>
               Cancelar
             </DialogClose>
-            <Button type="submit" disabled={pendiente}>
+            <Button type="submit" disabled={pendiente || cambio || pagado}>
               {pendiente ? "Registrando…" : "Registrar"}
             </Button>
           </DialogFooter>

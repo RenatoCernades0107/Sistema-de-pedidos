@@ -11,10 +11,11 @@
  */
 
 import Image from "next/image";
-import { useEffect, useTransition } from "react";
+import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, MapPin, Package, RotateCw, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useRefrescoPeriodico } from "@/lib/use-refresco-periodico";
 import { DIRECCIONES_RECOJO, LUGARES } from "@/lib/dominio";
 import { describirLinea, primerNombre } from "@/lib/compartir";
 import { fechaCompleta, fechaHora } from "@/lib/formato";
@@ -34,19 +35,9 @@ const horaLima = new Intl.DateTimeFormat("es-PE", {
 
 export function VistaSeguimiento({ seguimiento: s, leidoEn }: { seguimiento: Seguimiento; leidoEn: string }) {
   const router = useRouter();
-  const [actualizando, iniciar] = useTransition();
-
-  useEffect(() => {
-    const refrescar = () => {
-      if (document.visibilityState === "visible") iniciar(() => router.refresh());
-    };
-    const intervalo = window.setInterval(refrescar, CADA_MS);
-    document.addEventListener("visibilitychange", refrescar);
-    return () => {
-      window.clearInterval(intervalo);
-      document.removeEventListener("visibilitychange", refrescar);
-    };
-  }, [router]);
+  const actualizandoSolo = useRefrescoPeriodico(CADA_MS);
+  const [actualizandoAMano, iniciar] = useTransition();
+  const actualizando = actualizandoSolo || actualizandoAMano;
 
   const pasos = pasosDe(s);
   const aviso = avisoDe(s.estado);

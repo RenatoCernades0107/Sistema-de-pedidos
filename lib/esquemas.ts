@@ -462,6 +462,8 @@ export const esquemaAbono = z
   .object({
     codigo,
     monto: dinero.refine((n) => n > 0, "El monto tiene que ser mayor que cero"),
+    /* Lo que quien registra veía como pagado: si la base tiene otra cosa, no entra. */
+    pagadoVisto: z.number().min(0),
     metodo: metodoPago,
     cuentaId: cuentaBancariaId.default(null),
     operacion: operacionPago,
