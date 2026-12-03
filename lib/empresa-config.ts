@@ -29,6 +29,8 @@ export const esquemaConfigEmpresa = z.object({
     .refine((v) => v === "" || /^https:\/\/\S+$/.test(v), "El enlace del mapa tiene que empezar con https://"),
   horario: texto(300, "El horario"),
   telefono: texto(60, "El teléfono"),
+  whatsapp: texto(30, "El WhatsApp").refine((v) => v === "" || /^\+?[\d\s-]{7,20}$/.test(v), "El WhatsApp solo lleva números (con +51 si quieres)"),
+  email: texto(160, "El correo").refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Ese correo no es válido"),
 });
 
 export type ConfigEmpresa = z.infer<typeof esquemaConfigEmpresa>;
@@ -40,6 +42,8 @@ export const CONFIG_EMPRESA_VACIA: ConfigEmpresa = {
   mapsUrl: "",
   horario: "",
   telefono: "",
+  whatsapp: "",
+  email: "",
 };
 
 /** Lo guardado, campo por campo; lo que falte o no se entienda queda vacío. */

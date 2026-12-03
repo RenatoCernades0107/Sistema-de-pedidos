@@ -1,4 +1,5 @@
 import { FlaskConical } from "lucide-react";
+import { PEDIDOS_REALES } from "@/lib/config/modulos";
 import { cn } from "@/lib/utils";
 
 /** Franja superior: deja claro en todas las páginas que esto es una demostración. */
@@ -8,7 +9,9 @@ export function BannerDemo() {
       <div className="contenedor flex items-center justify-center gap-2 py-1.5 text-center text-xs font-medium">
         <FlaskConical className="size-3.5 shrink-0" aria-hidden />
         <span>
-          Tienda de demostración: precios, stock y pedidos son simulados. No se realizan cobros ni pedidos reales.
+          {PEDIDOS_REALES
+            ? "Tienda en marcha blanca: los pedidos y cotizaciones llegan a nuestro equipo. El pago es por transferencia; no cobramos en línea."
+            : "Tienda de demostración: precios, stock y pedidos son simulados. No se realizan cobros ni pedidos reales."}
         </span>
       </div>
     </div>
@@ -17,6 +20,8 @@ export function BannerDemo() {
 
 /** Sello pequeño junto a precios y confirmaciones. */
 export function SelloDemo({ className, texto = "Precio demo" }: { className?: string; texto?: string }) {
+  // Con pedidos reales, los precios también lo son: no hay nada que sellar.
+  if (PEDIDOS_REALES) return null;
   return (
     <span
       className={cn(

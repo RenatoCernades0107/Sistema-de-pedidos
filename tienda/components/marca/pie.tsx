@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MODULOS } from "@/lib/config/modulos";
+import { MODULOS, PEDIDOS_REALES } from "@/lib/config/modulos";
 import { Isotipo } from "./logo";
 
 const COLUMNAS = [
@@ -46,7 +46,7 @@ export function Pie() {
           <p className="max-w-xs text-sm leading-relaxed">
             {MODULOS.accesorios ? "Corte láser a medida, planchas enteras y accesorios." : "Corte láser a medida y planchas enteras."} Del plano a tu mano.
           </p>
-          <p className="text-xs text-white/50">Datos de contacto de demostración.</p>
+          {!PEDIDOS_REALES && <p className="text-xs text-white/50">Datos de contacto de demostración.</p>}
         </div>
         {COLUMNAS.map((c) => (
           <div key={c.titulo}>

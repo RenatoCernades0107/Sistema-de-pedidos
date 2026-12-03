@@ -103,6 +103,10 @@ export const esquemaSolicitudCotizacion = z.object({
     email: z.email().max(160),
     telefono: z.string().trim().regex(/^[+\d\s-]{7,20}$/),
     empresa: z.string().trim().max(160).optional(),
+    // Con pedidos reales se piden para buscar o crear al cliente en el sistema.
+    tipoDocumento: z.enum(["DNI", "RUC", "CE"]).optional(),
+    numeroDocumento: z.string().trim().max(20).optional(),
+    razonSocial: z.string().trim().max(160).optional(),
   }),
   descripcion: z.string().trim().max(3000),
   lineas: z.array(esquemaLinea).max(50),

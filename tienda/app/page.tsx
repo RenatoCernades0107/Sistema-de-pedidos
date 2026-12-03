@@ -115,7 +115,7 @@ export default async function Inicio() {
                 </Link>
               ))}
             </div>
-            <div className="mt-2 flex flex-wrap justify-center gap-2 text-sm">
+            {MODULOS.archivos && <div className="mt-2 flex flex-wrap justify-center gap-2 text-sm">
               <Link href="/corte-laser/archivo" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
                 <FileUp className="size-4" /> ¿Tienes tu diseño? Súbelo en DXF o SVG
               </Link>
@@ -123,7 +123,7 @@ export default async function Inicio() {
               <Link href="/corte-laser/especial" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
                 <PenTool className="size-4" /> Proyecto especial con asesoría
               </Link>
-            </div>
+            </div>}
           </div>
         </div>
       </section>

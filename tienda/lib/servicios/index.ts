@@ -8,15 +8,16 @@ import "server-only";
  * TIENDA_FUENTE_DATOS:
  *   mock  → datos de demostración
  *   api   → catálogo, precios y cotización de corte del sistema administrativo
- *           (TIENDA_API_URL + TIENDA_API_KEY). Pedidos y cotizaciones siguen
- *           siendo de demostración hasta las Fases 2–3.
+ *           (TIENDA_API_URL + TIENDA_API_KEY). Pedidos y cotizaciones son de
+ *           demostración salvo con NEXT_PUBLIC_PEDIDOS_REALES=1 (Fase 2).
  */
 
-import { CATEGORIAS_VISIBLES } from "@/lib/config/modulos";
+import { CATEGORIAS_VISIBLES, PEDIDOS_REALES } from "@/lib/config/modulos";
 import type { ServicioCatalogo, Servicios } from "./tipos";
 import { catalogoMock, materialesMock } from "./mock/catalogo";
 import { cotizacionesDemo, cotizacionesMock, pedidosDemo, pedidosMock, preciosMock } from "./mock/comercial";
 import { cortesApi, materialesApi, preciosApi } from "./api";
+import { cotizacionesReales, pedidosReales } from "./api/comercial";
 
 /** Filtra el catálogo según los módulos visibles (ver `lib/config/modulos.ts`). */
 function soloVisibles(c: ServicioCatalogo): ServicioCatalogo {
@@ -54,8 +55,8 @@ function crear(): Servicios {
       catalogo: soloVisibles(catalogoMock),
       materiales: materialesApi,
       precios: preciosApi,
-      pedidos: pedidosDemo(preciosApi),
-      cotizaciones: cotizacionesDemo(preciosApi),
+      pedidos: PEDIDOS_REALES ? pedidosReales : pedidosDemo(preciosApi),
+      cotizaciones: PEDIDOS_REALES ? cotizacionesReales : cotizacionesDemo(preciosApi),
       cortes: cortesApi,
     };
   }

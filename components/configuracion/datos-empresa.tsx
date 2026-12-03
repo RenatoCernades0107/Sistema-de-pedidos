@@ -27,6 +27,8 @@ const CAMPOS: { clave: keyof ConfigEmpresa; label: string; ayuda?: string; place
     largo: true,
   },
   { clave: "telefono", label: "Teléfono de la tienda", placeholder: "01 …" },
+  { clave: "whatsapp", label: "WhatsApp", ayuda: "Lo muestra la tienda online en Contacto.", placeholder: "+51 999 …" },
+  { clave: "email", label: "Correo de contacto", ayuda: "Lo muestra la tienda online en Contacto.", placeholder: "contacto@…" },
 ];
 
 /**

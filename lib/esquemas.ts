@@ -651,6 +651,9 @@ export const esquemaLineaCorte = z.object({
           .int("La cantidad de piezas es un número entero")
           .positive("La cantidad de piezas tiene que ser mayor que cero")
           .max(2000, "Son demasiadas piezas de una misma medida"),
+        /** El contorno real y los inicios de corte de una forma que no es rectángulo (tienda online). */
+        perimetroMm: z.number().finite().positive().max(1_000_000).optional(),
+        inicios: z.number().int().min(1).max(500).optional(),
       }),
     )
     .min(1, "Un corte necesita al menos una pieza")
@@ -762,7 +765,8 @@ export const esquemaLineaTerminado = z
 const lineaDeCotizacion = z.union([esquemaLineaCorte, esquemaLineaTerminado, esquemaLineaCotizacion]);
 
 export const esquemaNuevaCotizacion = z.object({
-  canal: z.enum(["tienda", "whatsapp"]),
+  // `ecommerce` lo pone la tienda online; se acepta para poder editar esas cotizaciones.
+  canal: z.enum(["tienda", "whatsapp", "ecommerce"]),
   clienteId: z.number({ error: "Elige el cliente" }).int().positive("Elige el cliente"),
   /** Quién atiende por la empresa (un contacto suyo en Odoo). Opcional. */
   contactoId: z.number().int().positive().nullish(),

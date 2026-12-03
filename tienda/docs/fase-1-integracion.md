@@ -147,3 +147,64 @@ cd tienda && TIENDA_FUENTE_DATOS=api TIENDA_API_URL=http://localhost:3000 TIENDA
 
 Cada paso se entrega por separado y no cambia lo que ve el personal en el sistema (salvo las
 dos casillas nuevas en Configuración).
+
+---
+
+# Fase 2 — Pedidos y cotizaciones reales
+
+Decisiones del propietario (dic. 2026): la tienda crea **cotizaciones y pedidos** reales; el
+cliente se **busca en Odoo por DNI/RUC y se crea si no existe**; la cotización se crea en Odoo
+**al momento**. Nunca se cobra en línea: el pago es por transferencia y lo valida el personal.
+
+## Cómo funciona
+
+```
+cliente → tienda POST /api/pedidos ──► sistema POST /api/tienda/v1/pedidos
+          (revalida cada precio con          1. recalcula cada línea (compararFormatos / precio Odoo)
+           el sistema; si cambió,             2. cliente en Odoo: buscarPorDocumento → crearCliente
+           no envía nada)                     3. registrarCotizacion (canal ecommerce) → sincronizarConOdoo
+                                              4. crear_pedido (sin abono; la orden de Odoo NO se confirma)
+                                              5. revisarFaltantesDePedido (aviso a Logística)
+```
+
+- **Mismas funciones que el personal.** `lib/tienda/escritura.ts` arma la misma entrada que el
+  formulario de cotizaciones y llama a `registrarCotizacion`, `sincronizarConOdoo` y
+  `crear_pedido`. Como no hay sesión, corren con el cliente de servicio fijado con
+  `conCliente()` (`lib/supabase-servidor.ts`); fuera de eso `clienteServidor()` no cambia.
+- **Idempotencia**: tabla `tienda_solicitudes` (migración `20270105000100`), solo `service_role`.
+  La misma clave devuelve lo ya creado; si algo falla antes de crear la cotización, la clave se
+  libera para reintentar.
+- **Precio**: la tienda revalida antes de enviar, y el sistema recalcula otra vez y rechaza si
+  difiere en más de S/ 0,05. Si el total de Odoo no coincide con el que vio el cliente, el pedido
+  lleva en sus observaciones "Revisar antes de cobrar".
+- **Cortes**: van con su contorno real (`perimetroMm`, `inicios`), que ahora también se guarda en
+  el corte (`lib/cortes/guardado.ts`) para que recalcularlo no cobre el rectángulo.
+- **Pedido**: tipo según las líneas (CL, SP), `contado` sin abono, ubicación taller si hay corte,
+  fecha prometida = hoy + plazo en días hábiles (lunes a sábado). Entrega: recojo → tienda; Lima o
+  Callao → domicilio; otra provincia que coincide con un departamento → agencia (provincia);
+  si no coincide, domicilio con la dirección completa. Envío: por coordinar (no entra al total).
+- **Diseño propio** (`laser-archivo`): solo cotización; los archivos no se suben (se piden por
+  WhatsApp o correo) y quedan anotados en la cotización.
+- **Cotización sin productos** (solo descripción): todavía no se registra; la tienda pide
+  escribir por WhatsApp.
+- **Respuesta a la tienda**: referencia de Odoo, código del pedido, token de seguimiento
+  (enlace público `/seguimiento/{token}` del sistema) y total. Nada más.
+
+## Interruptores (todo apagado por defecto)
+
+| Proyecto | Variable | Efecto |
+| --- | --- | --- |
+| Sistema | `TIENDA_ESCRITURA=1` | Abre `POST /api/tienda/v1/cotizaciones` y `/pedidos` (si no, 403) |
+| Tienda | `NEXT_PUBLIC_PEDIDOS_REALES=1` | Checkout y cotización registran en el sistema; quita sellos "demo" |
+| Tienda | `TIENDA_SEGUIMIENTO_URL` | Opcional: dominio público del sistema para el enlace de seguimiento |
+
+Para encender: aplicar la migración `20270105000100_tienda_solicitudes.sql` en producción, poner
+`TIENDA_ESCRITURA=1` en el sistema y `NEXT_PUBLIC_PEDIDOS_REALES=1` en la tienda (y redeplegar).
+
+## Probado en local
+
+Supabase local + Odoo falso: pedido con corte (círculos con contorno real) + plancha, envío a
+Lima y a provincia (agencia, departamento), reenvío idempotente, precio alterado rechazado,
+pedido con diseño propio rechazado (va a cotización), cliente RUC 20 nuevo creado en Odoo con su
+contacto; la tienda de punta a punta con Playwright (editor → carrito → checkout → pedido real,
+y editor → cotización formal con RUC). En el sistema aparecen con canal "Tienda online".

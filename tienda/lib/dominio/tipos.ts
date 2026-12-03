@@ -263,7 +263,12 @@ export interface EventoSeguimiento {
 export interface Pedido {
   codigo: string;
   canal: "e-commerce";
-  demo: true;
+  /** `false`: está registrado en el sistema (Fase 2). */
+  demo: boolean;
+  /** La cotización en Odoo (S00123), si es real. */
+  referencia?: string;
+  /** Enlace público de seguimiento del sistema, si es real. */
+  seguimientoUrl?: string;
   creadoEn: string;
   cliente: DatosCliente;
   comprobante: Comprobante;
@@ -280,11 +285,13 @@ export type EstadoCotizacion = "solicitada" | "en-revision" | "cotizada" | "acep
 export interface SolicitudCotizacion {
   codigo: string;
   canal: "e-commerce";
-  demo: true;
+  /** `false`: está registrada en el sistema (Fase 2). */
+  demo: boolean;
   creadaEn: string;
-  cliente: Pick<DatosCliente, "nombre" | "email" | "telefono"> & {
-    empresa?: string;
-  };
+  cliente: Pick<DatosCliente, "nombre" | "email" | "telefono"> &
+    Partial<Pick<DatosCliente, "tipoDocumento" | "numeroDocumento" | "razonSocial">> & {
+      empresa?: string;
+    };
   descripcion: string;
   lineas: LineaCarrito[];
   adjuntos: ArchivoReferencia[];

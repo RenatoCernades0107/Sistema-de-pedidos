@@ -15,7 +15,9 @@ import {
 } from "./cortes/guardado";
 import { descripcionDeTerminado, tituloTerminado, type TerminadoGuardado } from "./terminados/guardado";
 
-export type Canal = "tienda" | "whatsapp";
+export type Canal = "tienda" | "whatsapp" | "ecommerce";
+/** Los que elige el personal al cotizar; `ecommerce` solo lo pone la tienda online. */
+export const CANALES_DEL_PERSONAL = ["tienda", "whatsapp"] as const;
 export type Sincronizacion = "pendiente" | "sincronizada" | "error";
 /**
  * Borrador: se edita. Enviada: bloqueada, es lo que se le ofreció al cliente.
@@ -32,6 +34,7 @@ export const ESTADOS_COTIZACION: Record<EstadoCotizacion, string> = {
 export const CANALES: Record<Canal, string> = {
   tienda: "Tienda",
   whatsapp: "WhatsApp",
+  ecommerce: "Tienda online",
 };
 
 export const SINCRONIZACION: Record<Sincronizacion, string> = {
