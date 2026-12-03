@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { informarErrorDeVista } from "@/lib/errores-vista";
 
 /**
  * La red de seguridad de toda la aplicación.
@@ -23,6 +25,8 @@ export default function Error({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
+  useEffect(() => informarErrorDeVista("pagina", error), [error]);
+
   return (
     <div className="grid min-h-dvh place-items-center p-6 text-center">
       <div className="max-w-sm">

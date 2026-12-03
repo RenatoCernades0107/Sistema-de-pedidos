@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventoWhatsapp } from "./webhook";
 import type { RespuestaAgente } from "./tipos";
 
@@ -40,7 +40,7 @@ vi.mock("./completitud", () => ({
   topeEsperaSegundos: () => 120,
 }));
 
-const { procesarEventos, procesarPendientes, pausas } = await import("./whatsapp-servidor");
+const { procesarEventos, procesarPendientes, pausas, limites } = await import("./whatsapp-servidor");
 
 /** Las pausas no esperan de verdad; se anotan. */
 const dormidas: number[] = [];
@@ -180,6 +180,43 @@ describe("procesarEventos", () => {
   it("si el modelo falla, la pasa a una persona", async () => {
     base();
     motor.mockRejectedValueOnce(new Error("saturado"));
+    await procesarEventos([evento()]);
+    expect(nombres()).toContain("wa_pedir_atencion");
+    expect(enviados).toEqual([]);
+  });
+});
+
+describe("tiempos máximos", () => {
+  const originales = { ...limites };
+  afterEach(() => void Object.assign(limites, originales));
+
+  it("si el modelo se cuelga, la pasa a una persona diciendo dónde, y no manda nada", async () => {
+    base();
+    limites.respuestaMs = 20;
+    motor.mockImplementationOnce(() => new Promise<RespuestaAgente>(() => {}));
+    await procesarEventos([evento()]);
+    const pedido = llamadas.find((l) => l.nombre === "wa_pedir_atencion");
+    expect(String(pedido?.args.p_motivo)).toContain("se colgó al pensar la respuesta");
+    expect(nombres()).not.toContain("wa_guardar_respuesta");
+    expect(enviados).toEqual([]);
+  });
+
+  it("si la respuesta llega después del corte, ya no se guarda ni se envía", async () => {
+    base();
+    limites.respuestaMs = 20;
+    let soltar = () => {};
+    motor.mockImplementationOnce(() => new Promise<RespuestaAgente>((r) => (soltar = () => r(respuesta))));
+    await procesarEventos([evento()]);
+    soltar();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(nombres()).not.toContain("wa_guardar_respuesta");
+    expect(enviados).toEqual([]);
+  });
+
+  it("si ya no queda tiempo del total, pide atención sin esperar al modelo", async () => {
+    base();
+    limites.totalMs = 0;
+    motor.mockImplementationOnce(() => new Promise<RespuestaAgente>(() => {}));
     await procesarEventos([evento()]);
     expect(nombres()).toContain("wa_pedir_atencion");
     expect(enviados).toEqual([]);

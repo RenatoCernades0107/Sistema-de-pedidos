@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { RotateCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { informarErrorDeVista } from "@/lib/errores-vista";
 
 /**
  * Falla una vista, no la aplicación: este límite está por debajo del layout de
@@ -16,6 +18,8 @@ export default function ErrorDeVista({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
+  useEffect(() => informarErrorDeVista("vista", error), [error]);
+
   return (
     <div className="grid min-h-[60vh] place-items-center p-6 text-center">
       <div className="max-w-sm">
