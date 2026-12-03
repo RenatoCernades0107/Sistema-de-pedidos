@@ -43,6 +43,7 @@ import { momentoEnLima } from "@/lib/fecha";
 import { fechaHora, money, numero } from "@/lib/formato";
 import { Button } from "@/components/ui/button";
 import { TerminadoGuardadoVista } from "@/components/terminados/terminado-guardado";
+import { Vista3DLinea } from "@/components/cotizaciones/vista-3d-linea";
 import { CorteGuardadoVista } from "@/components/cortes/corte-guardado";
 import type { CuentaPublica } from "@/lib/cuentas-bancarias";
 import { CompartirMenu } from "@/components/compartir-menu";
@@ -535,7 +536,13 @@ export function DetalleCotizacion({
                 </li>
               ) : l.terminado ? (
                 <li key={l.posicion} className="px-4 py-3">
-                  <TerminadoGuardadoVista terminado={l.terminado} cantidad={l.cantidad} importe={l.importe} conPrecios />
+                  <TerminadoGuardadoVista
+                    terminado={l.terminado}
+                    cantidad={l.cantidad}
+                    importe={l.importe}
+                    conPrecios
+                    vista3d={l.diseno ? <Vista3DLinea diseno={l.diseno} nombre={l.terminado.nombre} /> : null}
+                  />
                 </li>
               ) : (
                 <li key={l.posicion} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3">

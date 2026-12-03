@@ -14,6 +14,7 @@ import { elegirCuentas } from "@/lib/cuentas-bancarias";
 import { servicio } from "@/lib/tienda/servidor";
 import { CLAVE_CONFIG_EMPRESA, leerConfigEmpresa } from "@/lib/empresa-config";
 import { leerLogo } from "@/lib/logo-servidor";
+import { vistas3dDeCotizacion } from "@/lib/cad/vistas-3d-servidor";
 
 /**
  * Los datos de la empresa para el encabezado. El enlace es público (sin sesión,
@@ -44,7 +45,17 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/c/[token]/pd
   const { cotizacion, validezDias } = leida;
   // `?cuentas=id,id` (al descargar) elige cuáles; sin él, las marcadas en Configuración.
   const cuentas = elegirCuentas(leida.cuentas, request.nextUrl.searchParams.get("cuentas"));
-  const pdf = await generarPdfCotizacion(cotizacion, await leerLogo(), { validezDias, cuentas, empresa: await datosEmpresa() });
+  // El dibujo 3D de cada producto terminado. Si no se puede leer, el PDF sale sin él.
+  const vistas3d = await vistas3dDeCotizacion(token, request.nextUrl.origin).catch((e) => {
+    console.error("[cotizacion publica] vistas 3D:", e);
+    return {};
+  });
+  const pdf = await generarPdfCotizacion(cotizacion, await leerLogo(), {
+    validezDias,
+    cuentas,
+    empresa: await datosEmpresa(),
+    vistas3d,
+  });
   const nombre = nombreArchivoCotizacion(cotizacion, "pdf");
   const disposicion = request.nextUrl.searchParams.has("descargar") ? "attachment" : "inline";
 

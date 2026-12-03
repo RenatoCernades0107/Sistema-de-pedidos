@@ -26,6 +26,7 @@ export function TerminadoGuardadoVista({
   conPrecios,
   sinMaterial = false,
   imagenes = [],
+  vista3d = null,
 }: {
   terminado: TerminadoGuardado;
   cantidad: number;
@@ -37,6 +38,8 @@ export function TerminadoGuardadoVista({
   sinMaterial?: boolean;
   /** Fotos del producto, para verlas junto a la caja en 3D (después de ella). */
   imagenes?: { clave: string; nombre: string; contenido: React.ReactNode }[];
+  /** El modelo 3D del diseño del que sale el producto, sobre el carrusel. */
+  vista3d?: React.ReactNode;
 }) {
   const renglones = renglonesDeTerminado(t);
   const vistas = [
@@ -116,11 +119,12 @@ export function TerminadoGuardadoVista({
             </div>
           )}
         </div>
-        <Carrusel
-          diapositivas={vistas}
-          etiqueta={`Vistas de ${t.nombre}`}
-          className="bg-muted/30 order-first w-full shrink-0 border @xl:order-none @xl:w-60"
-        />
+        {(vista3d || vistas.length > 0) && (
+          <div className="order-first flex w-full shrink-0 flex-col gap-2 @xl:order-none @xl:w-60">
+            {vista3d}
+            <Carrusel diapositivas={vistas} etiqueta={`Vistas de ${t.nombre}`} className="bg-muted/30 w-full border" />
+          </div>
+        )}
       </div>
 
       {t.corte && (

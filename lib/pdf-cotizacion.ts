@@ -8,7 +8,7 @@
  * el × y el · entran; lo demás se cambia por un equivalente (`aWinAnsi`).
  */
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "pdf-lib";
+import { PDFDocument, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "pdf-lib";
 import { referenciaDe, sumaLineas, type Cotizacion } from "./cotizaciones";
 import { describirLinea, EMPRESA } from "./compartir";
 import { fechaCompleta, money } from "./formato";
@@ -21,6 +21,14 @@ type ParaPdf = Pick<
   Cotizacion,
   "id" | "odooOrderName" | "cliente" | "creadoEn" | "lineas" | "montoTotal" | "montoSinImpuestos" | "montoImpuestos"
 >;
+
+/** El modelo 3D que se le comparte al cliente de un producto terminado, por la posición de su línea. */
+export interface Vista3dPdf {
+  /** El enlace público (`/ver-diseno/<token>`). */
+  url: string;
+  /** La foto PNG del modelo, si el diseño la tiene. */
+  imagenPng?: Uint8Array | null;
+}
 
 /* ── Texto que la fuente sabe escribir ─────────────────────────────────────── */
 
@@ -107,7 +115,14 @@ export async function generarPdfCotizacion(
     validezDias = VALIDEZ_POR_DEFECTO,
     cuentas = [],
     empresa,
-  }: { validezDias?: number; cuentas?: CuentaParaPdf[]; empresa?: Partial<ConfigEmpresa> } = {},
+    vistas3d = {},
+  }: {
+    validezDias?: number;
+    cuentas?: CuentaParaPdf[];
+    empresa?: Partial<ConfigEmpresa>;
+    /** Por `posicion` de la línea: su dibujo 3D y el enlace para verlo girar. */
+    vistas3d?: Record<number, Vista3dPdf>;
+  } = {},
 ): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const referencia = referenciaDe(c);
@@ -213,11 +228,40 @@ export async function generarPdfCotizacion(
 
   cabeceraTabla();
 
+  /** Un enlace que se pulsa en el visor de PDF. */
+  const enlazar = (url: string, x: number, yy: number, ancho: number, alto: number) => {
+    const anotacion = pdf.context.register(
+      pdf.context.obj({
+        Type: "Annot",
+        Subtype: "Link",
+        Rect: [x, yy, x + ancho, yy + alto],
+        Border: [0, 0, 0],
+        A: { Type: "Action", S: "URI", URI: PDFString.of(url) },
+      }),
+    );
+    pagina.node.addAnnot(anotacion);
+  };
+
+  /** Las fotos de cada línea, ya incrustadas una sola vez. */
+  const fotos3d = new Map<number, PDFImage>();
+  for (const [posicion, v] of Object.entries(vistas3d)) {
+    if (!v.imagenPng) continue;
+    try {
+      fotos3d.set(Number(posicion), await pdf.embedPng(v.imagenPng));
+    } catch {
+      // Sin la foto, el enlace igual sirve.
+    }
+  }
+  const ALTO_FOTO = 72;
+
   c.lineas.forEach((l, i) => {
     const { titulo, detalle, cantidad } = describirLinea(l);
     const rTitulo = partirEnRenglones(titulo, negrita, 10, ANCHO_DESC);
     const rDetalle = detalle ? partirEnRenglones(detalle, normal, 8.5, ANCHO_DESC) : [];
-    const alto = rTitulo.length * 13 + rDetalle.length * 11 + 10;
+    const vista3d = l.terminado ? vistas3d[l.posicion] : undefined;
+    const foto3d = vista3d ? fotos3d.get(l.posicion) : undefined;
+    const alto3d = vista3d ? (foto3d ? ALTO_FOTO + 8 : 26) : 0;
+    const alto = rTitulo.length * 13 + rDetalle.length * 11 + 10 + alto3d;
 
     if (y - alto < MARGEN + 40) nuevaPagina();
 
@@ -235,6 +279,26 @@ export async function generarPdfCotizacion(
     for (const r of rDetalle) {
       escribir(r, COL.desc, y + 1, { tamano: 8.5, color: GRIS });
       y -= 11;
+    }
+    if (vista3d) {
+      // El dibujo 3D del producto: lo que se le cotiza, y el enlace para girarlo.
+      const x = COL.desc;
+      const altoImg = foto3d ? ALTO_FOTO : 0;
+      const anchoImg = foto3d ? (foto3d.width * ALTO_FOTO) / foto3d.height : 0;
+      if (foto3d) {
+        pagina.drawRectangle({ x, y: y - altoImg + 4, width: anchoImg, height: altoImg, borderColor: LINEA, borderWidth: 0.75 });
+        pagina.drawImage(foto3d, { x, y: y - altoImg + 4, width: anchoImg, height: altoImg });
+      }
+      const xt = x + (foto3d ? anchoImg + 10 : 0);
+      const yt = foto3d ? y - altoImg / 2 + 14 : y;
+      escribir("Vista 3D del producto", xt, yt, { fuente: negrita, tamano: 8.5, color: AZUL });
+      escribir("Abre el enlace para girarlo y acercarlo:", xt, yt - 11, { tamano: 8, color: GRIS });
+      const anchoEnlace = COL.cant - xt - 8;
+      const renglonesUrl = partirEnRenglones(vista3d.url.replace(/^https?:\/\//, ""), normal, 7.5, anchoEnlace);
+      renglonesUrl.forEach((r, k) => escribir(r, xt, yt - 22 - k * 9, { tamano: 7.5, color: AZUL }));
+      const bajo = Math.min(foto3d ? y - altoImg + 4 : y, yt - 22 - (renglonesUrl.length - 1) * 9 - 3);
+      enlazar(vista3d.url, x, bajo, xt - x + anchoEnlace, y + 8 - bajo);
+      y = bajo - 4;
     }
     y = Math.min(y, arriba - 13) - 6;
     raya(y + 2);
