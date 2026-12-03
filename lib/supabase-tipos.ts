@@ -2763,6 +2763,7 @@ export type Database = {
           monto: number
           nota: string | null
           odoo_pago_id: number | null
+          operacion: string | null
           pedido_id: string
           registrado_por: string | null
         }
@@ -2775,6 +2776,7 @@ export type Database = {
           monto: number
           nota?: string | null
           odoo_pago_id?: number | null
+          operacion?: string | null
           pedido_id: string
           registrado_por?: string | null
         }
@@ -2787,6 +2789,7 @@ export type Database = {
           metodo?: Database["public"]["Enums"]["metodo_pago"]
           monto?: number
           nota?: string | null
+          operacion?: string | null
           pedido_id?: string
           registrado_por?: string | null
         }
@@ -4043,6 +4046,7 @@ export type Database = {
           cuenta_bancaria_id: string | null
           error_odoo: string | null
           odoo_pago_id: number | null
+          operacion: string | null
           fecha: string | null
           id: string | null
           metodo: Database["public"]["Enums"]["metodo_pago"] | null
@@ -4648,6 +4652,7 @@ export type Database = {
           p_nombre_persona_recoge?: string
           p_notas_entrega?: string
           p_numero_documento?: string
+          p_operacion_abono?: string
           p_observaciones?: string
           p_observaciones_envio?: string
           p_plazo_credito_dias?: number

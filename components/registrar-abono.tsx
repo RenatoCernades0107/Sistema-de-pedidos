@@ -45,11 +45,11 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
   const form = useForm<Campos>({
     resolver: zodResolver(esquema),
     mode: "onTouched",
-    defaultValues: { monto: "" as unknown as number, metodo: "efectivo", cuentaId: null },
+    defaultValues: { monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "" },
   });
 
   const abrir = (v: boolean) => {
-    if (v) form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null });
+    if (v) form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "" });
     setAbierto(v);
   };
 
@@ -60,6 +60,7 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
       Number(v.monto),
       v.metodo as MetodoPago,
       cuenta ? { id: cuenta.id, titulo: tituloCuentaCobro(cuenta) } : null,
+      v.metodo === "transferencia" ? v.operacion : null,
     );
     if (resultado.ok) setAbierto(false);
   });
@@ -160,6 +161,23 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
               error={form.formState.errors.cuentaId?.message}
               opcional={!pideCuenta(form.watch("metodo") as MetodoPago)}
             />
+          )}
+
+          {form.watch("metodo") === "transferencia" && (
+            <Campo
+              label="N.º de operación o referencia"
+              error={form.formState.errors.operacion?.message}
+              ayuda="Opcional. Si el banco no da número (BBVA), escribe el banco. Va a las observaciones de la factura."
+            >
+              <Input
+                type="text"
+                maxLength={40}
+                autoComplete="off"
+                placeholder="Ej. 123456 o BBVA"
+                aria-invalid={!!form.formState.errors.operacion}
+                {...form.register("operacion")}
+              />
+            </Campo>
           )}
 
           <DialogFooter>

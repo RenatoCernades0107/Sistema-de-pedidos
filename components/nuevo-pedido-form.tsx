@@ -507,6 +507,7 @@ export function NuevoPedidoForm({
           abonoInicial: v.tipoPago === "credito" ? 0 : Number(v.abono ?? 0),
           metodoPago: v.metodoPago,
           cuentaAbono: v.metodoPago === "efectivo" ? null : v.cuentaAbono || null,
+          operacionAbono: v.metodoPago === "transferencia" ? v.operacionAbono || null : null,
           // El responsable es del taller: si lo atiende la tienda, no hay.
           responsableId: v.ubicacion === "taller" ? v.responsableId || null : null,
           notasEntrega: v.notasEntrega || null,
@@ -1212,6 +1213,25 @@ export function NuevoPedidoForm({
                 error={form.formState.errors.cuentaAbono?.message}
                 opcional={!pideCuenta(form.watch("metodoPago"))}
               />
+            </div>
+          )}
+          {cobraAhora && form.watch("metodoPago") === "transferencia" && (
+            <div className="max-w-md">
+              <Campo
+                label="N.º de operación o referencia"
+                ayuda="Opcional. Si el banco no da número (BBVA), escribe el banco."
+                error={form.formState.errors.operacionAbono?.message}
+              >
+                <Input
+                  type="text"
+                  maxLength={40}
+                  autoComplete="off"
+                  placeholder="Ej. 123456 o BBVA"
+                  className="bg-card"
+                  aria-invalid={!!form.formState.errors.operacionAbono}
+                  {...form.register("operacionAbono")}
+                />
+              </Campo>
             </div>
           )}
         </Seccion>

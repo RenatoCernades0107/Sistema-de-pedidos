@@ -49,6 +49,7 @@ interface Store {
     monto: number,
     metodo: MetodoPago,
     cuenta?: { id: string; titulo: string } | null,
+    operacion?: string | null,
   ) => Promise<Resultado>;
   editarDatos: (codigo: string, cambios: DatosEditables) => Promise<Resultado>;
   editarEnvio: (codigo: string, cambios: DatosEnvio) => Promise<Resultado>;
@@ -262,7 +263,13 @@ export function StoreProvider({
   );
 
   const registrarAbono = useCallback(
-    (codigo: string, monto: number, metodo: MetodoPago, cuenta?: { id: string; titulo: string } | null) => {
+    (
+      codigo: string,
+      monto: number,
+      metodo: MetodoPago,
+      cuenta?: { id: string; titulo: string } | null,
+      operacion?: string | null,
+    ) => {
       const actual = buscar(codigo);
       if (!actual) return Promise.resolve(sinCambios());
 
@@ -281,13 +288,14 @@ export function StoreProvider({
                 metodo,
                 usuario,
                 cuenta: cuenta?.titulo ?? null,
+                operacion: metodo === "transferencia" ? operacion?.trim() || null : null,
                 enOdoo: false,
                 errorOdoo: null,
               },
             ],
           },
         },
-        () => acciones.registrarAbono({ codigo, monto, metodo, cuentaId: cuenta?.id ?? null }),
+        () => acciones.registrarAbono({ codigo, monto, metodo, cuentaId: cuenta?.id ?? null, operacion: operacion ?? null }),
         (r) => {
           toast.success(`Abono de ${soles(monto)} registrado`, {
             description:

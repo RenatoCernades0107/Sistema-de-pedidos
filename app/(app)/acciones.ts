@@ -251,6 +251,7 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     p_indicaciones_lineas: indicacionesLineas,
     p_notas_entrega: sinValor(v.notasEntrega),
     p_cuenta_bancaria_id: sinValor(v.metodoPago === "efectivo" ? null : v.cuentaAbono),
+    p_operacion_abono: sinValor(v.metodoPago === "transferencia" ? v.operacionAbono : null),
   });
 
   if (error) {
@@ -584,7 +585,7 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
 
   const datos = esquemaAbono.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
-  const { codigo, monto, metodo, cuentaId } = datos.data;
+  const { codigo, monto, metodo, cuentaId, operacion } = datos.data;
 
   const pedidoId = await idDePedido(codigo);
   if (!pedidoId) return fallo(ERROR_SIN_FILAS);
@@ -596,6 +597,7 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
     metodo,
     registrado_por: perfil.id,
     cuenta_bancaria_id: metodo === "efectivo" ? null : cuentaId,
+    operacion: metodo === "transferencia" ? operacion : null,
   });
 
   if (error) return fallo(mensajeDeError(error));
@@ -610,8 +612,8 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
 /* ── Comprobante en Odoo ────────────────────────────────────────────────────── */
 
 /**
- * Emite en Odoo la factura o boleta del pedido, con su plazo, banco y número de
- * operación. El número que da Odoo queda como comprobante del pedido. Se puede
+ * Emite en Odoo la factura o boleta del pedido, con su plazo. Las
+ * operaciones de los abonos van a las observaciones de la factura. El número que da Odoo queda como comprobante del pedido. Se puede
  * repetir: si ya está facturado, devuelve la misma factura.
  */
 export async function emitirComprobante(

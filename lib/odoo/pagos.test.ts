@@ -64,7 +64,7 @@ async function boleta() {
     lineas: [{ productoId: 10, nombreProducto: "PLANCHA", codigo: null, cantidad: 2, precioUnitario: 100, descripcion: null }],
   });
   await confirmarPedidoDeVenta(v.orderId);
-  const f = await emitirFactura({ orderId: v.orderId, tipo: "boleta", plazoDias: 0, banco: null, operacion: null });
+  const f = await emitirFactura({ orderId: v.orderId, tipo: "boleta", plazoDias: 0 });
   return f.id;
 }
 

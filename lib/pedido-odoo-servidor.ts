@@ -202,8 +202,6 @@ export interface PedidoParaFacturar {
   codigo: string;
   tipo: TipoComprobanteOdoo;
   plazoDias: number | null;
-  banco: string | null;
-  operacion: string | null;
 }
 
 /**
@@ -242,8 +240,6 @@ export async function facturarPedido(
         orderId: odoo.orderId,
         tipo: datos.tipo,
         plazoDias: datos.plazoDias,
-        banco: datos.banco,
-        operacion: datos.operacion,
       });
       resultado = { ok: true, id: f.id, nombre: f.nombre, direccionRellenada: f.direccionRellenada ?? false };
     } catch (e) {
@@ -256,8 +252,6 @@ export async function facturarPedido(
     p_codigo: datos.codigo,
     p_factura_id: resultado.ok ? resultado.id : (null as unknown as number),
     p_nombre: resultado.ok ? resultado.nombre : (null as unknown as string),
-    p_banco: datos.banco ?? undefined,
-    p_operacion: datos.operacion ?? undefined,
     p_error: resultado.ok ? undefined : resultado.error,
   });
   if (error && resultado.ok) {
