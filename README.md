@@ -483,4 +483,6 @@ select vault.create_secret('https://<tu-dominio>/api/whatsapp/pendientes', 'url_
 select vault.create_secret('<el mismo valor que AGENTE_WA_SECRETO>',        'clave_whatsapp_pendientes');
 ```
 
+Tiempos máximos (`limites` en `lib/agente-whatsapp/whatsapp-servidor.ts`): si una respuesta se cuelga, la conversación pasa a "necesita atención" antes de que Vercel corte la función a los 300 s, y el log dice en qué paso fue (`[whatsapp] tiempo agotado al …`). Los errores de las pantallas "no se pudo mostrar" quedan en el log como `[vista]`.
+
 Prueba SQL: `npx supabase db query --linked -f supabase/tests/agente_whatsapp_agrupar.sql`.
