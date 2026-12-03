@@ -33,6 +33,8 @@ import {
 const MAX_PAGINAS = 300;
 /** Como mucho, por documento: un catálogo enorme no debe llenar la base. */
 const MAX_FRAGMENTOS = 2000;
+/** Lo que espera a cada modelo de embeddings al buscar, con el cliente esperando. */
+const MAX_MS_VECTOR_CONSULTA = 15_000;
 /** Un PDF escaneado más grande que esto no se manda a transcribir. */
 const MAX_BYTES_TRANSCRIBIR = 15 * 1024 * 1024;
 /** Si un PDF trae menos texto que esto, se considera escaneado. */
@@ -127,13 +129,16 @@ export async function enlacesDeDocumentos(ids: string[], segundos = 3600): Promi
  */
 export async function vectorizar(
   textos: string[],
+  /** Por modelo. Sin definir al indexar un documento, que puede tardar. */
+  tiempoMaximoMs?: number,
 ): Promise<{ vectores: number[][]; modelo: string } | { vectores: null; error: string }> {
   if (!agenteConfigurado()) return { vectores: null, error: "falta la clave del agente" };
   const { clave } = perfilDelAgente();
   const errores: string[] = [];
   for (const modelo of modelosDeEmbeddings()) {
     try {
-      const vectores = await crearEmbeddings(textos, { clave, modelo, dimensiones: DIMENSIONES_EMBEDDING });
+      const senal = tiempoMaximoMs ? AbortSignal.timeout(tiempoMaximoMs) : undefined;
+      const vectores = await crearEmbeddings(textos, { clave, modelo, dimensiones: DIMENSIONES_EMBEDDING, senal });
       return { vectores, modelo };
     } catch (e) {
       const mensaje = e instanceof Error ? e.message : String(e);
@@ -333,7 +338,7 @@ export function fragmentosDeFilas(filas: FilaFragmento[]): FragmentoEncontrado[]
 
 /** El vector de la consulta (si algún modelo responde), para pasarlo a la búsqueda. */
 export async function vectorDeConsulta(consulta: string): Promise<{ p_embedding: string | null; p_modelo: string | null }> {
-  const vector = await vectorizar([consulta.slice(0, 2000)]);
+  const vector = await vectorizar([consulta.slice(0, 2000)], MAX_MS_VECTOR_CONSULTA);
   return vector.vectores
     ? { p_embedding: JSON.stringify(vector.vectores[0]), p_modelo: vector.modelo }
     : { p_embedding: null, p_modelo: null };

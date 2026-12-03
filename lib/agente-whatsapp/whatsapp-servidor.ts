@@ -16,6 +16,8 @@
  *      WhatsApp. Si el agente derivó, no manda nada.
  *   5. Si algo falla (el modelo, el envío), la conversación pasa a "necesita
  *      atención": que la vea una persona antes que dejar al cliente sin respuesta.
+ *      Lo mismo si algo se cuelga: hay tiempos máximos (`limites`) para llegar
+ *      antes de que la plataforma mate la función sin avisar a nadie.
  */
 
 import { clienteServidor } from "@/lib/supabase-servidor";
@@ -125,6 +127,31 @@ export function contextoWhatsapp(supabase: Supabase, clave: string) {
   return { contexto, datos, archivos };
 }
 
+/* ── Los tiempos máximos ─────────────────────────────────────────────────────── */
+
+/** En un objeto para que las pruebas no esperen de verdad. */
+export const limites = {
+  /**
+   * Desde que empieza el lote, esperas incluidas. Por debajo del `maxDuration`
+   * (300 s) de las rutas: queda margen para pedir atención.
+   */
+  totalMs: 270_000,
+  /** Lo que puede tardar una respuesta. Menos que el candado de la base (3 min): si no, la reclamaría otra función. */
+  respuestaMs: 170_000,
+  /** Bajar un archivo de Kapso. */
+  descargaMs: 20_000,
+};
+
+/** La promesa, o el motivo del aborto si la señal salta antes (aunque la promesa no la escuche). */
+function antesDe<T>(promesa: Promise<T>, senal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolver, rechazar) => {
+    const cortar = () => rechazar(senal.reason);
+    if (senal.aborted) cortar();
+    else senal.addEventListener("abort", cortar, { once: true });
+    promesa.then(resolver, rechazar).finally(() => senal.removeEventListener("abort", cortar));
+  });
+}
+
 /* ── Los archivos del cliente ────────────────────────────────────────────────── */
 
 /** Baja un archivo de Kapso (con su clave). */
@@ -132,6 +159,8 @@ async function bajarDeKapso(url: string): Promise<Buffer> {
   const respuesta = await fetch(url, {
     headers: { "X-API-Key": process.env.KAPSO_API_KEY?.trim() ?? "" },
     cache: "no-store",
+    // Cubre también la lectura del cuerpo.
+    signal: AbortSignal.timeout(limites.descargaMs),
   });
   if (!respuesta.ok) throw new Error(`Kapso respondió ${respuesta.status} al bajar un archivo`);
   const bytes = Buffer.from(await respuesta.arrayBuffer());
@@ -193,6 +222,8 @@ interface DatosRespuesta {
   anuncio: unknown;
   /** El token con el que se reclamó la respuesta: si cambió al guardar, llegó otro mensaje. */
   token?: string | null;
+  /** La hora (ms) a la que hay que haber terminado: ver `limites.totalMs`. */
+  vence: number;
 }
 
 async function liberar(supabase: Supabase, clave: string, conversacion: string) {
@@ -219,7 +250,35 @@ function turnosDe(filas: NonNullable<Awaited<ReturnType<typeof leerHistorial>>["
   });
 }
 
+/**
+ * Hace responder al agente sin pasarse del tiempo. Si algo se cuelga (el modelo,
+ * una descarga, la base, el envío), la conversación pasa a una persona y queda en
+ * el log en qué paso fue.
+ */
 async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
+  const corte = new AbortController();
+  const plazo = Math.max(0, Math.min(limites.respuestaMs, c.vence - Date.now()));
+  const reloj = setTimeout(() => corte.abort(), plazo);
+  let paso = "empezar";
+  try {
+    await antesDe(contestar(supabase, clave, c, corte.signal, (p) => (paso = p)), corte.signal);
+  } catch (e) {
+    if (!corte.signal.aborted) throw e;
+    log(`tiempo agotado al ${paso} (${Math.round(plazo / 1000)} s)`, c.conversacion);
+    await pedirAtencion(supabase, clave, c.conversacion, `el agente tardó demasiado: se colgó al ${paso}`);
+  } finally {
+    clearTimeout(reloj);
+  }
+}
+
+/** La respuesta en sí. Con `senal` abortada ya no guarda ni envía: de eso se encargó `responder`. */
+async function contestar(
+  supabase: Supabase,
+  clave: string,
+  c: DatosRespuesta,
+  senal: AbortSignal,
+  enPaso: (paso: string) => void,
+) {
   if (!agenteConfigurado()) return pedirAtencion(supabase, clave, c.conversacion, "el agente no está configurado");
   const whatsapp = clienteWhatsApp();
   if (!whatsapp) return pedirAtencion(supabase, clave, c.conversacion, "falta la clave de Kapso (KAPSO_API_KEY)");
@@ -231,6 +290,7 @@ async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
       .catch((e: unknown) => log("marcar leído", e instanceof Error ? e.message : e));
   }
 
+  enPaso("leer la conversación");
   const { filas, error } = await leerHistorial(supabase, clave, c.conversacion);
   if (error) return pedirAtencion(supabase, clave, c.conversacion, `no se pudo leer la conversación: ${error.message}`);
 
@@ -239,6 +299,7 @@ async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
   // Los archivos más recientes del cliente van enteros (imagen o PDF).
   const medios = (filas ?? []).flatMap((f) => (leerRol(f.rol) === "cliente" ? leerAdjuntosWhatsapp(f.adjuntos) : []));
   const recientes = medios.slice(-ADJUNTOS_ENTEROS);
+  enPaso("abrir los archivos del cliente");
   const partes = new Map<string, ParteLlm[] | undefined>(
     await Promise.all(recientes.map(async (a) => [a.url, await partesDeMedio(a)] as const)),
   );
@@ -246,8 +307,12 @@ async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
   const { contexto, datos, archivos } = contextoWhatsapp(supabase, clave);
   let respuesta;
   try {
+    enPaso("leer los datos del agente");
     const d = await datos();
+    if (senal.aborted) return;
+    enPaso("pensar la respuesta (modelo y consultas)");
     respuesta = await responderMensaje({
+      senal,
       historial,
       anuncio: leerAnuncio(c.anuncio),
       ajustes: leerAjustesAgente(d.ajustes),
@@ -257,12 +322,15 @@ async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
       partesDe: (a) => partes.get(a.ruta),
     });
   } catch (e) {
+    if (senal.aborted) return;
     log("responder", e);
     return pedirAtencion(supabase, clave, c.conversacion, `el agente falló: ${e instanceof Error ? e.message : "error"}`);
   }
 
   const textos = respuesta.mensajes.flatMap((m) => (m.tipo === "texto" ? [m.texto] : []));
   const enviados = respuesta.mensajes.flatMap((m) => (m.tipo === "archivo" ? [{ ...m.adjunto, texto: m.texto }] : []));
+  if (senal.aborted) return;
+  enPaso("guardar la respuesta");
   const { data: puede, error: errorGuardar } = await supabase.rpc("wa_guardar_respuesta", {
     p_clave: clave,
     p_conversacion: c.conversacion,
@@ -280,8 +348,9 @@ async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
   // Un asesor la tomó mientras el agente pensaba, llegó otro mensaje del cliente
   // (esa respuesta ya quedó vieja y la dará quien tenga el token nuevo), o el
   // agente derivó: no se manda nada.
-  if (!puede || respuesta.mensajes.length === 0) return;
+  if (!puede || respuesta.mensajes.length === 0 || senal.aborted) return;
 
+  enPaso("enviar por WhatsApp (puede haber llegado en parte)");
   try {
     const rutas = new Map((await archivos()).map((a) => [a.documentoId, a.ruta]));
     const aFirmar = enviados.flatMap((a) => (rutas.has(a.documentoId) ? [rutas.get(a.documentoId)!] : []));
@@ -293,6 +362,7 @@ async function responder(supabase: Supabase, clave: string, c: DatosRespuesta) {
     }
     await enviarRespuesta(whatsapp, { phoneNumberId: c.phoneNumberId, to: c.telefono }, respuesta.mensajes, enlaces);
   } catch (e) {
+    if (senal.aborted) return;
     log("enviar", e);
     await pedirAtencion(
       supabase,
@@ -378,6 +448,7 @@ export async function procesarPendientes(): Promise<number> {
     return 0;
   }
   try {
+    const vence = Date.now() + limites.totalMs;
     const supabase = await clienteServidor();
     const { data, error } = await supabase.rpc("wa_pendientes", { p_clave: clave });
     if (error) {
@@ -398,6 +469,7 @@ export async function procesarPendientes(): Promise<number> {
             ultimoWamid: "",
             anuncio: p.anuncio,
             token: p.token,
+            vence,
           });
         } catch (e) {
           log("pendiente", e);
@@ -418,6 +490,7 @@ export async function procesarEventos(eventos: EventoWhatsapp[]): Promise<void> 
   if (eventos.length === 0) return;
   const clave = claveDelAgente();
   if (!clave) return log(AGENTE_SIN_SECRETO);
+  const vence = Date.now() + limites.totalMs;
   const supabase = await clienteServidor();
 
   // Por conversación, en orden; conversaciones distintas, en paralelo.
@@ -462,6 +535,7 @@ export async function procesarEventos(eventos: EventoWhatsapp[]): Promise<void> 
             telefono: nuevoDelCliente.telefono,
             ultimoWamid: nuevoDelCliente.wamid,
             anuncio: ultimo.anuncio,
+            vence,
           });
         }
       } catch (e) {
