@@ -1,4 +1,5 @@
 import { filaDe } from "@/lib/cortes/calcular";
+import { formaEnPanel, type FormaPieza, type Pt } from "@/lib/cortes/figuras";
 import type { Cobro } from "@/lib/cortes/cobro";
 import type { CorteManual } from "@/lib/cortes/metros";
 import type { Panel } from "@/lib/cortes/optimizador";
@@ -35,6 +36,7 @@ export function PlanoCorte({
   compacto = false,
   cotas = false,
   cortes,
+  formas,
 }: {
   plancha: PlanchaDibujable;
   /**
@@ -45,6 +47,11 @@ export function PlanoCorte({
   cotas?: boolean;
   /** Los cortes de cutter, en orden. Solo en corte manual. */
   cortes?: CorteManual[];
+  /**
+   * La figura de cada pieza del pedido, por fila (la 1 en el índice 0). Una
+   * pieza con figura se dibuja con su contorno dentro de su rectángulo.
+   */
+  formas?: (FormaPieza | undefined)[];
   /** Para lectores de pantalla y para el `<title>` del dibujo. */
   titulo: string;
   className?: string;
@@ -87,6 +94,8 @@ export function PlanoCorte({
 
       {p.paneles.map((panel, i) => {
         const { x, y, w, h } = caja(panel);
+        const forma = panel.libre ? undefined : formas?.[filaDe(panel.piezaId ?? "") - 1];
+        const figura = forma ? figuraEnPlano(forma, panel, punto) : null;
         const medida = `${n(panel.x2 - panel.x1)}×${n(panel.y2 - panel.y1)}`;
 
         if (!panel.libre && conCotas) {
@@ -100,18 +109,39 @@ export function PlanoCorte({
           const xNumero = baja ? x + pad * 2 + cotaPieza + anchoTexto(filaDe(panel.piezaId ?? ""), fsNumero) / 2 + pad : x + w / 2;
           return (
             <g key={i}>
-              <rect
-                x={x}
-                y={y}
-                width={w}
-                height={h}
-                className="fill-primary/15 stroke-primary/70"
-                strokeWidth={trazo}
-              />
+              {figura ? (
+                <>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={w}
+                    height={h}
+                    className="fill-none stroke-primary/35"
+                    strokeWidth={trazo / 2}
+                    strokeDasharray={`${trazo * 3} ${trazo * 2}`}
+                  />
+                  <path
+                    d={figura.d}
+                    fillRule="evenodd"
+                    className="fill-primary/20 stroke-primary/80"
+                    strokeWidth={trazo}
+                    strokeLinejoin="round"
+                  />
+                </>
+              ) : (
+                <rect
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  className="fill-primary/15 stroke-primary/70"
+                  strokeWidth={trazo}
+                />
+              )}
               {cabeNumero && (
                 <text
-                  x={xNumero}
-                  y={baja ? y + h / 2 : y + h / 2 + pad}
+                  x={figura && !baja ? figura.centro.x : xNumero}
+                  y={figura && !baja ? figura.centro.y : baja ? y + h / 2 : y + h / 2 + pad}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fontSize={fsNumero}
@@ -138,18 +168,39 @@ export function PlanoCorte({
           const cabeMedida = w > letra * 5.5 && h > letra * 2.8;
           return (
             <g key={i}>
-              <rect
-                x={x}
-                y={y}
-                width={w}
-                height={h}
-                className="fill-primary/15 stroke-primary/70"
-                strokeWidth={trazo}
-              />
+              {figura ? (
+                <>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={w}
+                    height={h}
+                    className="fill-none stroke-primary/35"
+                    strokeWidth={trazo / 2}
+                    strokeDasharray={`${trazo * 3} ${trazo * 2}`}
+                  />
+                  <path
+                    d={figura.d}
+                    fillRule="evenodd"
+                    className="fill-primary/20 stroke-primary/80"
+                    strokeWidth={trazo}
+                    strokeLinejoin="round"
+                  />
+                </>
+              ) : (
+                <rect
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  className="fill-primary/15 stroke-primary/70"
+                  strokeWidth={trazo}
+                />
+              )}
               {!compacto && cabeNumero && (
                 <text
-                  x={x + w / 2}
-                  y={y + h / 2 - (cabeMedida ? letra * 0.35 : 0)}
+                  x={figura ? figura.centro.x : x + w / 2}
+                  y={(figura ? figura.centro.y : y + h / 2) - (cabeMedida ? letra * 0.35 : 0)}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fontSize={letra * 1.15}
@@ -160,8 +211,8 @@ export function PlanoCorte({
               )}
               {!compacto && cabeMedida && (
                 <text
-                  x={x + w / 2}
-                  y={y + h / 2 + letra * 0.95}
+                  x={figura ? figura.centro.x : x + w / 2}
+                  y={(figura ? figura.centro.y : y + h / 2) + letra * 0.95}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fontSize={letra * 0.8}
@@ -254,6 +305,23 @@ export function PlanoCorte({
       )}
     </svg>
   );
+}
+
+/** Una figura en el dibujo: su `path` y dónde va su número. `punto` gira lo que gire la plancha. */
+function figuraEnPlano(
+  forma: FormaPieza,
+  panel: Panel,
+  punto: (x: number, y: number) => { x: number; y: number },
+) {
+  const f = formaEnPanel(forma, panel);
+  const uno = (pts: Pt[]) =>
+    `M${pts
+      .map(([a, b]) => {
+        const q = punto(a, b);
+        return `${+q.x.toFixed(3)},${+q.y.toFixed(3)}`;
+      })
+      .join("L")}Z`;
+  return { d: [f.contorno, ...f.agujeros].map(uno).join(""), centro: punto(f.centro[0], f.centro[1]) };
 }
 
 /** Lo que mide un texto de una línea, a ojo: sirve para saber si entra. */

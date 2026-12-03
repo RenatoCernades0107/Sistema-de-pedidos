@@ -7,12 +7,13 @@
 
 import { cache } from "react";
 import { clienteServidor } from "./supabase-servidor";
-import { calcularConSobrante, calcularCorte, calcularMezcla, type CalculoCorte } from "./cortes/calcular";
+import { calcularConSobrante, calcularCorte, calcularMezcla, type CalculoCorte, type PiezaPedida } from "./cortes/calcular";
 import { colorDe, type FormatoPlancha, type GrupoPlancha } from "./cortes/catalogo";
 import { leerConfigCortes, type ConfigCortes } from "./cortes/config";
 import { conPrecioFinal, precioMinimoCorte } from "./cortes/precio";
 import { guardarCorte, lugarDeCorte, resumenPiezas, tituloCorte, type CorteGuardado } from "./cortes/guardado";
 import type { NuevaLineaCorte } from "./esquemas";
+import { esRectanguloSimple, piezaDeForma, problemaForma } from "./cortes/figuras";
 import { productosPorCodigo } from "./odoo/catalogos";
 import { almacenDeLugar } from "./almacenes";
 import { cargarAlmacenes } from "./almacenes-servidor";
@@ -197,7 +198,21 @@ export async function prepararCorte(
   const lugar = lugarDeCorte(linea);
   const almacen = almacenDeLugar(await cargarAlmacenes(), lugar);
   const delAlmacen = grupo.sobrantesActivo && almacen ? contenedoresDe(await sobrantesDisponibles(grupo.id, almacen.id)) : [];
-  const entrada = { piezas: linea.piezas, espesorMm: grupo.espesorMm, modalidad: linea.modalidad, rotable: grupo.rotable };
+  // Una pieza con forma se rehace aquí: su caja, su contorno y sus inicios salen de la figura, no del navegador.
+  const piezas: PiezaPedida[] = [];
+  for (const [i, p] of linea.piezas.entries()) {
+    if (!p.forma) {
+      piezas.push(p);
+      continue;
+    }
+    if (linea.modalidad !== "laser" && !esRectanguloSimple(p.forma)) {
+      return fallo("Las piezas que no son rectángulos solo se cortan con láser.");
+    }
+    const problema = problemaForma(p.forma, grupo.espesorMm);
+    if (problema) return fallo(`Pieza ${i + 1}: ${problema}`);
+    piezas.push(piezaDeForma(p.forma, p.cantidad));
+  }
+  const entrada = { piezas, espesorMm: grupo.espesorMm, modalidad: linea.modalidad, rotable: grupo.rotable };
   const formatoCorte = { codigo: formato.codigo, ancho: formato.anchoCm, alto: formato.largoCm, precio: plancha.precio };
   const eleccion = linea.eleccion ?? null;
   let calculo: CalculoCorte;
@@ -262,7 +277,7 @@ export async function prepararCorte(
       modalidad: linea.modalidad,
       lugar,
       rotable: grupo.rotable,
-      piezas: linea.piezas,
+      piezas,
       servicio: { productoId: servicio.id, codigo: codigoServicio, nombre: servicio.nombre },
       sobrantes: grupo.sobrantesActivo,
       eleccion,

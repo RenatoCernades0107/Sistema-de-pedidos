@@ -3,6 +3,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { CalculoCorte } from "@/lib/cortes/calcular";
+import type { FormaPieza } from "@/lib/cortes/figuras";
 import { resumenCortes } from "@/lib/cortes/metros";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -16,9 +17,12 @@ import { LeyendaPlano, PlanoCorte } from "./plano-corte";
  */
 export function PlanosPaginados({
   planchas,
+  formas,
   className,
 }: {
   planchas: CalculoCorte["planchas"];
+  /** La figura de cada pieza del pedido (por fila), para dibujarla. */
+  formas?: (FormaPieza | undefined)[];
   className?: string;
 }) {
   const [pagina, setPagina] = useState(0);
@@ -70,7 +74,7 @@ export function PlanosPaginados({
       )}
 
       <figure className="flex flex-col gap-1.5">
-        <PlanoCorte plancha={p} cortes={p.cortes} titulo={`Plancha ${actual + 1} de ${total}`} />
+        <PlanoCorte plancha={p} cortes={p.cortes} formas={formas} titulo={`Plancha ${actual + 1} de ${total}`} />
         <figcaption className="text-muted-foreground text-xs">
           {p.origen.tipo === "sobrante" ? (
             <span className="text-foreground font-medium">Sobrante {p.origen.id} · </span>

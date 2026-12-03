@@ -13,6 +13,9 @@
  *   - Sin textos: los números de pieza van dibujados con trazos.
  *   - Las piezas salen a su medida: el contorno se corre medio kerf hacia afuera
  *     (ver `compensacion`).
+ *   - Una pieza con figura (círculo, anillo, triángulo…) se corta por su
+ *     contorno real, en tramos rectos cortos, con sus agujeros; el rectángulo
+ *     que la envuelve no se corta.
  *
  * Las capas:
  *
@@ -36,6 +39,7 @@
 import { filaDe } from "./calcular";
 import type { Cobro } from "./cobro";
 import type { Panel } from "./optimizador";
+import { desplazar, formaEnPanel, type FormaPieza, type Pt } from "./figuras";
 
 /** Lo que hace falta de una plancha: sirve la del corte y la de un producto terminado. */
 export interface PlanchaParaDxf {
@@ -172,7 +176,7 @@ export function compensacion(piezas: Caja[], kerf: number): number {
  *
  * `kerfCm` es el grosor del haz: ver `compensacion`.
  */
-export function lineasDePlancha(p: PlanchaParaDxf, kerfCm = 0): Linea[] {
+export function lineasDePlancha(p: PlanchaParaDxf, kerfCm = 0, formas: (FormaPieza | undefined)[] = []): Linea[] {
   const W = um(p.ancho);
   const H = um(p.alto);
   const lineas: Linea[] = [];
@@ -188,17 +192,44 @@ export function lineasDePlancha(p: PlanchaParaDxf, kerfCm = 0): Linea[] {
 
   const piezas = p.paneles
     .filter((x) => !x.libre)
-    .map((x) => ({ fila: filaDe(x.piezaId ?? ""), x1: um(x.x1), y1: um(x.y1), x2: um(x.x2), y2: um(x.y2) }));
+    .map((x) => {
+      const fila = filaDe(x.piezaId ?? "");
+      const forma = fila > 0 ? formas[fila - 1] : undefined;
+      return { fila, x1: um(x.x1), y1: um(x.y1), x2: um(x.x2), y2: um(x.y2), figura: forma ? formaEnPanel(forma, x) : null, forma };
+    });
   const c = compensacion(piezas, um(kerfCm));
   const corte = new Rectas();
+  const curvas: Linea[] = [];
   for (const x of piezas) {
+    if (x.figura) {
+      // El contorno medio kerf hacia afuera; los agujeros, medio kerf hacia adentro.
+      const cCm = c / UM_POR_CM;
+      const tramos = (pts: Pt[]) =>
+        pts.map((a, i): Linea => {
+          const b = pts[(i + 1) % pts.length];
+          return { capa: "CORTE", x1: um(a[0]), y1: um(a[1]), x2: um(b[0]), y2: um(b[1]) };
+        });
+      curvas.push(...tramos(desplazar(x.figura.contorno, cCm)));
+      for (const a of x.figura.agujeros) curvas.push(...tramos(desplazar(a, -cCm)));
+      continue;
+    }
     // Sin salirse de la plancha: lo que cae sobre el canto no se corta.
     corte.rectangulo(Math.max(0, x.x1 - c), Math.max(0, x.y1 - c), Math.min(W, x.x2 + c), Math.min(H, x.y2 + c));
   }
 
   // Grabado primero: con la pieza todavía sujeta a la plancha.
   for (const x of piezas) {
-    if (x.fila > 0) lineas.push(...numeroEnPieza(x.fila, x.x1, x.y1, x.x2, x.y2));
+    if (x.fila <= 0) continue;
+    if (!x.figura) {
+      lineas.push(...numeroEnPieza(x.fila, x.x1, x.y1, x.x2, x.y2));
+      continue;
+    }
+    // En una figura, el número va en una caja chica alrededor de su centro, y no
+    // donde caería en un agujero (el centro de un anillo, un orificio central).
+    if (x.forma?.figura === "anillo" || x.forma?.perforaciones?.patron === "centro-1") continue;
+    const [cx, cy] = x.figura.centro.map(um);
+    const media = Math.round(Math.min(x.x2 - x.x1, x.y2 - x.y1) * 0.22);
+    lineas.push(...numeroEnPieza(x.fila, cx - media, cy - media, cx + media, cy + media));
   }
 
   const emitir = (rectas: Rectas, capa: CapaDxf, quitar?: Rectas) => {
@@ -218,6 +249,7 @@ export function lineasDePlancha(p: PlanchaParaDxf, kerfCm = 0): Linea[] {
 
   // Lo que el primer corte ya hace, no se corta dos veces.
   emitir(corte, "CORTE", primero);
+  lineas.push(...curvas);
   emitir(primero, "PRIMER_CORTE");
 
   const borde = new Rectas();
@@ -305,7 +337,10 @@ const mm = (u: number) => String(+(u / 1000).toFixed(3));
  * la y hacia arriba como en todo CAD: la esquina de arriba a la izquierda del
  * plano en pantalla sigue arriba a la izquierda en RDWorks.
  */
-export function exportarDxf(planchas: PlanchaParaDxf[], { kerfCm = 0 }: { kerfCm?: number } = {}): string {
+export function exportarDxf(
+  planchas: PlanchaParaDxf[],
+  { kerfCm = 0, formas = [] }: { kerfCm?: number; /** La figura de cada fila del pedido (ver `lineasDePlancha`). */ formas?: (FormaPieza | undefined)[] } = {},
+): string {
   const salida: (string | number)[] = [];
   const par = (codigo: number, valor: string | number) => salida.push(codigo, valor);
 
@@ -316,7 +351,7 @@ export function exportarDxf(planchas: PlanchaParaDxf[], { kerfCm = 0 }: { kerfCm
   planchas.forEach((p, i) => {
     if (i > 0) ox += SEPARACION_MM * 1000;
     const H = um(p.alto);
-    for (const l of lineasDePlancha(p, kerfCm)) {
+    for (const l of lineasDePlancha(p, kerfCm, formas)) {
       // De arriba-abajo (optimizador) a abajo-arriba (DXF), y corrida a su sitio.
       entidades.push({ capa: l.capa, x1: ox + l.x1, y1: H - l.y1, x2: ox + l.x2, y2: H - l.y2 });
     }
