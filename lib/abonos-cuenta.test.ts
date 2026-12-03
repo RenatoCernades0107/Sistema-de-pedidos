@@ -6,8 +6,8 @@ import { mensajeDeError } from "./errores";
 import { esquemaAbono, esquemaFormAbono, esquemaRegistroPedido, pideCuenta } from "./esquemas";
 
 const cuentas: CuentaCobro[] = [
-  { id: "11111111-1111-4111-8111-111111111111", banco: "BCP", tipo: "corriente", moneda: "PEN", numero: "191-2401358040", recibeYapePlin: false },
-  { id: "22222222-2222-4222-8222-222222222222", banco: "BBVA", tipo: "corriente", moneda: "PEN", numero: "0011-0117-0100077724", recibeYapePlin: true },
+  { id: "11111111-1111-4111-8111-111111111111", banco: "BCP", tipo: "corriente", moneda: "PEN", numero: "191-2401358040", recibeYapePlin: false, recibeTarjeta: false },
+  { id: "22222222-2222-4222-8222-222222222222", banco: "BBVA", tipo: "corriente", moneda: "PEN", numero: "0011-0117-0100077724", recibeYapePlin: true, recibeTarjeta: true },
 ];
 
 describe("cuenta del abono", () => {
@@ -21,6 +21,11 @@ describe("cuenta del abono", () => {
   it("Yape / Plin sale con la cuenta de Configuración", () => {
     expect(cuentaPorDefecto(cuentas, "yape_plin")).toBe(cuentas[1].id);
     expect(cuentaPorDefecto(cuentas, "transferencia")).toBeNull();
+  });
+
+  it("Tarjeta sale con la cuenta de tarjeta de Configuración", () => {
+    expect(cuentaPorDefecto(cuentas, "tarjeta")).toBe(cuentas[1].id);
+    expect(cuentaPorDefecto([cuentas[0]], "tarjeta")).toBeNull();
   });
 
   it("una transferencia sin cuenta no pasa", () => {

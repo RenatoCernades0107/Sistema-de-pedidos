@@ -1943,6 +1943,7 @@ export type Database = {
           moneda: string
           numero: string
           recibe_yape_plin: boolean
+          recibe_tarjeta: boolean
           retirada_en: string | null
           retirada_por: string | null
           tipo: string
@@ -1958,6 +1959,7 @@ export type Database = {
           moneda: string
           numero: string
           recibe_yape_plin?: boolean
+          recibe_tarjeta?: boolean
           retirada_en?: string | null
           retirada_por?: string | null
           tipo: string
@@ -1973,6 +1975,7 @@ export type Database = {
           moneda?: string
           numero?: string
           recibe_yape_plin?: boolean
+          recibe_tarjeta?: boolean
           retirada_en?: string | null
           retirada_por?: string | null
           tipo?: string
@@ -4892,6 +4895,10 @@ export type Database = {
         Args: { clave: string; p_id: string }
         Returns: undefined
       }
+      cuenta_tarjeta: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
       cuenta_yape_plin: {
         Args: { p_id: string }
         Returns: undefined
@@ -4904,6 +4911,7 @@ export type Database = {
           moneda: string
           numero: string
           recibe_yape_plin: boolean
+          recibe_tarjeta: boolean
           tipo: string
         }[]
       }
