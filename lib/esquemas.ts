@@ -16,6 +16,7 @@
  */
 
 import { z } from "zod";
+import { esquemaForma } from "./cortes/figuras";
 import { admiteDecimales, type TipoPedido } from "./dominio";
 import { rucValido, soloDigitos, tipoDeDocumento } from "./busqueda-inteligente";
 import { PLANCHAS_MAXIMAS, hastaDosDecimales } from "./pedido-lineas";
@@ -652,6 +653,8 @@ export const esquemaLineaCorte = z.object({
         /** El contorno real y los inicios de corte de una forma que no es rectángulo (tienda online). */
         perimetroMm: z.number().finite().positive().max(1_000_000).optional(),
         inicios: z.number().int().min(1).max(500).optional(),
+        /** La figura de la pieza (círculo, anillo…): el servidor rehace con ella su caja y su contorno. */
+        forma: esquemaForma.optional(),
       }),
     )
     .min(1, "Un corte necesita al menos una pieza")

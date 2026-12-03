@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Loader2, Plus, Trash2, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import type { RespuestaPrecios } from "@/app/api/cortes/precios/route";
 import {
   MODALIDADES,
@@ -16,6 +16,8 @@ import { colorDe, type GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { ConfigCortes } from "@/lib/cortes/config";
 import { LUGARES_CORTE, lugarDeCorte, planchasPorFormato, planchasTexto, type LugarCorte } from "@/lib/cortes/guardado";
 import { contenedoresDe } from "@/lib/sobrantes";
+import { problemaForma } from "@/lib/cortes/figuras";
+import { FILA_VACIA, filaCompleta, filaRectangular, piezaDeFila, type FilaPieza } from "@/lib/cortes/filas-piezas";
 import { corteCambiado, estadoInicialCorte, type BorradorCorte } from "@/lib/borradores-editores";
 import { money } from "@/lib/formato";
 import type { LineaCorte } from "@/lib/lineas-cotizacion";
@@ -31,32 +33,37 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { useCerrarConAviso } from "@/components/ui/confirmar-descarte";
 import { OpcionesPlancha, faltantesDeStock, useStock, type OpcionSobrante } from "./opciones-plancha";
 import { SelectorMaterialPasos } from "./selector-material-pasos";
 import { PlanosPaginados } from "./planos-paginados";
+import { FilaPiezaCorte } from "./fila-pieza";
 
 type CorteNuevo = Omit<LineaCorte, "tipo" | "clave"> & { clave?: string };
 
-interface FilaPieza {
-  ancho: string;
-  alto: string;
-  cantidad: string;
-}
-
-const FILA_VACIA: FilaPieza = { ancho: "", alto: "", cantidad: "" };
-
-const aNumero = (t: string) => {
-  const n = Number(t.replace(",", "."));
-  return Number.isFinite(n) ? n : NaN;
-};
-
-/** Las filas que ya son una pieza: con sus tres números. */
-function piezasDe(filas: FilaPieza[]): PiezaPedida[] {
-  return filas
-    .map((f) => ({ ancho: aNumero(f.ancho), alto: aNumero(f.alto), cantidad: Math.floor(aNumero(f.cantidad)) }))
-    .filter((p) => p.ancho > 0 && p.alto > 0 && p.cantidad > 0);
+/**
+ * Las filas que ya son una pieza (con sus medidas y su cantidad) y, por fila, lo
+ * que impide cortarla: una figura imposible, o una que no sea rectángulo en un
+ * corte manual. Las filas con problema no entran al cálculo.
+ */
+function piezasDe(filas: FilaPieza[], modalidad: Modalidad, espesorMm: number) {
+  const piezas: PiezaPedida[] = [];
+  const errores = new Map<number, string>();
+  filas.forEach((f, i) => {
+    const pieza = piezaDeFila(f);
+    if (!pieza) return;
+    if (modalidad === "manual" && !filaRectangular(f)) {
+      errores.set(i, "Con corte manual solo salen rectángulos simples: esta pieza va con láser.");
+      return;
+    }
+    const problema = pieza.forma ? problemaForma(pieza.forma, espesorMm) : null;
+    if (problema) {
+      errores.set(i, problema);
+      return;
+    }
+    piezas.push(pieza);
+  });
+  return { piezas, errores };
 }
 
 /* ── Precios y stock ───────────────────────────────────────────────────────── */
@@ -150,6 +157,10 @@ export function EditorCorte({
   const [lugarManual, setLugarManual] = useState<LugarCorte>(arranque.lugar);
   const lugar = lugarDeCorte({ modalidad, lugar: lugarManual });
   const [filas, setFilas] = useState<FilaPieza[]>(arranque.filas);
+  /** Las filas con sus esquinas y orificios a la vista: las que ya tienen alguno, al abrir. */
+  const [abiertas, setAbiertas] = useState<Set<number>>(
+    () => new Set(arranque.filas.flatMap((f, i) => (f.perforar || f.radio ? [i] : []))),
+  );
   /** La plancha o el sobrante que eligió la persona. Mientras sea `null`, manda la sugerencia. */
   const [eleccion, setEleccion] = useState<EleccionPlancha | null>(arranque.eleccion);
   /**
@@ -169,7 +180,12 @@ export function EditorCorte({
 
   const grupo = catalogo.find((g) => g.id === grupoId) ?? null;
   const { precios, sobrantes, error: errorPrecios } = usePrecios(grupoId);
-  const piezas = useMemo(() => piezasDe(filas), [filas]);
+  const { piezas, errores } = useMemo(
+    () => piezasDe(filas, modalidad, grupo?.espesorMm ?? 0),
+    [filas, modalidad, grupo?.espesorMm],
+  );
+  /** La figura de cada pieza del cálculo, para dibujarla en el plano. */
+  const formas = useMemo(() => piezas.map((p) => p.forma), [piezas]);
 
   const entrada = useMemo(
     () => (grupo ? { piezas, espesorMm: grupo.espesorMm, modalidad, rotable: grupo.rotable } : null),
@@ -268,7 +284,7 @@ export function EditorCorte({
   const porComprar = elegido && stock ? faltantesDeStock(elegido, stock) : [];
 
   const sinOdoo = grupo && precios ? grupo.formatos.filter((f) => !precios[f.codigo]) : [];
-  const listo = !!grupo && !!elegido && !elegido.problema;
+  const listo = !!grupo && !!elegido && !elegido.problema && errores.size === 0;
 
   const elegirGrupo = (g: GrupoPlancha) => {
     setGrupoId(g.id);
@@ -278,8 +294,15 @@ export function EditorCorte({
     porEnfocar.current = 0;
   };
 
-  const cambiarFila = (i: number, cambios: Partial<FilaPieza>) => {
-    setFilas((fs) => fs.map((f, j) => (j === i ? { ...f, ...cambios } : f)));
+  const cambiarFila = (i: number, fila: FilaPieza) => {
+    setFilas((fs) => fs.map((f, j) => (j === i ? fila : f)));
+    setEleccion(null);
+  };
+
+  const quitarFila = (i: number) => {
+    setFilas((fs) => fs.filter((_, j) => j !== i));
+    // Las de abajo suben un lugar.
+    setAbiertas((a) => new Set([...a].flatMap((j) => (j < i ? [j] : j > i ? [j - 1] : []))));
     setEleccion(null);
   };
 
@@ -293,7 +316,7 @@ export function EditorCorte({
     if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     const f = filas[i];
-    if (i === filas.length - 1 && f.ancho && f.alto && f.cantidad) agregarFila();
+    if (i === filas.length - 1 && filaCompleta(f)) agregarFila();
     else anchos.current.get(i + 1)?.focus();
   };
 
@@ -355,7 +378,7 @@ export function EditorCorte({
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>{inicial ? "Editar corte" : "Corte a medida"}</DialogTitle>
           <DialogDescription>
-            Elige el material y escribe las piezas. La plancha, el precio y el stock los resuelve el sistema.
+            Elige el material y las piezas, de la figura que sean. La plancha, el precio y el stock los resuelve el sistema.
           </DialogDescription>
         </DialogHeader>
 
@@ -411,72 +434,38 @@ export function EditorCorte({
                 <p className="text-xs font-medium">
                   Piezas <span className="text-muted-foreground font-normal">(medidas en centímetros)</span>
                 </p>
-                <ol className="flex flex-col gap-1.5">
+                <ol className="flex flex-col gap-2.5">
                   {filas.map((f, i) => (
-                    <li key={i} className="flex items-center gap-1.5">
-                      <span
-                        className="bg-primary/15 text-foreground tnum grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold"
-                        title="El número con que esta medida aparece en el plano"
-                      >
-                        {i + 1}
-                      </span>
-                      <Input
-                        ref={(el) => {
-                          if (!el) {
-                            anchos.current.delete(i);
-                            return;
-                          }
-                          anchos.current.set(i, el);
-                          if (porEnfocar.current === i) {
-                            porEnfocar.current = null;
-                            el.focus();
-                          }
-                        }}
-                        inputMode="decimal"
-                        placeholder="Ancho"
-                        aria-label={`Ancho de la pieza ${i + 1}`}
-                        value={f.ancho}
-                        onChange={(e) => cambiarFila(i, { ancho: e.target.value })}
-                        className="tnum w-24"
-                      />
-                      <span className="text-muted-foreground text-sm" aria-hidden>
-                        ×
-                      </span>
-                      <Input
-                        inputMode="decimal"
-                        placeholder="Alto"
-                        aria-label={`Alto de la pieza ${i + 1}`}
-                        value={f.alto}
-                        onChange={(e) => cambiarFila(i, { alto: e.target.value })}
-                        className="tnum w-24"
-                      />
-                      <span className="text-muted-foreground px-1 text-xs">cm,</span>
-                      <Input
-                        inputMode="numeric"
-                        placeholder="Cant."
-                        aria-label={`Cantidad de la pieza ${i + 1}`}
-                        value={f.cantidad}
-                        onChange={(e) => cambiarFila(i, { cantidad: e.target.value })}
-                        onKeyDown={(e) => enterEnCantidad(e, i)}
-                        className="tnum w-20"
-                      />
-                      <span className="text-muted-foreground text-xs">pzas</span>
-                      {filas.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-muted-foreground ml-auto"
-                          aria-label={`Quitar la pieza ${i + 1}`}
-                          onClick={() => {
-                            setFilas((fs) => fs.filter((_, j) => j !== i));
-                            setEleccion(null);
-                          }}
-                        >
-                          <Trash2 />
-                        </Button>
-                      )}
-                    </li>
+                    <FilaPiezaCorte
+                      key={i}
+                      fila={f}
+                      numero={i + 1}
+                      soloRectangulo={modalidad === "manual"}
+                      abierta={abiertas.has(i)}
+                      error={errores.get(i) ?? null}
+                      refPrimera={(el) => {
+                        if (!el) {
+                          anchos.current.delete(i);
+                          return;
+                        }
+                        anchos.current.set(i, el);
+                        if (porEnfocar.current === i) {
+                          porEnfocar.current = null;
+                          el.focus();
+                        }
+                      }}
+                      alCambiar={(fila) => cambiarFila(i, fila)}
+                      alAbrir={(abrir) =>
+                        setAbiertas((a) => {
+                          const b = new Set(a);
+                          if (abrir) b.add(i);
+                          else b.delete(i);
+                          return b;
+                        })
+                      }
+                      alQuitar={filas.length > 1 ? () => quitarFila(i) : undefined}
+                      alEnterCantidad={(e) => enterEnCantidad(e, i)}
+                    />
                   ))}
                 </ol>
                 <div>
@@ -501,7 +490,7 @@ export function EditorCorte({
               )}
               {precios && piezas.length === 0 && (
                 <p className="text-muted-foreground rounded-lg border border-dashed px-4 py-5 text-center text-sm">
-                  Escribe el ancho, el alto y la cantidad de cada pieza para ver qué plancha conviene.
+                  Elige la figura y escribe las medidas y la cantidad de cada pieza para ver qué plancha conviene.
                 </p>
               )}
               {precios && piezas.length > 0 && calculos.length === 0 && (
@@ -605,7 +594,7 @@ export function EditorCorte({
         {/* El plano: a la derecha en pantallas anchas, debajo en el celular. */}
         <div className="bg-muted/20 border-t px-5 py-4 lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
           {elegido && !elegido.problema ? (
-            <PlanosPaginados planchas={elegido.planchas} />
+            <PlanosPaginados planchas={elegido.planchas} formas={formas} />
           ) : (
             <p className="text-muted-foreground hidden min-h-48 items-center justify-center rounded-lg border border-dashed px-4 py-5 text-center text-sm lg:flex lg:h-full">
               El plano del corte aparecerá aquí cuando haya piezas y una plancha elegida.

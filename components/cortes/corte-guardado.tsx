@@ -4,6 +4,7 @@ import {
   fraccionEnPalabras,
   materialDeCorte,
   formatosDe,
+  medidaDePieza,
   planchasTexto,
   totalPiezas,
   type CorteGuardado,
@@ -35,6 +36,7 @@ export function CorteGuardadoVista({
   const piezas = totalPiezas(c.piezas);
   const hayFraccion = c.planchas.some((p) => p.cobro.factor < 1);
   const manual = c.modalidad === "manual";
+  const formas = c.piezas.map((p) => p.forma);
 
   return (
     <div className={cn("@container flex flex-col gap-3", className)}>
@@ -58,7 +60,7 @@ export function CorteGuardadoVista({
               {i + 1}
             </span>
             <span className="tnum">
-              {p.cantidad} × {n(p.ancho)}×{n(p.alto)} cm
+              {p.cantidad} × {medidaDePieza(p)}
             </span>
           </li>
         ))}
@@ -72,6 +74,7 @@ export function CorteGuardadoVista({
             <PlanoCorte
               plancha={p}
               cortes={cortes}
+              formas={formas}
               titulo={`Plancha ${i + 1} de ${c.planchas.length}: ${p.piezas} piezas en ${n(p.ancho)}×${n(p.alto)} cm`}
             />
             <figcaption className="text-muted-foreground text-xs">
