@@ -2764,6 +2764,7 @@ export type Database = {
           nota: string | null
           odoo_pago_id: number | null
           operacion: string | null
+          pagado_previo: number | null
           pedido_id: string
           registrado_por: string | null
         }
@@ -2777,6 +2778,7 @@ export type Database = {
           nota?: string | null
           odoo_pago_id?: number | null
           operacion?: string | null
+          pagado_previo?: number | null
           pedido_id: string
           registrado_por?: string | null
         }
@@ -2790,6 +2792,7 @@ export type Database = {
           monto?: number
           nota?: string | null
           operacion?: string | null
+          pagado_previo?: number | null
           pedido_id?: string
           registrado_por?: string | null
         }

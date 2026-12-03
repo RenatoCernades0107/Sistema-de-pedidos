@@ -1087,7 +1087,7 @@ function PanelPago({
           />
         </div>
 
-        {saldo > 0 && permisos.editarTodo && <RegistrarAbono pedido={p} cuentas={cuentas} />}
+        {permisos.editarTodo && <RegistrarAbono pedido={p} cuentas={cuentas} />}
         {puedeFacturar && (
           <EmitirComprobante pedido={p} documentoCliente={documentoCliente} reintento={!!odoo?.errorFactura} />
         )}

@@ -43,11 +43,15 @@ interface Store {
   ) => Promise<Resultado>;
   cambiarUbicacion: (codigo: string, ubicacion: Ubicacion) => Promise<Resultado>;
   asignarResponsable: (codigo: string, responsableId: string | null) => Promise<Resultado>;
-  /** `cuenta` es la cuenta donde entró (su id y cómo se muestra), si no fue en efectivo. */
+  /**
+   * `pagadoVisto` es lo ya pagado que se veía al abrir el formulario. `cuenta` es la
+   * cuenta donde entró (su id y cómo se muestra), si no fue en efectivo.
+   */
   registrarAbono: (
     codigo: string,
     monto: number,
     metodo: MetodoPago,
+    pagadoVisto: number,
     cuenta?: { id: string; titulo: string } | null,
     operacion?: string | null,
   ) => Promise<Resultado>;
@@ -268,6 +272,7 @@ export function StoreProvider({
       codigo: string,
       monto: number,
       metodo: MetodoPago,
+      pagadoVisto: number,
       cuenta?: { id: string; titulo: string } | null,
       operacion?: string | null,
     ) => {
@@ -296,7 +301,15 @@ export function StoreProvider({
             ],
           },
         },
-        () => acciones.registrarAbono({ codigo, monto, metodo, cuentaId: cuenta?.id ?? null, operacion: operacion ?? null }),
+        () =>
+          acciones.registrarAbono({
+            codigo,
+            monto,
+            metodo,
+            pagadoVisto,
+            cuentaId: cuenta?.id ?? null,
+            operacion: operacion ?? null,
+          }),
         (r) => {
           toast.success(`Abono de ${soles(monto)} registrado`, {
             description:

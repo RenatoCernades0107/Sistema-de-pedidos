@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { cuentaPorDefecto, tituloCuentaCobro, type CuentaCobro } from "./cuentas-bancarias";
+import { mensajeDeError } from "./errores";
 import { esquemaAbono, esquemaFormAbono, esquemaRegistroPedido, pideCuenta } from "./esquemas";
 
 const cuentas: CuentaCobro[] = [
@@ -27,17 +28,29 @@ describe("cuenta del abono", () => {
     expect(sin.success).toBe(false);
     const con = esquemaFormAbono(100).safeParse({ monto: 50, metodo: "transferencia", cuentaId: cuentas[0].id });
     expect(con.success).toBe(true);
-    expect(esquemaAbono.safeParse({ codigo: "P2026-001", monto: 50, metodo: "efectivo" }).success).toBe(true);
-    expect(esquemaAbono.safeParse({ codigo: "P2026-001", monto: 50, metodo: "transferencia" }).success).toBe(false);
+    expect(esquemaAbono.safeParse({ codigo: "P2026-001", monto: 50, metodo: "efectivo", pagadoVisto: 0 }).success).toBe(true);
+    expect(esquemaAbono.safeParse({ codigo: "P2026-001", monto: 50, metodo: "transferencia", pagadoVisto: 0 }).success).toBe(false);
   });
 
   it("el número de operación es texto libre y opcional (solo transferencia lo guarda)", () => {
-    const base = { codigo: "P2026-001", monto: 50, metodo: "transferencia" as const, cuentaId: cuentas[0].id };
+    const base = { codigo: "P2026-001", monto: 50, metodo: "transferencia" as const, cuentaId: cuentas[0].id, pagadoVisto: 0 };
     expect(esquemaAbono.parse(base).operacion).toBeNull();
     expect(esquemaAbono.parse({ ...base, operacion: "  BBVA  " }).operacion).toBe("BBVA");
     expect(esquemaAbono.parse({ ...base, operacion: "12-AB 34" }).operacion).toBe("12-AB 34");
     expect(esquemaAbono.safeParse({ ...base, operacion: "x".repeat(41) }).success).toBe(false);
     expect(esquemaFormAbono(100).safeParse({ monto: 50, metodo: "transferencia", cuentaId: cuentas[0].id, operacion: "BBVA" }).success).toBe(true);
+  });
+
+  it("sin decir cuánto se veía pagado, el abono no pasa", () => {
+    const abono = { codigo: "P2026-001", monto: 50, metodo: "efectivo" as const };
+    expect(esquemaAbono.safeParse(abono).success).toBe(false);
+    expect(esquemaAbono.safeParse({ ...abono, pagadoVisto: -1 }).success).toBe(false);
+    expect(esquemaAbono.parse({ ...abono, pagadoVisto: 120.5 }).pagadoVisto).toBe(120.5);
+  });
+
+  it("el sobrepago se explica: Postgres llama `pedidos_check3` a esa regla", () => {
+    const error = { code: "23514", message: 'new row for relation "pedidos" violates check constraint "pedidos_check3"', details: "" };
+    expect(mensajeDeError(error as Parameters<typeof mensajeDeError>[0])).toBe("El abono supera el total del pedido.");
   });
 
   it("se muestra con banco, moneda y número", () => {

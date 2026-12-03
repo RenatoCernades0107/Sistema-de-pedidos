@@ -83,6 +83,9 @@ Dos scripts, los dos pensados para correr contra el proyecto de Supabase en la n
   envía dos veces) pero no cierra; que el taller no ve casos ni conteos; que Administración cierra
   solo con razón y una sola vez, y que el sobrante dado de baja sale del almacén; y que
   `avisar_casos()` avisa a toda Administración. Termina en `ROLLBACK`.
+- **`abono_saldo_vigente.sql`** — verifica la migración `20270108000100`: un abono con el
+  `pagado_previo` al día entra, uno hecho sobre un saldo viejo se rechaza, sin la columna no se
+  comprueba y el sobrepago sigue rechazado. No necesita la seed; termina en `ROLLBACK`.
 - **`estado.sql`** — no verifica nada, solo reporta: cuántos pedidos, pagos y adjuntos
   hay, cómo se reparten los estados y si algún saldo quedó descuadrado.
 
