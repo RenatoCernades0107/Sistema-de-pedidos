@@ -149,6 +149,7 @@ function sembrar() {
     "sale.advance.payment.inv": [] as Registro[],
     // Los PDF de los comprobantes, y el asistente de "Enviar e imprimir" (18+) que los genera.
     "ir.attachment": [] as Registro[],
+    "x.sunat.cpe": [] as Registro[],
     "account.move.send.wizard": [] as Registro[],
     // Los diarios de cobro, como en el Odoo de la empresa: los bancos se llaman como su número de cuenta.
     "account.journal": [
@@ -246,8 +247,10 @@ const CAMPOS: Record<string, string[]> = {
   "account.move": [
     "name", "state", "move_type", "partner_id", "invoice_origin", "amount_total", "invoice_date", "invoice_date_due",
     "invoice_payment_term_id", "payment_state", "ref", "narration", "l10n_latam_document_type_id", "l10n_pe_edi_status",
-    "invoice_pdf_report_id", "amount_residual",
+    "invoice_pdf_report_id", "amount_residual", "x_sunat_cpe_id",
   ],
+  // El «SUNAT CPE» de la pestaña «Personalización Peruana»: nombres técnicos inventados a propósito.
+  "x.sunat.cpe": ["name", "x_pdf", "x_pdf_nombre", "x_xml"],
   "account.journal": ["name", "type", "code", "bank_acc_number"],
   "account.payment.register": ["journal_id", "amount", "payment_date", "communication"],
   "account.payment": ["name", "journal_id", "amount", "date", "memo", "state", "move_id"],
@@ -289,6 +292,16 @@ const CAMPOS: Record<string, string[]> = {
   ],
   "uom.uom": ["name"],
   "l10n_latam.identification.type": ["name", "l10n_pe_vat_code", "country_id"],
+};
+
+/** Tipo, etiqueta y destino de los campos que no son de texto, como los da `fields_get`. */
+const META_CAMPOS: Record<string, Record<string, { type: string; string: string; relation?: string }>> = {
+  "account.move": { x_sunat_cpe_id: { type: "many2one", string: "SUNAT CPE", relation: "x.sunat.cpe" } },
+  "x.sunat.cpe": {
+    x_pdf: { type: "binary", string: "PDF" },
+    x_pdf_nombre: { type: "char", string: "Nombre del PDF" },
+    x_xml: { type: "binary", string: "XML" },
+  },
 };
 
 /* ── Dominios ──────────────────────────────────────────────────────────────── */
@@ -895,7 +908,7 @@ export async function crearOdooFalso(
         if (modelo.startsWith("purchase.") && !datos["ir.model"].some((m) => m.model === "purchase.order")) {
           throw new ErrorRpc("builtins.KeyError", `Object ${modelo} doesn't exist`);
         }
-        return Object.fromEntries(camposDe(modelo).map((c) => [c, { type: "char" }]));
+        return Object.fromEntries(camposDe(modelo).map((c) => [c, META_CAMPOS[modelo]?.[c] ?? { type: "char" }]));
       case "search_read": {
         const dominio = (args[0] as unknown[]) ?? [];
         const offset = Number(kwargs.offset ?? 0);
@@ -1464,6 +1477,7 @@ export async function crearOdooFalso(
     productos: datos["product.product"],
     facturas: datos["account.move"],
     adjuntos: datos["ir.attachment"],
+    cpes: datos["x.sunat.cpe"],
     pagos: datos["account.payment"],
     correos,
     ordenes: datos["sale.order"].map((o): Registro & { lineas: Registro[]; entregas: EntregaFalsa[] } => ({
