@@ -594,9 +594,11 @@ export function EditorLote({ materiales, servidor = false }: { materiales: Mater
               <Boton tamano="lg" onClick={accionPrincipal} disabled={conErrores || sinPrecio}>
                 {revision.length ? <FileQuestion /> : <ShoppingBag />} {revision.length ? "Solicitar cotización" : editando ? "Guardar cambios en el carrito" : "Agregar al carrito"}
               </Boton>
-              <Boton tamano="lg" variante="secundario" onClick={revision.length ? alCarrito : cotizar} disabled={conErrores || sinPrecio}>
-                {revision.length ? <ShoppingBag /> : <FileQuestion />} {revision.length ? "Agregar al carrito para cotizar" : "Solicitar cotización formal"}
-              </Boton>
+              {revision.length > 0 && (
+                <Boton tamano="lg" variante="secundario" onClick={alCarrito} disabled={conErrores || sinPrecio}>
+                  <ShoppingBag /> Agregar al carrito para cotizar
+                </Boton>
+              )}
               {conErrores && (
                 <p className="text-center text-xs text-danger">{delServidor[0]?.mensaje ?? "Hay medidas por corregir (marcadas en rojo)."}</p>
               )}

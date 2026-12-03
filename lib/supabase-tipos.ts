@@ -3638,6 +3638,54 @@ export type Database = {
           },
         ]
       }
+      tienda_proyectos: {
+        Row: {
+          archivos: Json
+          atendido: boolean
+          clave: string
+          codigo: string
+          correo_enviado: boolean
+          creado_en: string
+          descripcion: string
+          documento: string | null
+          email: string
+          empresa: string | null
+          id: string
+          nombre: string
+          telefono: string
+        }
+        Insert: {
+          archivos?: Json
+          atendido?: boolean
+          clave: string
+          codigo: string
+          correo_enviado?: boolean
+          creado_en?: string
+          descripcion: string
+          documento?: string | null
+          email: string
+          empresa?: string | null
+          id?: string
+          nombre: string
+          telefono: string
+        }
+        Update: {
+          archivos?: Json
+          atendido?: boolean
+          clave?: string
+          codigo?: string
+          correo_enviado?: boolean
+          creado_en?: string
+          descripcion?: string
+          documento?: string | null
+          email?: string
+          empresa?: string | null
+          id?: string
+          nombre?: string
+          telefono?: string
+        }
+        Relationships: []
+      }
       tienda_solicitudes: {
         Row: {
           clave: string
@@ -4994,6 +5042,7 @@ export type Database = {
         | "mover_stock"
         | "caso_stock"
         | "cuenta_bancaria"
+        | "proyecto_tienda"
       tipo_pago: "contado" | "a_cuenta" | "credito"
       tipo_pedido: "CL" | "CM" | "SP" | "PT" | "AC"
       ubicacion: "tienda" | "taller" | "agencia"
@@ -5191,6 +5240,7 @@ export const Constants = {
         "mover_stock",
         "caso_stock",
         "cuenta_bancaria",
+        "proyecto_tienda",
       ],
       tipo_pago: ["contado", "a_cuenta", "credito"],
       tipo_pedido: ["CL", "CM", "SP", "PT", "AC"],

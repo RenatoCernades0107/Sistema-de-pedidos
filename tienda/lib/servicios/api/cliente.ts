@@ -29,12 +29,14 @@ export async function llamar<T>(
   init: { method?: "GET" | "POST"; body?: unknown; revalidar?: number; tiempoMs?: number } = {},
 ): Promise<T> {
   const { url, clave } = base();
+  const esForm = init.body instanceof FormData;
   let r: Response;
   try {
     r = await fetch(`${url}/api/tienda/v1${ruta}`, {
       method: init.method ?? "GET",
-      headers: { "X-Tienda-Key": clave, ...(init.body ? { "Content-Type": "application/json" } : {}) },
-      body: init.body ? JSON.stringify(init.body) : undefined,
+      // Con FormData, fetch pone el Content-Type (multipart con su boundary).
+      headers: { "X-Tienda-Key": clave, ...(init.body && !esForm ? { "Content-Type": "application/json" } : {}) },
+      body: esForm ? (init.body as FormData) : init.body ? JSON.stringify(init.body) : undefined,
       signal: AbortSignal.timeout(init.tiempoMs ?? TIEMPO_MS),
       ...(init.revalidar ? { next: { revalidate: init.revalidar } } : { cache: "no-store" as const }),
     });

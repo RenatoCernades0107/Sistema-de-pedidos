@@ -65,8 +65,8 @@ export function Pie() {
       </div>
       <div className="border-t border-white/10">
         <div className="contenedor flex flex-col gap-2 py-5 text-xs text-white/50 sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} Plexiacril · Mockup de tienda online (Fase 0)</p>
-          <p>Precios en soles (PEN), IGV incluido · Entorno de demostración, no indexado</p>
+          <p>© {new Date().getFullYear()} Plexiacril{PEDIDOS_REALES ? "" : " · Mockup de tienda online"}</p>
+          <p>Precios en soles (PEN), IGV incluido{PEDIDOS_REALES ? "" : " · Entorno de demostración, no indexado"}</p>
         </div>
       </div>
     </footer>

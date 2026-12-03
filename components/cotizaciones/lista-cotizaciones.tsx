@@ -25,11 +25,14 @@ type Filtro = Canal | "todas";
 export function ListaCotizaciones({
   cotizaciones,
   puedeAsistente,
+  proyectosTienda,
   odooListo,
   borradores,
 }: {
   cotizaciones: Cotizacion[];
   puedeAsistente: boolean;
+  /** Proyectos de la tienda sin atender; undefined si el rol no los ve. */
+  proyectosTienda?: number;
   odooListo: boolean;
   /** Las cotizaciones a medio llenar de quien mira, arriba de la lista. */
   borradores?: React.ReactNode;
@@ -55,6 +58,19 @@ export function ListaCotizaciones({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {proyectosTienda !== undefined && (
+            <Button
+              render={<Link href="/cotizaciones/proyectos" />}
+              nativeButton={false}
+              variant="outline"
+              className="h-10 gap-1.5"
+            >
+              Proyectos de la tienda
+              {proyectosTienda > 0 && (
+                <span className="bg-primary text-primary-foreground rounded-full px-1.5 text-xs">{proyectosTienda}</span>
+              )}
+            </Button>
+          )}
           {puedeAsistente && (
             <Button
               render={<Link href="/cotizaciones/asistente" />}

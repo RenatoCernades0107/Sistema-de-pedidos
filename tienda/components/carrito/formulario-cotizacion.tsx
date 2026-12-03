@@ -9,7 +9,7 @@ import { fijarBorradorCotizacion, guardarCotizacion, nuevoId, quitarLineas, useB
 import { soles } from "@/lib/formato";
 import { Boton } from "@/components/ui/boton";
 import { AreaTexto, Campo, Entrada, Selector } from "@/components/ui/campos";
-import { MODULOS, PEDIDOS_REALES } from "@/lib/config/modulos";
+import { PEDIDOS_REALES } from "@/lib/config/modulos";
 import { validarDocumento } from "@/lib/validaciones";
 import { ZonaArchivos } from "@/components/laser/zona-archivos";
 import { Miniatura } from "./miniatura";
@@ -42,6 +42,10 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
 
   useEffect(() => () => adjuntos.forEach((a) => a.url && URL.revokeObjectURL(a.url)), [adjuntos]);
 
+  // Con pedidos reales, una solicitud sin productos es un «proyecto»: va con sus archivos al correo de ventas.
+  const esProyecto = PEDIDOS_REALES && !lineas.length;
+  const MAX_TOTAL = 4 * 1024 * 1024;
+
   function agregarArchivos(fs: File[]) {
     setAdjuntos((a) => [...a, ...fs.map((f) => ({ id: nuevoId(), archivo: f, url: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined }))].slice(0, 6));
   }
@@ -52,18 +56,21 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
     if (datos.nombre.trim().length < 3) er.nombre = "Ingresa tu nombre.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.email)) er.email = "Ingresa un correo válido.";
     if (!/^[+\d\s-]{7,20}$/.test(datos.telefono)) er.telefono = "Ingresa un teléfono válido.";
-    if (PEDIDOS_REALES) {
-      // Con pedidos reales se registra en el sistema: el cliente se busca o se crea por su documento.
+    if (PEDIDOS_REALES && (!esProyecto || datos.numeroDocumento)) {
+      // Con pedidos reales (en un proyecto, el documento es opcional) se registra en el sistema: el cliente se busca o se crea por su documento.
       const doc = validarDocumento(datos.tipoDocumento, datos.numeroDocumento);
       if (doc) er.numeroDocumento = doc;
       if (datos.tipoDocumento === "RUC" && datos.empresa.trim().length < 3) er.empresa = "Ingresa la razón social.";
     }
-    if (!lineas.length && descripcion.trim().length < 10 && !adjuntos.length) er.descripcion = "Cuéntanos qué necesitas (al menos 10 caracteres) o adjunta un archivo.";
+    if (esProyecto) {
+      if (descripcion.trim().length < 10) er.descripcion = "Cuéntanos qué necesitas (al menos 10 caracteres).";
+      if (adjuntos.reduce((t, a) => t + a.archivo.size, 0) > MAX_TOTAL) er.adjuntos = "Los archivos pesan más de 4 MB en total. Quita alguno o envíalo por WhatsApp.";
+    } else if (!lineas.length && descripcion.trim().length < 10 && !adjuntos.length) er.descripcion = "Cuéntanos qué necesitas (al menos 10 caracteres) o adjunta un archivo.";
     setErrores(er);
     if (Object.keys(er).length) return;
     setEnviando(true);
     try {
-      const r = await fetch("/api/cotizaciones", {
+      const r = esProyecto ? await enviarProyecto() : await fetch("/api/cotizaciones", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -100,15 +107,27 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
     }
   }
 
+  function enviarProyecto() {
+    const f = new FormData();
+    f.set(
+      "datos",
+      JSON.stringify({
+        claveIdempotencia: clave,
+        nombre: datos.nombre,
+        email: datos.email,
+        telefono: datos.telefono,
+        empresa: datos.empresa || undefined,
+        documento: datos.numeroDocumento ? `${datos.tipoDocumento} ${datos.numeroDocumento}` : undefined,
+        descripcion: (modo === "laser-especial" ? "[Corte láser especial] " : "") + descripcion,
+      }),
+    );
+    for (const a of adjuntos) f.append("archivos", a.archivo, a.archivo.name);
+    return fetch("/api/proyectos", { method: "POST", body: f });
+  }
+
   return (
     <form onSubmit={enviar} className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px]" noValidate>
       <div className="flex flex-col gap-6">
-        {PEDIDOS_REALES && !lineas.length && (
-          <p className="rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
-            Por ahora registramos en línea las cotizaciones de lo que armas en el editor de corte láser o en tu carrito. Para otros
-            proyectos, escríbenos por WhatsApp y te atendemos.
-          </p>
-        )}
         {lineas.length > 0 && (
           <section className="rounded-2xl border border-border bg-card p-5 shadow-card">
             <h2 className="mb-3 font-semibold">Productos a cotizar</h2>
@@ -151,11 +170,12 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
               aria-invalid={!!errores.descripcion}
             />
           </Campo>
-          <div className={MODULOS.archivos ? "flex flex-col gap-2" : "hidden"}>
+          <div className="flex flex-col gap-2">
             <p className="text-sm font-medium">
               Archivos de referencia <span className="font-normal text-muted-foreground">(opcional, hasta 6)</span>
             </p>
-            <ZonaArchivos aceptar={["jpg", "jpeg", "png", "webp", "pdf", "dxf", "svg", "ai"]} maxMB={15} multiple texto="Adjunta imágenes, bocetos o archivos" detalle={`JPG, PNG, WEBP, PDF, DXF, SVG o AI · máx. 15 MB c/u · ${PEDIDOS_REALES ? "no se suben: te los pediremos por WhatsApp o correo" : "en la demo no se suben"}`} alElegir={agregarArchivos} />
+            <ZonaArchivos aceptar={["jpg", "jpeg", "png", "webp", "pdf", "dxf", "svg", "ai"]} maxMB={esProyecto ? 4 : 15} multiple texto="Adjunta tu diseño, bocetos o fotos" detalle={esProyecto ? "JPG, PNG, WEBP, PDF, DXF, SVG o AI · hasta 4 MB en total. ¿Pesa más? Envíalo por WhatsApp." : `JPG, PNG, WEBP, PDF, DXF, SVG o AI · máx. 15 MB c/u · ${PEDIDOS_REALES ? "no se suben: te los pediremos por WhatsApp o correo" : "en la demo no se suben"}`} alElegir={agregarArchivos} />
+            {errores.adjuntos && <p className="text-sm text-danger">{errores.adjuntos}</p>}
             {adjuntos.length > 0 && (
               <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {adjuntos.map((a) => (
@@ -215,12 +235,14 @@ export function FormularioCotizacion({ modo = "general" }: { modo?: "general" | 
           <Campo etiqueta="Teléfono / WhatsApp" htmlFor="ct" error={errores.telefono}>
             <Entrada id="ct" type="tel" autoComplete="tel" value={datos.telefono} onChange={(e) => setDatos((d) => ({ ...d, telefono: e.target.value }))} aria-invalid={!!errores.telefono} />
           </Campo>
-          <Boton type="submit" tamano="lg" disabled={enviando || (PEDIDOS_REALES && !lineas.length)}>
+          <Boton type="submit" tamano="lg" disabled={enviando}>
             {enviando ? <Loader2 className="animate-spin" /> : <Send />} {enviando ? "Enviando…" : PEDIDOS_REALES ? "Enviar solicitud" : "Enviar solicitud (simulada)"}
           </Boton>
           <p className="text-xs text-muted-foreground">
             {PEDIDOS_REALES
-              ? "Tu solicitud llega a nuestro equipo de ventas con los precios vigentes. Te responderemos por WhatsApp o correo."
+              ? esProyecto
+                ? "Tu proyecto y tus archivos llegan a nuestro equipo de ventas. Te responderemos por WhatsApp o correo."
+                : "Tu solicitud llega a nuestro equipo de ventas con los precios vigentes. Te responderemos por WhatsApp o correo."
               : "Demo: la solicitud no llega a ventas ni se guardan tus datos en un servidor. En producción aparecerá en el sistema administrativo con canal “e-commerce”."}
           </p>
         </div>
