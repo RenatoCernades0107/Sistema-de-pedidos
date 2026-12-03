@@ -126,6 +126,47 @@ test("Administración registra un pedido con un producto y un corte, y Odoo lo r
   expect(cot?.pedido_id).toBe(data!.id);
 });
 
+test("al contado con \"Cobrar después\" se registra sin pagos y deja el total como saldo", async ({ page }) => {
+  await entrar(page, "administracion");
+  await page.goto("/pedidos/nuevo");
+
+  await elegirCliente(page, "jose", /E2E José Pérez Quispe/);
+  const producto = page.getByLabel("Buscar producto");
+  await producto.fill("ac 003");
+  await expect(page.getByRole("option", { name: /ACRILICO F8 CRISTAL 3MM/ }).first()).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await producto.press("Enter");
+
+  await page.getByLabel("Fecha prometida").fill(manana());
+  await page.getByRole("group", { name: "Área que lo atiende" }).getByRole("button", { name: /Taller/ }).click();
+
+  // Al contado se cobra todo, salvo que la empresa pida el comprobante primero.
+  await page.getByRole("group", { name: "Tipo de pago" }).getByRole("button", { name: /Al contado/ }).click();
+  await expect(page.getByLabel("Método de pago")).toBeVisible();
+  await page.getByRole("checkbox", { name: /Cobrar después/ }).click();
+  await expect(page.getByLabel("Método de pago")).toHaveCount(0);
+
+  // Al crédito la casilla no aparece.
+  await page.getByRole("group", { name: "Tipo de pago" }).getByRole("button", { name: /Al crédito/ }).click();
+  await expect(page.getByRole("checkbox", { name: /Cobrar después/ })).toHaveCount(0);
+  await page.getByRole("group", { name: "Tipo de pago" }).getByRole("button", { name: /Al contado/ }).click();
+
+  await page.getByRole("button", { name: "Registrar pedido" }).click();
+  await page.waitForURL(/\/pedidos\/P\d{4}-\d{3}$/);
+  const codigo = page.url().split("/").pop()!;
+
+  const supabase = await sesionDe("administracion");
+  const { data } = await supabase
+    .from("pedidos_admin")
+    .select("tipo_pago, monto_total, monto_pagado")
+    .eq("codigo", codigo)
+    .single();
+  expect(data).toMatchObject({ tipo_pago: "contado", monto_pagado: 0 });
+  expect(data!.monto_total).toBeGreaterThan(0);
+});
+
 test("sin cliente ni productos no se registra, y dice qué falta", async ({ page }) => {
   await entrar(page, "administracion");
   await page.goto("/pedidos/nuevo");

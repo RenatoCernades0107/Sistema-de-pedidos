@@ -205,10 +205,16 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
   const detalle = detalleDesdeLineas(lineasConIndicaciones);
 
   /* Al contado se cobra el total en el acto, a cuenta lo que se haya adelantado, y
-     al crédito no entra nada todavía. Lo decide el servidor: el importe cobrado no
+     al crédito no entra nada todavía. Si el cliente pide el comprobante antes de
+     pagar (`cobrarDespues`), tampoco entra nada: el pago se registra después. Lo decide el servidor: el importe cobrado no
      es algo que deba llegar del navegador. */
-  const abono =
-    v.tipoPago === "contado" ? total : v.tipoPago === "a_cuenta" ? Math.min(v.abonoInicial, total) : 0;
+  const abono = v.cobrarDespues
+    ? 0
+    : v.tipoPago === "contado"
+      ? total
+      : v.tipoPago === "a_cuenta"
+        ? Math.min(v.abonoInicial, total)
+        : 0;
 
   /* Los argumentos opcionales de `crear_pedido` van sin `null`: los tipos generados
      los declaran `?: T`, y en la función todos tienen `default null`. Omitir uno y

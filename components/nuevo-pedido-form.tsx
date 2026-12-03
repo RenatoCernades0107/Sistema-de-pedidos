@@ -274,7 +274,10 @@ export function NuevoPedidoForm({
   const provinciaId = Number(form.watch("provinciaId")) || null;
   const provincias = ubigeo.find((d) => d.id === departamentoId)?.provincias ?? [];
   const plazoCredito = Number(form.watch("plazoCredito")) || null;
-  const abono = Number(form.watch("abono")) || 0;
+  /* Contado o a cuenta sin cobrar nada ahora: la empresa pide el comprobante
+     primero y el pago se registra después. Al crédito no aplica. */
+  const cobrarDespues = tipoPago !== "credito" && !!form.watch("cobrarDespues");
+  const abono = cobrarDespues ? 0 : Number(form.watch("abono")) || 0;
   const fechaPrometida = form.watch("fechaPrometida");
   const direccion = form.watch("direccion") ?? "";
   const total = desdeCotizacion ? desdeCotizacion.total : totalReferencial(lineas);
@@ -287,7 +290,7 @@ export function NuevoPedidoForm({
   const documento = FORMATO_DOCUMENTO[tipoDocumento];
 
   /** Hay dinero de entrada, así que hay que decir por dónde entró. */
-  const cobraAhora = tipoPago === "contado" || (tipoPago === "a_cuenta" && abono > 0);
+  const cobraAhora = !cobrarDespues && (tipoPago === "contado" || (tipoPago === "a_cuenta" && abono > 0));
 
   const ponerLineas = (siguientes: Linea[]) => {
     setLineas(siguientes);
@@ -468,7 +471,7 @@ export function NuevoPedidoForm({
       }
 
       // El abono no puede pasar lo que cuesta el pedido.
-      if (v.tipoPago === "a_cuenta" && Number(v.abono ?? 0) > total) {
+      if (v.tipoPago === "a_cuenta" && !v.cobrarDespues && Number(v.abono ?? 0) > total) {
         form.setError("abono", { message: `No puede pasar el total (${money(total)}).` }, { shouldFocus: true });
         return;
       }
@@ -504,7 +507,8 @@ export function NuevoPedidoForm({
             v.tipoPago === "credito" ? ((Number(v.plazoCredito) || null) as PlazoCredito | null) : null,
           // Al crédito no entra nada al registrar, aunque el campo de abono conserve lo
           // que se hubiera tecleado antes de cambiar el tipo de pago.
-          abonoInicial: v.tipoPago === "credito" ? 0 : Number(v.abono ?? 0),
+          cobrarDespues: v.tipoPago !== "credito" && !!v.cobrarDespues,
+          abonoInicial: v.tipoPago === "credito" || v.cobrarDespues ? 0 : Number(v.abono ?? 0),
           metodoPago: v.metodoPago,
           cuentaAbono: v.metodoPago === "efectivo" ? null : v.cuentaAbono || null,
           operacionAbono: v.metodoPago === "transferencia" ? v.operacionAbono || null : null,
@@ -1090,6 +1094,23 @@ export function NuevoPedidoForm({
             />
           </Campo>
 
+          {tipoPago !== "credito" && (
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+              <Checkbox
+                className="mt-0.5"
+                checked={cobrarDespues}
+                onCheckedChange={(v) => form.setValue("cobrarDespues", v === true)}
+              />
+              <span>
+                Cobrar después
+                <span className="text-muted-foreground block text-xs">
+                  El cliente pide el comprobante antes de pagar. No se registra ningún pago ahora: se anota después con
+                  “Registrar abono”.
+                </span>
+              </span>
+            </label>
+          )}
+
           <div className="bg-muted/60 grid gap-4 rounded-lg border p-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
               <p className="text-xs font-medium">Total</p>
@@ -1103,7 +1124,7 @@ export function NuevoPedidoForm({
 
             {/* El abono inicial solo tiene sentido a cuenta: al contado se cobra
                 el total y al crédito no entra nada todavía. */}
-            {tipoPago === "a_cuenta" && (
+            {tipoPago === "a_cuenta" && !cobrarDespues && (
               <>
                 <Campo
                   label="Abono inicial"
@@ -1139,10 +1160,16 @@ export function NuevoPedidoForm({
             )}
           </div>
 
-          {tipoPago === "contado" && (
+          {tipoPago === "contado" && !cobrarDespues && (
             <p className="text-muted-foreground text-xs">
               Al contado el pedido se registra pagado: el abono por el total queda hecho y el
               saldo empieza en cero.
+            </p>
+          )}
+          {cobrarDespues && (
+            <p className="text-muted-foreground text-xs">
+              El pedido se registra sin pagos y el saldo es el total ({money(total)}). Emite el comprobante y, cuando el
+              cliente pague, registra el abono (con su número de operación si es transferencia).
             </p>
           )}
 

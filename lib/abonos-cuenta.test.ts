@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { cuentaPorDefecto, tituloCuentaCobro, type CuentaCobro } from "./cuentas-bancarias";
-import { esquemaAbono, esquemaFormAbono, pideCuenta } from "./esquemas";
+import { esquemaAbono, esquemaFormAbono, esquemaRegistroPedido, pideCuenta } from "./esquemas";
 
 const cuentas: CuentaCobro[] = [
   { id: "11111111-1111-4111-8111-111111111111", banco: "BCP", tipo: "corriente", moneda: "PEN", numero: "191-2401358040", recibeYapePlin: false },
@@ -42,5 +42,44 @@ describe("cuenta del abono", () => {
 
   it("se muestra con banco, moneda y número", () => {
     expect(tituloCuentaCobro(cuentas[0])).toBe("BCP · Soles · 191-2401358040");
+  });
+});
+
+describe("pedido que se cobra después", () => {
+  const base = {
+    cotizacionId: "33333333-3333-4333-8333-333333333333",
+    clienteId: null,
+    lineas: null,
+    esProvincia: false,
+    entrega: "tienda",
+    direccion: null,
+    envio: null,
+    fechaPrometida: "2099-01-01",
+    tipoPago: "contado",
+    plazoCredito: null,
+    abonoInicial: 0,
+    metodoPago: "transferencia",
+    responsableId: null,
+    ubicacion: "tienda",
+    notasEntrega: null,
+    indicacionesLineas: [],
+    observaciones: null,
+  };
+
+  it("al contado con transferencia pide la cuenta, salvo que se cobre después", () => {
+    expect(esquemaRegistroPedido.safeParse(base).success).toBe(false);
+    expect(esquemaRegistroPedido.safeParse({ ...base, cobrarDespues: true }).success).toBe(true);
+  });
+
+  it("a cuenta puede cobrarse después, pero no con un abono al registrar", () => {
+    const aCuenta = { ...base, tipoPago: "a_cuenta", cobrarDespues: true };
+    expect(esquemaRegistroPedido.safeParse(aCuenta).success).toBe(true);
+    expect(esquemaRegistroPedido.safeParse({ ...aCuenta, abonoInicial: 50 }).success).toBe(false);
+  });
+
+  it("al crédito no aplica", () => {
+    const credito = { ...base, tipoPago: "credito", plazoCredito: 30, cobrarDespues: true };
+    expect(esquemaRegistroPedido.safeParse(credito).success).toBe(false);
+    expect(esquemaRegistroPedido.safeParse({ ...credito, cobrarDespues: false }).success).toBe(true);
   });
 });
