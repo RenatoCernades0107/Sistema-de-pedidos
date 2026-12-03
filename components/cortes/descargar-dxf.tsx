@@ -2,6 +2,7 @@
 
 import { Download } from "lucide-react";
 import { exportarDxf, nombreArchivoDxf, type PlanchaParaDxf } from "@/lib/cortes/dxf";
+import type { FormaPieza } from "@/lib/cortes/figuras";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -12,10 +13,13 @@ import { cn } from "@/lib/utils";
 export function DescargarDxf({
   planchas,
   kerfCm,
+  formas,
   nombre,
   className,
 }: {
   planchas: PlanchaParaDxf[];
+  /** La figura de cada pieza del pedido, por fila: se cortan por su contorno. */
+  formas?: (FormaPieza | undefined)[];
   /** El grosor del corte láser de la configuración, en cm. */
   kerfCm: number;
   /** Las partes del nombre del archivo: "P-0012", "Acrílico ECO"… */
@@ -23,7 +27,7 @@ export function DescargarDxf({
   className?: string;
 }) {
   const descargar = () => {
-    const blob = new Blob([exportarDxf(planchas, { kerfCm })], { type: "application/dxf" });
+    const blob = new Blob([exportarDxf(planchas, { kerfCm, formas })], { type: "application/dxf" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

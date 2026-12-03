@@ -7,6 +7,7 @@ import { LUGARES, UBICACIONES } from "@/lib/dominio";
 import { fechaCompleta } from "@/lib/formato";
 import { hoy } from "@/lib/fecha";
 import { MODALIDADES } from "@/lib/cortes/calcular";
+import { nombreForma } from "@/lib/cortes/figuras";
 import { fraccionEnPalabras, materialDeCorte, planchasPorFormato, totalPiezas } from "@/lib/cortes/guardado";
 import { materialDeTerminado, tituloTerminado } from "@/lib/terminados/guardado";
 import { indicacionesDe, origenDePlancha, piezasDePlancha } from "@/lib/hoja-corte";
@@ -235,6 +236,8 @@ function Corte({
   const hayFraccion = c.planchas.some((p) => p.cobro.factor < 1);
   const conNombre = c.piezas.some((p) => p.nombre);
   const porFormato = planchasPorFormato(c);
+  /** La figura de cada pieza (los cortes a medida pueden tener círculos, anillos…). */
+  const formas = c.piezas.map((p) => ("forma" in p ? p.forma : undefined));
 
   return (
     <section className="mt-6 flex flex-col gap-4" aria-labelledby={`hoja-corte-${l.posicion}`}>
@@ -250,6 +253,7 @@ function Corte({
             <DescargarDxf
               planchas={c.planchas}
               kerfCm={kerfLaserCm}
+              formas={formas}
               nombre={[codigo, de > 1 ? `corte ${numero}` : null, ...c.nombreArchivo]}
             />
           )}
@@ -301,7 +305,7 @@ function Corte({
                 </td>
                 {conNombre && <td className="py-1.5 pr-3">{p.nombre}</td>}
                 <td className="tnum py-1.5 pr-3">
-                  {n(p.ancho)} × {n(p.alto)} cm
+                  {"forma" in p && p.forma ? nombreForma(p.forma) : `${n(p.ancho)} × ${n(p.alto)} cm`}
                 </td>
                 <td className="tnum py-1.5 pr-3 text-right">{Math.floor(p.cantidad)}</td>
                 <td className="py-1.5 text-center">
@@ -342,6 +346,7 @@ function Corte({
             <PlanoCorte
               plancha={p}
               cortes={cortes}
+              formas={formas}
               cotas
               titulo={`Plancha ${i + 1} de ${c.planchas.length}: ${p.piezas} piezas en ${n(p.ancho)}×${n(p.alto)} cm`}
             />

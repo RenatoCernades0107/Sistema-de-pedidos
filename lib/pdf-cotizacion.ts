@@ -14,6 +14,7 @@ import { describirLinea, EMPRESA } from "./compartir";
 import { fechaCompleta, money } from "./formato";
 import { diaEnLima } from "./fecha";
 import { textoValidez, VALIDEZ_POR_DEFECTO } from "./cotizaciones-config";
+import type { ConfigEmpresa } from "./empresa-config";
 import { tituloCuenta, type CuentaParaPdf } from "./cuentas-bancarias";
 
 type ParaPdf = Pick<
@@ -102,7 +103,11 @@ const ANCHO_DESC = COL.cant - COL.desc - 12;
 export async function generarPdfCotizacion(
   c: ParaPdf,
   logoPng?: Uint8Array | null,
-  { validezDias = VALIDEZ_POR_DEFECTO, cuentas = [] }: { validezDias?: number; cuentas?: CuentaParaPdf[] } = {},
+  {
+    validezDias = VALIDEZ_POR_DEFECTO,
+    cuentas = [],
+    empresa,
+  }: { validezDias?: number; cuentas?: CuentaParaPdf[]; empresa?: Partial<ConfigEmpresa> } = {},
 ): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const referencia = referenciaDe(c);
@@ -149,7 +154,27 @@ export async function generarPdfCotizacion(
   escribir("COTIZACIÓN", A4[0] - MARGEN, y - 14, { fuente: negrita, tamano: 18, color: AZUL, derecha: true });
   escribir(referencia, A4[0] - MARGEN, y - 30, { fuente: negrita, tamano: 11, derecha: true });
   escribir(`Fecha: ${fechaCompleta(diaEnLima(c.creadoEn))}`, A4[0] - MARGEN, y - 44, { tamano: 9, color: GRIS, derecha: true });
-  y -= altoLogo + 18;
+  y -= altoLogo + 14;
+
+  /* Datos de la empresa, debajo del logo: lo que esté vacío no se escribe. */
+  const e = empresa ?? {};
+  const lugar = [e.direccion, e.distrito].map((t) => t?.trim()).filter(Boolean).join(", ");
+  const telefonos = [
+    e.telefono?.trim() && `Tel. ${e.telefono.trim()}`,
+    e.celular?.trim() && `Cel. ${e.celular.split(/[,;]/).map((n) => n.trim()).filter(Boolean).join(" / ")}`,
+  ].filter(Boolean);
+  const datos: { texto: string; fuerte: boolean }[] = [
+    ...(e.razonSocial?.trim() ? [{ texto: e.razonSocial.trim(), fuerte: true }] : []),
+    ...(e.ruc?.trim() ? [{ texto: `RUC ${e.ruc.trim()}`, fuerte: false }] : []),
+    ...partirEnRenglones(lugar, normal, 8.5, A4[0] - 2 * MARGEN).filter(Boolean).map((texto) => ({ texto, fuerte: false })),
+    ...(telefonos.length ? [{ texto: telefonos.join("   ·   "), fuerte: false }] : []),
+  ];
+  for (const d of datos) {
+    escribir(d.texto, MARGEN, y, { fuente: d.fuerte ? negrita : normal, tamano: d.fuerte ? 9.5 : 8.5, color: d.fuerte ? NEGRO : GRIS });
+    y -= 12;
+  }
+  if (datos.length) y -= 4;
+  y -= 4;
   raya(y, AZUL, 1.5);
   y -= 22;
 

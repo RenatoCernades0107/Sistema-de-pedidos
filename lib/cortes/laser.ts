@@ -6,6 +6,7 @@
  */
 
 import type { ConfigCortes, FilaLaser } from "./config";
+import type { FormaPieza } from "./figuras";
 
 export interface PiezaPedida {
   /** cm */
@@ -22,6 +23,12 @@ export interface PiezaPedida {
   perimetroMm?: number;
   /** Opcional: perforaciones por copia (contornos que empiezan un corte). Sin él, 1. */
   inicios?: number;
+  /**
+   * Opcional: la figura de la pieza (círculo, anillo, triángulo…), para
+   * dibujarla y cortarla tal cual. `ancho × alto` es entonces la caja que la
+   * envuelve y `perimetroMm`/`inicios` salen de ella (`piezaDeForma`).
+   */
+  forma?: FormaPieza;
 }
 
 export interface TiempoLaser {

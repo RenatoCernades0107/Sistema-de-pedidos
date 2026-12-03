@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { EleccionPlancha, Modalidad } from "./cortes/calcular";
+import type { EleccionPlancha, Modalidad, PiezaPedida } from "./cortes/calcular";
+import { filaDePieza, type FilaPieza } from "./cortes/filas-piezas";
 import type { LugarCorte } from "./cortes/guardado";
 import type { Accesorio } from "./terminados/calcular";
 
@@ -17,11 +18,8 @@ import type { Accesorio } from "./terminados/calcular";
  */
 
 /** Una fila de piezas tal como se escribe. */
-export interface FilaPiezaBorrador {
-  ancho: string;
-  alto: string;
-  cantidad: string;
-}
+/** Una fila del editor de corte, tal como se escribió (con su figura, si no es rectángulo). */
+export type FilaPiezaBorrador = FilaPieza;
 
 export interface BorradorCorte {
   tipo: "corte";
@@ -88,7 +86,25 @@ const esquemaCorte = z.object({
   grupoId: texto(60).nullable(),
   modalidad: z.enum(["laser", "manual"]),
   lugar: z.enum(["taller", "tienda"]),
-  filas: z.array(z.object({ ancho: texto(40), alto: texto(40), cantidad: texto(40) })).max(500),
+  filas: z
+    .array(
+      z.object({
+        ancho: texto(40),
+        alto: texto(40),
+        cantidad: texto(40),
+        figura: z.enum(["rectangulo", "cuadrado", "circulo", "ovalo", "triangulo", "poligono", "anillo"]).optional(),
+        tipoTriangulo: z.enum(["isosceles", "rectangulo"]).optional(),
+        lados: texto(40).optional(),
+        radio: texto(40).optional(),
+        perforar: z.boolean().optional(),
+        patron: z
+          .enum(["esquinas-4", "superior-2", "laterales-2", "centro-1", "vertices-3", "circulo-4", "circulo-6"])
+          .optional(),
+        diametroOrificio: texto(40).optional(),
+        margenOrificio: texto(40).optional(),
+      }),
+    )
+    .max(500),
   eleccion,
   permitidos: z.array(texto(100)).max(100).nullable(),
   ignorarStock: z.boolean(),
@@ -162,7 +178,7 @@ export function estadoInicialCorte(
     grupoId: string;
     modalidad: Modalidad;
     lugar?: LugarCorte | null;
-    piezas: { ancho: number; alto: number; cantidad: number }[];
+    piezas: Pick<PiezaPedida, "ancho" | "alto" | "cantidad" | "forma">[];
     eleccion?: EleccionPlancha | null;
     formatosPermitidos?: string[] | null;
   } | null,
@@ -185,7 +201,7 @@ export function estadoInicialCorte(
     modalidad: inicial?.modalidad ?? "laser",
     lugar: inicial?.lugar ?? "tienda",
     filas: inicial
-      ? inicial.piezas.map((p) => ({ ancho: String(p.ancho), alto: String(p.alto), cantidad: String(p.cantidad) }))
+      ? inicial.piezas.map(filaDePieza)
       : [{ ancho: "", alto: "", cantidad: "" }],
     eleccion: inicial?.eleccion ?? null,
     permitidos: inicial?.formatosPermitidos ?? null,

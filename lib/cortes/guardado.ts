@@ -19,6 +19,7 @@ import {
   type Modalidad,
   type PiezaPedida,
 } from "./calcular";
+import { esquemaForma, nombreForma } from "./figuras";
 import type { Cobro } from "./cobro";
 import type { CorteManual } from "./metros";
 import type { Origen, Panel } from "./optimizador";
@@ -158,6 +159,7 @@ export function guardarCorte(datos: DatosCorte, calculo: CalculoCorte): CorteGua
       cantidad: Math.floor(p.cantidad),
       ...(p.perimetroMm ? { perimetroMm: p.perimetroMm } : {}),
       ...(p.inicios ? { inicios: p.inicios } : {}),
+      ...(p.forma ? { forma: p.forma } : {}),
     })),
     formato: calculo.formato,
     ...(calculo.formatos.length > 1 && { formatos: calculo.formatos.map((f) => ({ ...f })) }),
@@ -238,7 +240,17 @@ const esquema = z.object({
   // Los cortes de antes de los almacenes se hicieron todos en el taller.
   lugar: z.enum(["taller", "tienda"]).catch("taller"),
   rotable: z.boolean(),
-  piezas: z.array(z.object({ ancho: numero, alto: numero, cantidad: numero, perimetroMm: numero.optional(), inicios: numero.optional() })),
+  piezas: z.array(
+    z.object({
+      ancho: numero,
+      alto: numero,
+      cantidad: numero,
+      perimetroMm: numero.optional(),
+      inicios: numero.optional(),
+      // Una forma que no se entiende se dibuja como su rectángulo: no tumba el corte.
+      forma: esquemaForma.optional().catch(undefined),
+    }),
+  ),
   formato: esquemaFormato,
   formatos: z
     .array(esquemaFormato.extend({ productoId: numero.optional(), nombre: z.string().optional() }))
@@ -267,11 +279,14 @@ export function leerCorte(json: unknown): CorteGuardado | null {
 
 const n = (x: number) => String(+x.toFixed(2));
 
-/** "10 × 60×80 cm, 4 × 30×30 cm". */
+/** Una pieza en palabras: "60×80 cm" o, con forma, "Círculo Ø 15 cm". */
+export const medidaDePieza = (p: PiezaPedida) => (p.forma ? nombreForma(p.forma) : `${n(p.ancho)}×${n(p.alto)} cm`);
+
+/** "10 × 60×80 cm, 4 × Círculo Ø 30 cm". */
 export const resumenPiezas = (piezas: PiezaPedida[]) =>
   piezas
     .filter((p) => p.cantidad > 0)
-    .map((p) => `${Math.floor(p.cantidad)} × ${n(p.ancho)}×${n(p.alto)} cm`)
+    .map((p) => `${Math.floor(p.cantidad)} × ${medidaDePieza(p)}`)
     .join(", ");
 
 type ParaTitulo = Pick<CorteGuardado, "material" | "color" | "espesorMm" | "modalidad">;

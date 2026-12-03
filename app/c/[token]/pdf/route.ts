@@ -11,7 +11,25 @@ import { cotizacionPorToken } from "@/lib/compartir-servidor";
 import { generarPdfCotizacion } from "@/lib/pdf-cotizacion";
 import { nombreArchivoCotizacion } from "@/lib/compartir";
 import { elegirCuentas } from "@/lib/cuentas-bancarias";
+import { servicio } from "@/lib/tienda/servidor";
+import { CLAVE_CONFIG_EMPRESA, leerConfigEmpresa } from "@/lib/empresa-config";
 import { leerLogo } from "@/lib/logo-servidor";
+
+/**
+ * Los datos de la empresa para el encabezado. El enlace es público (sin sesión,
+ * y el cliente no puede leer `configuracion`), así que se leen con la clave de
+ * servicio, solo los campos que el PDF muestra. Si falla, el PDF sale sin ellos.
+ */
+async function datosEmpresa() {
+  try {
+    const { data } = await servicio().from("configuracion").select("valor").eq("clave", CLAVE_CONFIG_EMPRESA).maybeSingle();
+    const { razonSocial, ruc, direccion, distrito, telefono, celular } = leerConfigEmpresa(data?.valor ?? null);
+    return { razonSocial, ruc, direccion, distrito, telefono, celular };
+  } catch (e) {
+    console.error("[cotizacion publica] empresa:", e);
+    return undefined;
+  }
+}
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/c/[token]/pdf">) {
   const { token } = await ctx.params;
@@ -26,7 +44,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/c/[token]/pd
   const { cotizacion, validezDias } = leida;
   // `?cuentas=id,id` (al descargar) elige cuáles; sin él, las marcadas en Configuración.
   const cuentas = elegirCuentas(leida.cuentas, request.nextUrl.searchParams.get("cuentas"));
-  const pdf = await generarPdfCotizacion(cotizacion, await leerLogo(), { validezDias, cuentas });
+  const pdf = await generarPdfCotizacion(cotizacion, await leerLogo(), { validezDias, cuentas, empresa: await datosEmpresa() });
   const nombre = nombreArchivoCotizacion(cotizacion, "pdf");
   const disposicion = request.nextUrl.searchParams.has("descargar") ? "attachment" : "inline";
 

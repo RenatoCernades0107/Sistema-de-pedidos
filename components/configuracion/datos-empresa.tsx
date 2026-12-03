@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 const CAMPOS: { clave: keyof ConfigEmpresa; label: string; ayuda?: string; placeholder?: string; largo?: boolean }[] = [
+  { clave: "razonSocial", label: "Razón social", ayuda: "Sale en el PDF de la cotización.", placeholder: "Plexiacril S.A.C." },
+  { clave: "ruc", label: "RUC", ayuda: "Sale en el PDF de la cotización.", placeholder: "20…" },
   { clave: "direccion", label: "Dirección", placeholder: "Av. … 123" },
   { clave: "referencia", label: "Referencia", placeholder: "Frente a…, a media cuadra de…" },
   { clave: "distrito", label: "Distrito y ciudad", placeholder: "Cercado de Lima, Lima" },
@@ -26,7 +28,8 @@ const CAMPOS: { clave: keyof ConfigEmpresa; label: string; ayuda?: string; place
     placeholder: "Lunes a viernes de 9:00 a 18:00 · sábados de 9:00 a 13:00",
     largo: true,
   },
-  { clave: "telefono", label: "Teléfono de la tienda", placeholder: "01 …" },
+  { clave: "telefono", label: "Teléfono fijo", ayuda: "Sale en el PDF de la cotización.", placeholder: "01 …" },
+  { clave: "celular", label: "Celulares", ayuda: "Puedes poner varios, separados por coma. Salen en el PDF de la cotización.", placeholder: "999 999 999, 988 888 888" },
   { clave: "whatsapp", label: "WhatsApp", ayuda: "Lo muestra la tienda online en Contacto.", placeholder: "+51 999 …" },
   { clave: "email", label: "Correo de contacto", ayuda: "Lo muestra la tienda online en Contacto.", placeholder: "contacto@…" },
 ];
