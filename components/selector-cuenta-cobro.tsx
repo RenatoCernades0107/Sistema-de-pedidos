@@ -41,6 +41,7 @@ export function SelectorCuentaCobro({ cuentas, valor, onChange, error, opcional 
             <SelectItem key={c.id} value={c.id}>
               {tituloCuentaCobro(c)}
               {c.recibeYapePlin && <span className="text-muted-foreground text-xs"> · Yape / Plin</span>}
+              {c.recibeTarjeta && <span className="text-muted-foreground text-xs"> · Tarjeta</span>}
             </SelectItem>
           ))}
         </SelectContent>

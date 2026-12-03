@@ -150,6 +150,20 @@ export async function elegirCuentaYapePlin(entrada: unknown): Promise<Resultado>
   return { ok: true };
 }
 
+/** Elige la cuenta donde entra lo pagado con tarjeta (`null`: ninguna). Como Yape / Plin, sin contraseña. */
+export async function elegirCuentaTarjeta(entrada: unknown): Promise<Resultado> {
+  await exigirAdmin();
+  const datos = z.object({ id: z.uuid().nullable() }).safeParse(entrada);
+  if (!datos.success) return fallo("Los datos no son válidos.");
+
+  const supabase = await clienteServidor();
+  const { error } = await supabase.rpc("cuenta_tarjeta", { p_id: datos.data.id as string });
+  if (error) return fallo(mensajeDeError(error));
+
+  refresh();
+  return { ok: true };
+}
+
 /**
  * Elige si una cuenta sale en el PDF. No pide contraseña: ocultar o volver a
  * mostrar una cuenta ya vigente no cambia a dónde pueden pagar los clientes más

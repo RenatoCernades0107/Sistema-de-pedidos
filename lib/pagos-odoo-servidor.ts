@@ -96,6 +96,7 @@ async function registrarPagosPendientes(codigo: string): Promise<ResultadoPagosO
   // La cuenta de Yape / Plin, para los abonos que se anotaron sin cuenta (los de antes de elegirla).
   const { data: cobro } = await supabase.rpc("cuentas_para_cobro");
   const cuentaYape = cobro?.find((c) => c.recibe_yape_plin)?.numero ?? null;
+  const cuentaTarjeta = cobro?.find((c) => c.recibe_tarjeta)?.numero ?? null;
 
   let diarios: Awaited<ReturnType<typeof diariosDeCobro>>;
   try {
@@ -112,7 +113,7 @@ async function registrarPagosPendientes(codigo: string): Promise<ResultadoPagosO
     const monto = Number(p.monto);
     try {
       const numeroCuenta =
-        (p.cuenta_bancaria_id ? numeroDe.get(p.cuenta_bancaria_id) : null) ?? (metodo === "yape_plin" ? cuentaYape : null);
+        (p.cuenta_bancaria_id ? numeroDe.get(p.cuenta_bancaria_id) : null) ?? (metodo === "yape_plin" ? cuentaYape : metodo === "tarjeta" ? cuentaTarjeta : null);
       if (metodo !== "efectivo" && !numeroCuenta) {
         throw new ErrorOdoo(
           metodo === "yape_plin"

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Landmark, Plus, ShieldCheck, TriangleAlert } from "lucide-react";
 import {
   agregarCuentaBancaria,
+  elegirCuentaTarjeta,
   elegirCuentaYapePlin,
   mostrarCuentaEnPdf,
   retirarCuentaBancaria,
@@ -140,6 +141,16 @@ function FilaCuenta({ cuenta: c, alRetirar }: { cuenta: CuentaBancaria; alRetira
       router.refresh();
     });
 
+  const tarjeta = (recibe: boolean) =>
+    iniciar(async () => {
+      const r = await elegirCuentaTarjeta({ id: recibe ? c.id : null });
+      if (!r.ok) {
+        toast.error("No se cambió la cuenta", { description: r.error });
+        return;
+      }
+      router.refresh();
+    });
+
   const mostrar = (mostrar: boolean) =>
     iniciar(async () => {
       const r = await mostrarCuentaEnPdf({ id: c.id, mostrar });
@@ -162,6 +173,7 @@ function FilaCuenta({ cuenta: c, alRetirar }: { cuenta: CuentaBancaria; alRetira
           )}
           {estado === "retirada" && <Badge variant="outline">Retirada</Badge>}
           {c.recibeYapePlin && !c.retiradaEn && <Badge variant="secondary">Recibe Yape / Plin</Badge>}
+          {c.recibeTarjeta && !c.retiradaEn && <Badge variant="secondary">Recibe Tarjeta</Badge>}
         </div>
         <dl className="mt-1 grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-muted-foreground text-xs leading-5">N.° de cuenta</dt>
@@ -184,6 +196,12 @@ function FilaCuenta({ cuenta: c, alRetirar }: { cuenta: CuentaBancaria; alRetira
         <label className="flex items-center gap-2 text-xs">
           <Checkbox checked={c.recibeYapePlin} disabled={cambiando} onCheckedChange={(v) => yapePlin(v === true)} />
           Recibe Yape / Plin
+        </label>
+      )}
+      {alRetirar && estado === "vigente" && (
+        <label className="flex items-center gap-2 text-xs">
+          <Checkbox checked={c.recibeTarjeta} disabled={cambiando} onCheckedChange={(v) => tarjeta(v === true)} />
+          Recibe Tarjeta
         </label>
       )}
       {alRetirar && (

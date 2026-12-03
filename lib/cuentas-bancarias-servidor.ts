@@ -11,7 +11,7 @@ export async function cargarCuentasBancarias(): Promise<CuentaBancaria[]> {
   const { data, error } = await supabase
     .from("cuentas_bancarias")
     .select(
-      `id, banco, tipo, moneda, numero, cci, en_pdf, recibe_yape_plin, creada_en, vigente_desde, retirada_en,
+      `id, banco, tipo, moneda, numero, cci, en_pdf, recibe_yape_plin, recibe_tarjeta, creada_en, vigente_desde, retirada_en,
        creador:usuarios!cuentas_bancarias_creada_por_fkey ( nombre ),
        retirador:usuarios!cuentas_bancarias_retirada_por_fkey ( nombre )`,
     )
@@ -27,6 +27,7 @@ export async function cargarCuentasBancarias(): Promise<CuentaBancaria[]> {
     cci: f.cci,
     enPdf: f.en_pdf,
     recibeYapePlin: f.recibe_yape_plin,
+    recibeTarjeta: f.recibe_tarjeta,
     creadaEn: f.creada_en,
     creadaPor: f.creador?.nombre ?? "—",
     vigenteDesde: f.vigente_desde,
@@ -47,5 +48,6 @@ export async function cargarCuentasCobro(): Promise<CuentaCobro[]> {
     moneda: c.moneda as MonedaCuenta,
     numero: c.numero,
     recibeYapePlin: c.recibe_yape_plin,
+    recibeTarjeta: c.recibe_tarjeta,
   }));
 }
