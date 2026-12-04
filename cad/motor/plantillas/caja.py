@@ -50,6 +50,18 @@ Ranura (opcional, `ranura`): de puntas redondas (dos arcos reales en el DXF) y
 centrada. En la «tapa» exige `con_tapa` y atraviesa también la pestaña. En el
 «frente» va centrada en la cara que queda a la vista sobre la base; el fondo
 sigue liso. Alcancías, cajas de sugerencias y de sorteo (CAJ-005, CAJ-006).
+
+Caja a medida (solo cortada a tope):
+  - Lados quitados (`con_frente`, `con_fondo`, `con_lateral_*`): la pared no
+    va. Sin frente o fondo, los laterales llegan hasta ese borde.
+  - Ceja (`ceja`): base y tapa sobresalen esa medida de las paredes, que van
+    dentro (las medidas exteriores siguen siendo las de la base).
+  - Boleado (`radio_esquinas`): solo las esquinas **libres**, las que no tienen
+    nada pegado encima ni al costado: la tapa; sin tapa, las puntas de arriba
+    del frente y del fondo y las de los laterales que no topan con ellos; y la
+    base donde no llega ninguna pared (o, con ceja, hasta `(2 + √2)·ceja`, lo
+    que no corta la esquina de las paredes). En la doblada «paredes» es el
+    radio exterior de sus tres esquinas curvas; base y tapa lo siguen.
 """
 
 from __future__ import annotations
@@ -61,7 +73,7 @@ from pydantic import Field
 
 from .base import Parametros, Pieza, Plantilla, cara_rectangulo, con_agujeros, ubicar
 from .dentado import contorno_dentado, numero_dedos, tramos_alternos
-from .formas import cara_redondeada
+from .formas import cara_rectangulo_boleada, cara_redondeada, radio_libre_con_ceja
 from .formas import ranura as forma_ranura
 from .plegado import DESCRIPCION_CONSTRUCCION, Doblez, tira_plegada
 from .registro import registrar
@@ -125,11 +137,59 @@ class ParametrosCaja(Parametros):
     ancho_ranura: float = Field(
         10, title="Ancho de la ranura", description="Ancho de la ranura, en mm.", ge=3, le=100
     )
+    con_frente: bool = Field(True, title="Con frente", description="Quítelo para dejar la caja abierta adelante.")
+    con_fondo: bool = Field(True, title="Con fondo", description="Quítelo para dejar la caja abierta atrás.")
+    con_lateral_izquierdo: bool = Field(
+        True, title="Con lateral izquierdo", description="Quítelo para dejar la caja abierta a la izquierda."
+    )
+    con_lateral_derecho: bool = Field(
+        True, title="Con lateral derecho", description="Quítelo para dejar la caja abierta a la derecha."
+    )
+    ceja: float = Field(
+        0,
+        title="Ceja",
+        description=(
+            "Cuánto sobresalen la base y la tapa de las paredes, en mm (solo cortada a tope). "
+            "Permite bolear las esquinas de la base."
+        ),
+        ge=0,
+        le=50,
+    )
+    radio_esquinas: float = Field(
+        0,
+        title="Radio de las esquinas",
+        description=(
+            "Boleado de las esquinas libres, en mm (0 = vivas): la tapa, las puntas de arriba de las "
+            "paredes sin tapa y la base donde no hay pared encima (o con ceja). En la caja doblada es el "
+            "radio exterior de las esquinas curvas (al menos dos espesores)."
+        ),
+        ge=0,
+        le=600,
+    )
+
+    @property
+    def lados_quitados(self) -> bool:
+        return not (self.con_frente and self.con_fondo and self.con_lateral_izquierdo and self.con_lateral_derecho)
+
+    @property
+    def esquinas_curvas(self) -> bool:
+        """Caja de paredes dobladas con un radio pedido para sus esquinas curvas."""
+        return self.construccion == "doblada" and self.forma_doblez == "paredes" and self.radio_esquinas > 0
+
+    @property
+    def radio_interior_doblez(self) -> float:
+        """Radio interior de las esquinas de la caja doblada: el espesor, o el pedido menos el espesor."""
+        return self.radio_esquinas - self.espesor if self.radio_esquinas > 0 else self.espesor
 
     @property
     def margen_pestana(self) -> float:
         """Cuánto entra la pestaña de la tapa desde el borde exterior."""
-        return self.espesor + self.holgura_tapa
+        return self.ceja + self.espesor + self.holgura_tapa
+
+    @property
+    def largo_frente(self) -> float:
+        """Largo del frente y del fondo (las paredes van dentro de la ceja)."""
+        return self.largo - 2 * self.ceja
 
     @property
     def alto_frente(self) -> float:
@@ -156,6 +216,23 @@ class ParametrosCaja(Parametros):
             errores.append(("alto", f"Doblada, el alto mínimo es {(5 if self.con_tapa else 4) * e:g} mm."))
         if self.ranura != "ninguna":
             errores += self._comprobar_ranura()
+        if not (self.con_frente or self.con_fondo or self.con_lateral_izquierdo or self.con_lateral_derecho):
+            errores.append(("con_frente", "Deje al menos una pared."))
+        if self.lados_quitados and (self.construccion == "doblada" or self.tipo_union == "encastre"):
+            errores.append(("con_frente", "Para quitar lados use la caja cortada con unión a tope."))
+        if self.ceja > 0 and (self.construccion == "doblada" or self.tipo_union == "encastre"):
+            errores.append(("ceja", "La ceja solo se usa en la caja cortada con unión a tope."))
+        for campo in ("largo", "ancho"):
+            if getattr(self, campo) - 2 * self.ceja < 5 * e:
+                errores.append(("ceja", "La ceja es demasiado grande para la caja."))
+                break
+        if self.ranura == "frente" and not self.con_frente:
+            errores.append(("ranura", "La ranura en el frente necesita el frente."))
+        if self.esquinas_curvas:
+            if self.radio_esquinas < 2 * e:
+                errores.append(("radio_esquinas", f"Doblada, el radio es al menos dos espesores ({2 * e:g} mm)."))
+            elif self.radio_esquinas > min(self.largo, self.ancho) / 2 - e:
+                errores.append(("radio_esquinas", "El radio de las esquinas es demasiado grande para la caja."))
         return errores
 
     def _comprobar_ranura(self) -> list[tuple[str, str]]:
@@ -165,11 +242,11 @@ class ParametrosCaja(Parametros):
             return [("ranura", "La ranura en la tapa necesita una caja con tapa.")]
         if self.ranura == "tapa":
             # Bajo la tapa están las paredes (o la pestaña, que entra más).
-            borde = self.margen_pestana if self.tipo_tapa == "con_pestana" else e
+            borde = self.margen_pestana if self.tipo_tapa == "con_pestana" else self.ceja + e
             largo_libre = self.largo - 2 * (borde + 2 * e)
             ancho_libre = self.ancho - 2 * (borde + 2 * e)
         else:
-            largo_libre = self.largo - 2 * (e + 2 * e)
+            largo_libre = self.largo_frente - 2 * (e + 2 * e)
             ancho_libre = self.alto_frente - 2 * 2 * e
         errores = []
         if self.largo_ranura > largo_libre:
@@ -200,14 +277,65 @@ def _ubicaciones_paredes(p: ParametrosCaja, z: float, x_lateral: float, y_latera
     return frente, lateral
 
 
+def _radios_base(p: ParametrosCaja) -> tuple[float, float, float, float]:
+    """
+    Boleado de la base (abajo izq., abajo der., arriba der., arriba izq.; abajo
+    es el frente): libre donde no llega ninguna pared y, si la hay, solo lo que
+    deja la ceja.
+    """
+    r = p.radio_esquinas
+    tope = radio_libre_con_ceja(p.ceja)
+    ocupadas = (
+        p.con_frente or p.con_lateral_izquierdo,
+        p.con_frente or p.con_lateral_derecho,
+        p.con_fondo or p.con_lateral_derecho,
+        p.con_fondo or p.con_lateral_izquierdo,
+    )
+    return tuple(min(r, tope) if o else r for o in ocupadas)  # type: ignore[return-value]
+
+
 def _piezas_a_tope(p: ParametrosCaja) -> list[Pieza]:
-    L, W, e, hp = p.largo, p.ancho, p.espesor, p.cota_paredes
-    frente, lateral = _ubicaciones_paredes(p, z=e, x_lateral=0, y_lateral=e)
-    return [
-        Pieza("base", "Base", cara_rectangulo(L, W), e, [ubicar(_centro(p, 0, 0, 0), (1, 0, 0), (0, 0, 1))]),
-        Pieza("frente", "Frente y fondo", cara_rectangulo(L, hp - e), e, frente),
-        Pieza("lateral", "Lateral", cara_rectangulo(W - 2 * e, hp - e), e, lateral),
+    L, W, e, hp, c = p.largo, p.ancho, p.espesor, p.cota_paredes, p.ceja
+    r = 0.0 if p.con_tapa else p.radio_esquinas  # las puntas de arriba, si nada se apoya en ellas
+    alto_pared = hp - e
+    piezas = [
+        Pieza(
+            "base", "Base", cara_rectangulo_boleada(L, W, _radios_base(p)), e,
+            [ubicar(_centro(p, 0, 0, 0), (1, 0, 0), (0, 0, 1))],
+        )
     ]
+
+    # Frente y fondo: de punta a punta dentro de la ceja; sus puntas de arriba quedan libres.
+    largo = p.largo_frente
+    cara_ff = cara_rectangulo_boleada(largo, alto_pared, (0, 0, r, r))
+    ub_frente = ubicar(_centro(p, c, c + e, e), (1, 0, 0), (0, -1, 0))  # y ∈ [c, c + e]
+    ub_fondo = ubicar(_centro(p, c, W - c, e), (1, 0, 0), (0, -1, 0))  # y ∈ [W − c − e, W − c]
+    if p.ranura == "frente":
+        frente = _con_ranura(p, cara_ff, largo / 2, alto_pared / 2, "frente")
+        piezas.append(Pieza("frente", "Frente con ranura", frente, e, [ub_frente]))
+        if p.con_fondo:
+            piezas.append(Pieza("fondo", "Fondo", cara_ff, e, [ub_fondo]))
+    elif p.con_frente and p.con_fondo:
+        piezas.append(Pieza("frente", "Frente y fondo", cara_ff, e, [ub_frente, ub_fondo]))
+    elif p.con_frente:
+        piezas.append(Pieza("frente", "Frente", cara_ff, e, [ub_frente]))
+    elif p.con_fondo:
+        piezas.append(Pieza("fondo", "Fondo", cara_ff, e, [ub_fondo]))
+
+    # Laterales: entre frente y fondo; la punta que no topa con ninguno queda libre.
+    y0 = c + (e if p.con_frente else 0)
+    y1 = W - c - (e if p.con_fondo else 0)
+    cara_lat = cara_rectangulo_boleada(
+        y1 - y0, alto_pared, (0, 0, 0 if p.con_fondo else r, 0 if p.con_frente else r)
+    )
+    laterales = []
+    if p.con_lateral_izquierdo:
+        laterales.append(ubicar(_centro(p, c, y0, e), (0, 1, 0), (1, 0, 0)))  # x ∈ [c, c + e]
+    if p.con_lateral_derecho:
+        laterales.append(ubicar(_centro(p, L - c - e, y0, e), (0, 1, 0), (1, 0, 0)))  # x ∈ [L − c − e, L − c]
+    if laterales:
+        piezas.append(Pieza("lateral", "Lateral", cara_lat, e, laterales))
+    return piezas
 
 
 def _piezas_encastre(p: ParametrosCaja) -> list[Pieza]:
@@ -254,13 +382,21 @@ def _piezas_encastre(p: ParametrosCaja) -> list[Pieza]:
     ]
 
 
+def _radios_curvas(p: ParametrosCaja) -> tuple[float, float, float, float]:
+    """En la caja de paredes dobladas, base y tapa siguen las tres esquinas curvas (la delantera izquierda es la junta)."""
+    R = p.radio_esquinas
+    return (0, R, R, R)
+
+
 def _piezas_tapa(p: ParametrosCaja) -> list[Pieza]:
     L, W, e, hp = p.largo, p.ancho, p.espesor, p.cota_paredes
+    # Sobre la tapa no se apoya nada: sus esquinas se bolean.
+    radios = _radios_curvas(p) if p.esquinas_curvas else (p.radio_esquinas,) * 4
     piezas = [
         Pieza(
             "tapa",
             "Tapa con ranura" if p.ranura == "tapa" else "Tapa",
-            _con_ranura(p, cara_rectangulo(L, W), L / 2, W / 2, "tapa"),
+            _con_ranura(p, cara_rectangulo_boleada(L, W, radios), L / 2, W / 2, "tapa"),
             e,
             [ubicar(_centro(p, 0, 0, hp), (1, 0, 0), (0, 0, 1))],
         )
@@ -286,7 +422,7 @@ def _cara_pestana(p: ParametrosCaja) -> Face:
     """
     margen = p.margen_pestana
     ancho, alto = p.largo - 2 * margen, p.ancho - 2 * margen
-    radio = p.espesor - p.holgura_tapa
+    radio = p.radio_interior_doblez - p.holgura_tapa
     if p.construccion == "doblada" and p.forma_doblez == "paredes" and radio > 1e-6:
         return cara_redondeada(ancho, alto, radio)
     return cara_rectangulo(ancho, alto)
@@ -326,7 +462,8 @@ def _ranura_plana(p: ParametrosCaja, u: float, s: float, girada: bool) -> Face:
 
 def _piezas_dobladas(p: ParametrosCaja) -> list[Pieza]:
     L, W, e, hp = p.largo, p.ancho, p.espesor, p.cota_paredes
-    R = e + e / 2  # radio interior e: radio de la fibra media
+    ri = p.radio_interior_doblez
+    R = ri + e / 2  # radio de la fibra media
     con_ranura = p.ranura == "frente"
     if p.forma_doblez == "paredes":
         # El lateral izquierdo para JUNTA_MM antes del frente: la junta que se pega.
@@ -335,13 +472,17 @@ def _piezas_dobladas(p: ParametrosCaja) -> list[Pieza]:
         ubicacion = Plane(origin=(0, 0, e), x_dir=(0, 0, 1), z_dir=(0, 1, 0)).location
         recortes = [_ranura_plana(p, (hp - e) / 2, L / 2, girada=True)] if con_ranura else []
         return [
-            Pieza("base", "Base", cara_rectangulo(L, W), e, [ubicar(_centro(p, 0, 0, 0), (1, 0, 0), (0, 0, 1))]),
+            Pieza(
+                "base", "Base",
+                cara_rectangulo_boleada(L, W, _radios_curvas(p)) if p.esquinas_curvas else cara_rectangulo(L, W),
+                e, [ubicar(_centro(p, 0, 0, 0), (1, 0, 0), (0, 0, 1))],
+            ),
             tira_plegada(
                 "paredes",
                 "Paredes con ranura" if con_ranura else "Paredes",
                 ancho=hp - e,
                 tramos=tramos,
-                dobleces=[Doblez(90, e)] * 3,
+                dobleces=[Doblez(90, ri)] * 3,
                 espesor=e,
                 x0=0,
                 inicio=(-L / 2, -W / 2 + e / 2),
@@ -370,7 +511,8 @@ def _piezas_dobladas(p: ParametrosCaja) -> list[Pieza]:
         Pieza(
             "lateral",
             "Lateral",
-            cara_rectangulo(W, hp),
+            # Sin tapa, sus puntas de arriba quedan libres.
+            cara_rectangulo_boleada(W, hp, (0, 0) + ((0, 0) if p.con_tapa else (p.radio_esquinas,) * 2)),
             e,
             [
                 ubicar(_centro(p, 0, 0, 0), (0, 1, 0), (1, 0, 0)),
@@ -384,9 +526,12 @@ def construir(p: ParametrosCaja) -> list[Pieza]:
     if p.construccion == "doblada":
         piezas = _piezas_dobladas(p)
     else:
-        piezas = _piezas_encastre(p) if p.tipo_union == "encastre" else _piezas_a_tope(p)
-        if p.ranura == "frente":
-            piezas = _ranura_en_frente(p, piezas)
+        if p.tipo_union == "encastre":
+            piezas = _piezas_encastre(p)
+            if p.ranura == "frente":
+                piezas = _ranura_en_frente(p, piezas)
+        else:
+            piezas = _piezas_a_tope(p)
     if p.con_tapa:
         piezas += _piezas_tapa(p)
     return piezas

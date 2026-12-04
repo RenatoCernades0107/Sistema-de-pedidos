@@ -125,6 +125,8 @@ const ETIQUETAS: Record<string, EtiquetaDePedido> = {
   ATR: "atriles",
   LTR: "letreros",
   LET: "letras",
+  BAN: "bandejas",
+  EXH: "exhibidores",
 };
 
 /** Un tipo que no está en la lista —o un personalizado sin tipo— es "otro". */

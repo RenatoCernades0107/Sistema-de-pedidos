@@ -70,7 +70,7 @@ motor/
     registro.py        registro de plantillas y esquema JSON plano
     dentado.py         contornos con dedos de encastre
     formas.py          esquinas redondeadas, agujeros, ranuras (ARC/CIRCLE reales) y texto
-    caja.py  alzador.py  porta_afiche.py  anfora.py  display.py
+    caja.py  alzador.py  porta_afiche.py  anfora.py  anfora_hexagonal.py  bandeja.py  display.py
     atril.py  tareco.py  letrero.py  letras.py
 tests/
 skills/vibecad/        material de terceros para el futuro diseño libre (ver PROCEDENCIA.md)

@@ -116,6 +116,12 @@ def test_valores_por_defecto():
         "ranura": "ninguna",
         "largo_ranura": 100,
         "ancho_ranura": 10,
+        "con_frente": True,
+        "con_fondo": True,
+        "con_lateral_izquierdo": True,
+        "con_lateral_derecho": True,
+        "ceja": 0,
+        "radio_esquinas": 0,
     }
     assert diseno.dimensiones() == {"x": 200, "y": 150, "z": 100}
 

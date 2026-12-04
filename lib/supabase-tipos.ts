@@ -5151,6 +5151,8 @@ export type Database = {
         | "alzadores"
         | "tarecos"
         | "atriles"
+        | "bandejas"
+        | "exhibidores"
       pt_clase_opcion: "personalizacion" | "acabado" | "complemento"
       pt_geometria:
         | "caja_cerrada"
@@ -5347,6 +5349,8 @@ export const Constants = {
         "alzadores",
         "tarecos",
         "atriles",
+        "bandejas",
+        "exhibidores",
       ],
       pt_clase_opcion: ["personalizacion", "acabado", "complemento"],
       pt_geometria: [

@@ -37,6 +37,7 @@ const EscenaVacia = dynamic(() => import("./escena-vacia"), { ssr: false });
 
 export const FAMILIAS: Record<FamiliaCad, string> = {
   anforas: "Ánforas",
+  bandejas: "Bandejas",
   cajas: "Cajas",
   displays: "Displays",
   porta_afiches: "Porta afiches",

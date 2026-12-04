@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict
 
 FAMILIAS = (
     "anforas",
+    "bandejas",
     "cajas",
     "displays",
     "porta_afiches",

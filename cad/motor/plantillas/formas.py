@@ -72,6 +72,65 @@ def cara_redondeada(ancho: float, alto: float, radio: float) -> Face:
     return orientar(Face(contorno_redondeado(ancho, alto, radio)))
 
 
+def contorno_poligono_boleado(puntos: list[tuple[float, float]], radios: list[float]) -> Wire:
+    """
+    Polígono convexo con la esquina i boleada con radio `radios[i]` (0 = viva).
+    Los arcos son arcos reales. Cada radio se recorta para que su arco quepa en
+    la mitad de los dos lados que llegan a la esquina.
+    """
+    n = len(puntos)
+    if len(radios) != n:
+        raise ValueError("Hace falta un radio por esquina.")
+    vs = [Vector(x, y, 0) for x, y in puntos]
+    esquinas = []  # (entrada, medio, salida) de cada esquina
+    for i, v in enumerate(vs):
+        a, b = vs[i - 1], vs[(i + 1) % n]
+        u1, u2 = (a - v).normalized(), (b - v).normalized()
+        theta = math.acos(max(-1.0, min(1.0, u1.dot(u2))))
+        t_max = min((a - v).length, (b - v).length) / 2
+        r = max(0.0, min(radios[i], t_max * math.tan(theta / 2)))
+        if r <= 1e-9 or theta >= math.pi - 1e-9:
+            esquinas.append((v, None, v))
+            continue
+        t = r / math.tan(theta / 2)
+        bisectriz = (u1 + u2).normalized()
+        centro = v + bisectriz * (r / math.sin(theta / 2))
+        esquinas.append((v + u1 * t, centro - bisectriz * r, v + u2 * t))
+    aristas: list[Edge] = []
+    for i, (p0, pm, p1) in enumerate(esquinas):
+        if pm is not None:
+            aristas.append(Edge.make_three_point_arc(p0, pm, p1))
+        siguiente = esquinas[(i + 1) % n][0]
+        if (siguiente - p1).length > 1e-9:
+            aristas.append(Edge.make_line(p1, siguiente))
+    return Wire(aristas)
+
+
+def cara_poligono_boleada(puntos: list[tuple[float, float]], radios: list[float]) -> Face:
+    """Cara de un polígono convexo con esquinas boleadas (ver `contorno_poligono_boleado`)."""
+    return orientar(Face(contorno_poligono_boleado(puntos, radios)))
+
+
+def cara_rectangulo_boleada(
+    ancho: float, alto: float, radios: tuple[float, float, float, float]
+) -> Face:
+    """
+    Rectángulo con una esquina en el origen y cada esquina con su radio, en el
+    orden (abajo izquierda, abajo derecha, arriba derecha, arriba izquierda).
+    """
+    puntos = [(0.0, 0.0), (ancho, 0.0), (ancho, alto), (0.0, alto)]
+    return cara_poligono_boleada(puntos, list(radios))
+
+
+def radio_libre_con_ceja(ceja: float) -> float:
+    """
+    El radio máximo con que se bolea la esquina de una plancha que sobresale
+    `ceja` de dos paredes en escuadra apoyadas encima: con más, el arco corta la
+    esquina de las paredes.
+    """
+    return (2 + math.sqrt(2)) * max(ceja, 0.0)
+
+
 def circulo(cx: float, cy: float, diametro: float) -> Wire:
     return Wire([Edge.make_circle(diametro / 2).moved(Location((cx, cy, 0)))])
 
