@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mensajeComprobante, nombreArchivoComprobante, textoOperaciones, tituloComprobante } from "./facturas-texto";
+import {
+  mensajeComprobante,
+  nombreArchivoComprobante,
+  textoObservacionesFactura,
+  textoOperaciones,
+  tituloComprobante,
+} from "./facturas-texto";
 
 describe("textos del comprobante", () => {
   it("nombra el archivo por la serie y el correlativo", () => {
@@ -40,5 +46,21 @@ describe("textoOperaciones", () => {
     expect(textoOperaciones([{ cuenta: null, operacion: null }, { cuenta: bcp, operacion: "  " }])).toBeNull();
     expect(textoOperaciones([{ cuenta: bcp, operacion: "1" }, { cuenta: bcp, operacion: "1" }])).toBe("BCP · 1");
     expect(textoOperaciones([{ cuenta: null, operacion: "ABC" }])).toBe("ABC");
+  });
+});
+
+describe("textoObservacionesFactura", () => {
+  const bcp = "BCP · Soles · 1941234567";
+
+  it("pone primero la orden de compra y después las operaciones", () => {
+    expect(textoObservacionesFactura("OC-123", [{ cuenta: bcp, operacion: "456" }])).toBe(
+      "Orden de compra: OC-123 | BCP · 456",
+    );
+  });
+
+  it("sin orden de compra son solo las operaciones, y sin nada es null", () => {
+    expect(textoObservacionesFactura(null, [{ cuenta: bcp, operacion: "456" }])).toBe("BCP · 456");
+    expect(textoObservacionesFactura("OC-9", [])).toBe("Orden de compra: OC-9");
+    expect(textoObservacionesFactura("  ", [])).toBeNull();
   });
 });

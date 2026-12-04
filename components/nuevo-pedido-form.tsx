@@ -96,6 +96,7 @@ const ORDEN_ERRORES = [
   "abono",
   "plazoCredito",
   "notasEntrega",
+  "ordenCompra",
 ] as const;
 
 /** Las dos respuestas a "¿qué área lo atiende?". */
@@ -243,6 +244,7 @@ export function NuevoPedidoForm({
       tipoPago: "a_cuenta",
       metodoPago: "efectivo",
       notasEntrega: "",
+      ordenCompra: "",
       observaciones: "",
       // Lo del borrador encima de lo de siempre.
       ...(previo?.campos as Partial<Campos> | undefined),
@@ -518,6 +520,7 @@ export function NuevoPedidoForm({
           // El responsable es del taller: si lo atiende la tienda, no hay.
           responsableId: v.ubicacion === "taller" ? v.responsableId || null : null,
           notasEntrega: v.notasEntrega || null,
+          ordenCompra: v.ordenCompra || null,
           indicacionesLineas: items.flatMap((i) => {
             const texto = (indicaciones[i.clave] ?? "").trim();
             return texto ? [{ posicion: i.posicion, texto }] : [];
@@ -1290,6 +1293,23 @@ export function NuevoPedidoForm({
               </Campo>
             </div>
           )}
+          <div className="max-w-md">
+            <Campo
+              label="Orden de compra"
+              ayuda="Opcional. Si el cliente mandó su orden de compra, su número sale en la factura."
+              error={form.formState.errors.ordenCompra?.message}
+            >
+              <Input
+                type="text"
+                maxLength={60}
+                autoComplete="off"
+                placeholder="Ej. OC-4500012345"
+                className="bg-card"
+                aria-invalid={!!form.formState.errors.ordenCompra}
+                {...form.register("ordenCompra")}
+              />
+            </Campo>
+          </div>
         </Seccion>
 
       </form>

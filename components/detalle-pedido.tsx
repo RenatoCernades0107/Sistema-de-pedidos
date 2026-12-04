@@ -1116,6 +1116,12 @@ function PanelPago({
               {p.numeroComprobante ? etiquetaComprobante(p.numeroComprobante) : <Vacio>sin registrar</Vacio>}
             </span>
           </p>
+          {p.ordenCompra && (
+            <p>
+              <span className="text-muted-foreground">Orden de compra </span>
+              <span className="font-mono tabular-nums">{p.ordenCompra}</span>
+            </p>
+          )}
           {odoo?.facturaNombre && (
             <p className="text-muted-foreground w-full">
               En Odoo: <span className="text-foreground font-mono tabular-nums">{odoo.facturaNombre}</span>

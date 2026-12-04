@@ -59,3 +59,22 @@ export function textoOperaciones(abonos: readonly AbonoConOperacion[]): string |
   }
   return partes.length ? partes.join(" | ") : null;
 }
+
+/** "Orden de compra: OC-4500012345", o `null` si el pedido no tiene una. */
+export function textoOrdenCompra(ordenCompra: string | null | undefined): string | null {
+  const oc = ordenCompra?.trim();
+  return oc ? `Orden de compra: ${oc}` : null;
+}
+
+/**
+ * Lo que va en las observaciones de la factura (Referencia y Notas): la orden
+ * de compra del cliente, si hay, y las operaciones de los abonos.
+ * "Orden de compra: OC-123 | BCP · 123456". `null` si no hay nada.
+ */
+export function textoObservacionesFactura(
+  ordenCompra: string | null | undefined,
+  abonos: readonly AbonoConOperacion[],
+): string | null {
+  const partes = [textoOrdenCompra(ordenCompra), textoOperaciones(abonos)].filter((t): t is string => !!t);
+  return partes.length ? partes.join(" | ") : null;
+}

@@ -168,6 +168,10 @@ function reglaDelDocumento(
 
 /* ── Capa 1: formularios ────────────────────────────────────────────────────── */
 
+/** La orden de compra del cliente: opcional, sale en la factura. */
+const MAX_ORDEN_COMPRA = 60;
+const MENSAJE_ORDEN_COMPRA = `La orden de compra es muy larga (máximo ${MAX_ORDEN_COMPRA} caracteres)`;
+
 /**
  * Registro de un pedido (`components/nuevo-pedido-form.tsx`).
  *
@@ -207,6 +211,7 @@ export const esquemaFormNuevoPedido = z
     responsableId: z.string().optional(),
     /** Quién entrega el pedido y cómo. */
     notasEntrega: z.string().trim().max(1000, "Las notas son demasiado largas").optional(),
+    ordenCompra: z.string().trim().max(MAX_ORDEN_COMPRA, MENSAJE_ORDEN_COMPRA).optional(),
     observaciones: z.string().trim().optional(),
   })
   .superRefine((v, ctx) => {
@@ -243,6 +248,7 @@ export const esquemaFormDatos = z
     detalle: z.string().trim().optional(),
     observaciones: z.string().trim().optional(),
     notasEntrega: z.string().trim().max(1000, "Las notas de la entrega son demasiado largas").optional(),
+    ordenCompra: z.string().trim().max(MAX_ORDEN_COMPRA, MENSAJE_ORDEN_COMPRA).optional(),
     plazoCredito: z.coerce.number().optional(),
   })
   .superRefine((v, ctx) => {
@@ -354,6 +360,8 @@ export const esquemaDatosEditables = z
     detalle: z.string(),
     observaciones: z.string().trim().nullable(),
     notasEntrega: z.string().trim().max(1000, "Las notas de la entrega son demasiado largas").nullable(),
+    // Sin ella (un diálogo abierto antes de que existiera) no se toca.
+    ordenCompra: z.string().trim().max(MAX_ORDEN_COMPRA, MENSAJE_ORDEN_COMPRA).nullish(),
     plazoCredito: plazoCredito.nullable(),
   })
   .superRefine((v, ctx) => {
@@ -941,6 +949,8 @@ export const esquemaRegistroPedido = z
     ubicacion,
     /** Quién entrega el pedido y cómo (en mano, con movilidad, por agencia…). */
     notasEntrega: z.string().trim().max(1000, "Las notas de la entrega son demasiado largas").nullable(),
+    /** La orden de compra del cliente. Si está, sale en la factura. */
+    ordenCompra: z.string().trim().max(MAX_ORDEN_COMPRA, MENSAJE_ORDEN_COMPRA).nullish(),
     /** Lo que el taller tiene que saber de cada línea, por su posición (1 = la primera). */
     indicacionesLineas: z
       .array(

@@ -2967,6 +2967,7 @@ export type Database = {
           motivo: string | null
           nombre_cliente: string
           notas_entrega: string | null
+          orden_compra: string | null
           numero_comprobante: string | null
           observaciones: string | null
           pagado: boolean | null
@@ -3002,6 +3003,7 @@ export type Database = {
           motivo?: string | null
           nombre_cliente: string
           notas_entrega?: string | null
+          orden_compra?: string | null
           numero_comprobante?: string | null
           observaciones?: string | null
           pagado?: boolean | null
@@ -3037,6 +3039,7 @@ export type Database = {
           motivo?: string | null
           nombre_cliente?: string
           notas_entrega?: string | null
+          orden_compra?: string | null
           numero_comprobante?: string | null
           observaciones?: string | null
           pagado?: boolean | null
@@ -4228,6 +4231,7 @@ export type Database = {
           nombre_cliente: string | null
           nombre_persona_recoge: string | null
           notas_entrega: string | null
+          orden_compra: string | null
           numero_comprobante: string | null
           numero_documento: string | null
           observaciones: string | null
@@ -4307,6 +4311,7 @@ export type Database = {
           nombre_cliente: string | null
           nombre_persona_recoge: string | null
           notas_entrega: string | null
+          orden_compra: string | null
           numero_documento: string | null
           observaciones: string | null
           observaciones_envio: string | null
@@ -4420,6 +4425,7 @@ export type Database = {
           nombre_cliente: string | null
           nombre_persona_recoge: string | null
           notas_entrega: string | null
+          orden_compra: string | null
           numero_documento: string | null
           observaciones: string | null
           observaciones_envio: string | null
@@ -4774,6 +4780,7 @@ export type Database = {
           p_nombre_cliente: string
           p_nombre_persona_recoge?: string
           p_notas_entrega?: string
+          p_orden_compra?: string
           p_numero_documento?: string
           p_operacion_abono?: string
           p_observaciones?: string

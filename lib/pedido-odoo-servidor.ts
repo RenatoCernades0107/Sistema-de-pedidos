@@ -202,6 +202,8 @@ export interface PedidoParaFacturar {
   codigo: string;
   tipo: TipoComprobanteOdoo;
   plazoDias: number | null;
+  /** La orden de compra del cliente, si el pedido tiene una: sale en la factura. */
+  ordenCompra?: string | null;
 }
 
 /**
@@ -240,6 +242,7 @@ export async function facturarPedido(
         orderId: odoo.orderId,
         tipo: datos.tipo,
         plazoDias: datos.plazoDias,
+        ordenCompra: datos.ordenCompra,
       });
       resultado = { ok: true, id: f.id, nombre: f.nombre, direccionRellenada: f.direccionRellenada ?? false };
     } catch (e) {

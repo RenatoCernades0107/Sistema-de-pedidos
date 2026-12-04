@@ -51,6 +51,7 @@ function datosDeFila(f: Fila) {
     detalle: texto(f.detalle),
     observaciones: textoONulo(f.observaciones),
     notasEntrega: textoONulo(f.notas_entrega),
+    ordenCompra: textoONulo(f.orden_compra),
   };
 }
 

@@ -157,6 +157,8 @@ export interface Pedido {
   observaciones: string | null;
   /** Quién entrega el pedido y cómo. */
   notasEntrega?: string | null;
+  /** La orden de compra del cliente. Si está, sale en la factura. */
+  ordenCompra?: string | null;
   numeroComprobante: string | null;
   /** Si el pedido ya tiene comprobante. Lo ven los tres roles; el número, solo Admin:
    *  sin esto el taller no puede saber si le dejarán entregar hasta que falle. */
