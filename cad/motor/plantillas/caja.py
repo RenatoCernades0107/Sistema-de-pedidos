@@ -36,6 +36,16 @@ Tapa (opcional): una plancha `largo × ancho` apoyada sobre las paredes. Con
 entra en la boca de la caja con `holgura_tapa` de juego por lado y evita que
 la tapa se corra.
 
+Construcción «doblada» (opcional; por defecto la caja es «cortada», lo de
+arriba): una lámina doblada en caliente con radio interior `e`, según
+`forma_doblez`:
+  - «paredes»: las cuatro paredes en una sola tira con tres dobleces de 90°,
+    apoyada sobre la base (cortada) y pegada en la esquina delantera izquierda,
+    donde el final del lateral izquierdo topa con la cara interior del frente.
+  - «u»: frente, base y fondo en una sola tira con dos dobleces; los laterales
+    (`ancho × hp`) se cortan y se pegan a los costados.
+La doblada no lleva encastre. La tapa y la ranura funcionan igual.
+
 Ranura (opcional, `ranura`): de puntas redondas (dos arcos reales en el DXF) y
 centrada. En la «tapa» exige `con_tapa` y atraviesa también la pestaña. En el
 «frente» va centrada en la cara que queda a la vista sobre la base; el fondo
@@ -46,11 +56,14 @@ from __future__ import annotations
 
 from typing import Literal
 
+from build123d import Face, Location, Plane
 from pydantic import Field
 
 from .base import Parametros, Pieza, Plantilla, cara_rectangulo, con_agujeros, ubicar
 from .dentado import contorno_dentado, numero_dedos, tramos_alternos
+from .formas import cara_redondeada
 from .formas import ranura as forma_ranura
+from .plegado import DESCRIPCION_CONSTRUCCION, Doblez, tira_plegada
 from .registro import registrar
 
 
@@ -69,6 +82,17 @@ class ParametrosCaja(Parametros):
         "a_tope",
         title="Tipo de unión",
         description="«a_tope»: cantos lisos pegados. «encastre»: dedos que encajan entre piezas.",
+    )
+    construccion: Literal["cortada", "doblada"] = Field(
+        "cortada", title="Construcción", description=DESCRIPCION_CONSTRUCCION
+    )
+    forma_doblez: Literal["paredes", "u"] = Field(
+        "paredes",
+        title="Forma del doblez",
+        description=(
+            "Solo doblada. «paredes»: las cuatro paredes en una tira (3 dobleces) sobre la base. "
+            "«u»: frente, base y fondo en una tira (2 dobleces) con los laterales cortados."
+        ),
     )
     ancho_dedo: float = Field(
         15,
@@ -126,6 +150,10 @@ class ParametrosCaja(Parametros):
         minimo = (4 if self.con_tapa else 3) * e
         if self.alto < minimo:
             errores.append(("alto", f"Con este espesor el alto mínimo es {minimo:g} mm."))
+        if self.construccion == "doblada" and self.tipo_union == "encastre":
+            errores.append(("tipo_union", "La caja doblada no lleva encastre: elija la unión a tope."))
+        if self.construccion == "doblada" and self.alto < (5 if self.con_tapa else 4) * e:
+            errores.append(("alto", f"Doblada, el alto mínimo es {(5 if self.con_tapa else 4) * e:g} mm."))
         if self.ranura != "ninguna":
             errores += self._comprobar_ranura()
         return errores
@@ -243,12 +271,25 @@ def _piezas_tapa(p: ParametrosCaja) -> list[Pieza]:
             Pieza(
                 "pestana_tapa",
                 "Pestaña de la tapa",
-                _con_ranura(p, cara_rectangulo(L - 2 * margen, W - 2 * margen), L / 2 - margen, W / 2 - margen, "tapa"),
+                _con_ranura(p, _cara_pestana(p), L / 2 - margen, W / 2 - margen, "tapa"),
                 e,
                 [ubicar(_centro(p, margen, margen, hp - e), (1, 0, 0), (0, 0, 1))],
             )
         )
     return piezas
+
+
+def _cara_pestana(p: ParametrosCaja) -> Face:
+    """
+    La pestaña de la tapa. En la caja de paredes dobladas las esquinas de
+    adentro son curvas (radio interior e): la pestaña las sigue, con la holgura.
+    """
+    margen = p.margen_pestana
+    ancho, alto = p.largo - 2 * margen, p.ancho - 2 * margen
+    radio = p.espesor - p.holgura_tapa
+    if p.construccion == "doblada" and p.forma_doblez == "paredes" and radio > 1e-6:
+        return cara_redondeada(ancho, alto, radio)
+    return cara_rectangulo(ancho, alto)
 
 
 def _con_ranura(p: ParametrosCaja, cara, cx: float, cy: float, donde: str):
@@ -273,10 +314,79 @@ def _ranura_en_frente(p: ParametrosCaja, piezas: list[Pieza]) -> list[Pieza]:
     return salida
 
 
+#: Separación entre el final de la tira de paredes y el frente: la junta que se pega.
+JUNTA_MM = 0.1
+
+
+def _ranura_plana(p: ParametrosCaja, u: float, s: float, girada: bool) -> Face:
+    """La ranura del frente en coordenadas de la tira acostada (u a lo ancho, s a lo largo)."""
+    cara = Face(forma_ranura(0, 0, p.largo_ranura, p.ancho_ranura))
+    return cara.moved(Location((u, s, 0), (0, 0, 1), 90 if girada else 0))
+
+
+def _piezas_dobladas(p: ParametrosCaja) -> list[Pieza]:
+    L, W, e, hp = p.largo, p.ancho, p.espesor, p.cota_paredes
+    R = e + e / 2  # radio interior e: radio de la fibra media
+    con_ranura = p.ranura == "frente"
+    if p.forma_doblez == "paredes":
+        # El lateral izquierdo para JUNTA_MM antes del frente: la junta que se pega.
+        tramos = [L - e / 2 - R, W - e - 2 * R, L - e - 2 * R, W - 1.5 * e - R - JUNTA_MM]
+        # La tira se dobla en planta: su ancho (x local) va al alto (Z) y su perfil, al plano X-Y.
+        ubicacion = Plane(origin=(0, 0, e), x_dir=(0, 0, 1), z_dir=(0, 1, 0)).location
+        recortes = [_ranura_plana(p, (hp - e) / 2, L / 2, girada=True)] if con_ranura else []
+        return [
+            Pieza("base", "Base", cara_rectangulo(L, W), e, [ubicar(_centro(p, 0, 0, 0), (1, 0, 0), (0, 0, 1))]),
+            tira_plegada(
+                "paredes",
+                "Paredes con ranura" if con_ranura else "Paredes",
+                ancho=hp - e,
+                tramos=tramos,
+                dobleces=[Doblez(90, e)] * 3,
+                espesor=e,
+                x0=0,
+                inicio=(-L / 2, -W / 2 + e / 2),
+                direccion=0,
+                recortes=recortes,
+                ubicacion=ubicacion,
+            ),
+        ]
+    # «u»: frente → base → fondo, entre los laterales.
+    lado = hp - e / 2 - R
+    zc = e + p.alto_frente / 2
+    recortes = [_ranura_plana(p, (L - 2 * e) / 2, hp - zc, girada=False)] if con_ranura else []
+    return [
+        tira_plegada(
+            "cuerpo",
+            "Frente, base y fondo con ranura" if con_ranura else "Frente, base y fondo",
+            ancho=L - 2 * e,
+            tramos=[lado, W - e - 2 * R, lado],
+            dobleces=[Doblez(90, e), Doblez(90, e)],
+            espesor=e,
+            x0=-L / 2 + e,
+            inicio=(-W / 2 + e / 2, hp),
+            direccion=-90,
+            recortes=recortes,
+        ),
+        Pieza(
+            "lateral",
+            "Lateral",
+            cara_rectangulo(W, hp),
+            e,
+            [
+                ubicar(_centro(p, 0, 0, 0), (0, 1, 0), (1, 0, 0)),
+                ubicar(_centro(p, L - e, 0, 0), (0, 1, 0), (1, 0, 0)),
+            ],
+        ),
+    ]
+
+
 def construir(p: ParametrosCaja) -> list[Pieza]:
-    piezas = _piezas_encastre(p) if p.tipo_union == "encastre" else _piezas_a_tope(p)
-    if p.ranura == "frente":
-        piezas = _ranura_en_frente(p, piezas)
+    if p.construccion == "doblada":
+        piezas = _piezas_dobladas(p)
+    else:
+        piezas = _piezas_encastre(p) if p.tipo_union == "encastre" else _piezas_a_tope(p)
+        if p.ranura == "frente":
+            piezas = _ranura_en_frente(p, piezas)
     if p.con_tapa:
         piezas += _piezas_tapa(p)
     return piezas
@@ -313,8 +423,11 @@ CAJA = registrar(
         codigo="caja",
         nombre="Caja",
         familia="cajas",
-        version=1,
-        descripcion="Caja rectangular de piezas planas, pegada a tope o con encastres, con tapa opcional.",
+        version=2,
+        descripcion=(
+            "Caja rectangular con tapa opcional. Cortada (por defecto): piezas planas pegadas a tope o con "
+            "encastres. Doblada: las paredes en una sola tira doblada, o frente-base-fondo en U."
+        ),
         modelo=ParametrosCaja,
         construir=construir,
         dimensiones_esperadas=lambda p: (p.largo, p.ancho, p.alto),

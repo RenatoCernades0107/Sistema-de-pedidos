@@ -85,7 +85,10 @@ Salida:
   `contorno`: el contorno de corte acostado como `d` de un path SVG (borde y
   agujeros, curvas en tramos de ~5 mm), en mm, con el origen en la esquina de
   la caja envolvente y la Y hacia abajo; se pinta con `fill-rule: evenodd`. Es
-  solo para dibujar: el DXF usa la geometría exacta.
+  solo para dibujar: el DXF usa la geometría exacta. `dobleces`: las líneas de
+  doblez de una pieza que se corta plana y se dobla en caliente, como `d` de un
+  path SVG de trazos abiertos en el mismo sistema que `contorno` (vacío si no se
+  dobla); `cantidad_dobleces`, cuántas son.
 - `validaciones`: `nivel` es `"error"` o `"aviso"`. Con algún `error` el diseño
   no se debe exportar a producción. El motor no comprueba si una pieza entra en
   la plancha: depende de los formatos del material elegido, y eso lo hace la app
@@ -129,7 +132,8 @@ con `con_fondo`, `fondo_<n>`.
 Entrada: la de `/generar` más `"opciones": { "kerf_mm": 0, "separacion_mm": 5 }`
 (opcional). Devuelve `application/dxf`: todas las piezas acostadas, sin
 solaparse, en mm, con curvas reales. Capas: `CORTE` (color 1) y `GRABADO`
-(color 3), las mismas de `lib/cortes/dxf.ts`.
+(color 3), las mismas de `lib/cortes/dxf.ts`, y `DOBLEZ` (color 5, azul): las
+líneas por donde se dobla una pieza, que no se cortan.
 
 ## `POST /dxf/planchas`
 El DXF de producción: las piezas ya acomodadas en las planchas reales del
@@ -163,8 +167,8 @@ catálogo (el acomodo lo calcula la app, `lib/cad/acomodo.ts`). Entrada: la de
 
 Devuelve `application/dxf` (R12, mm): cada plancha en la capa `PLANCHA`
 (color 8), una al lado de la otra y separadas 50 mm como en
-`lib/cortes/dxf.ts`, con los contornos reales en `CORTE` (con kerf) y
-`GRABADO`. Cada copia de cada pieza tiene que aparecer exactamente una vez y
+`lib/cortes/dxf.ts`, con los contornos reales en `CORTE` (con kerf),
+`GRABADO` y `DOBLEZ`. Cada copia de cada pieza tiene que aparecer exactamente una vez y
 caer dentro de su plancha; si no, 422 con `codigo: "acomodo_invalido"` y la
 lista de `errores` (`campo` como `planchas.0.piezas.3`).
 

@@ -19,10 +19,14 @@ import { OpcionesFormato } from "./opciones-formato";
 const n = (x: number, d = 0) => x.toLocaleString("es-PE", { maximumFractionDigits: d });
 const unicos = (xs: string[]) => [...new Set(xs)];
 
+/** El contorno de corte de una pieza y sus líneas de doblez (paths SVG del motor). */
+type FormaPieza = { contorno: string; dobleces?: string };
+
 /**
  * Una plancha con sus piezas, a escala y apaisada. Cada pieza es su contorno
  * real si el motor lo manda (`PiezaCad.contorno`) o, si no, su caja
- * envolvente; el resto de la plancha es merma o retazo.
+ * envolvente; el resto de la plancha es merma o retazo. Una pieza que se
+ * dobla lleva sus líneas de doblez en azul, discontinuas (no se cortan).
  *
  * Todo se dibuja en coordenadas de la plancha (Y hacia abajo, como el acomodo).
  * Una plancha más alta que ancha se gira 90° para verla apaisada: es un giro,
@@ -39,7 +43,7 @@ function DibujoPlancha({
   plancha: PlanchaUsada;
   titulo: string;
   nombres: Map<string, string>;
-  contornos: Map<string, string>;
+  contornos: Map<string, FormaPieza>;
   piezaActiva: string | null;
   alCambiarPieza: (id: string | null) => void;
 }) {
@@ -64,7 +68,7 @@ function DibujoPlancha({
         {p.piezas.map((c) => {
           const activa = piezaActiva === c.id;
           const nombre = nombres.get(c.id) ?? c.id;
-          const contorno = contornos.get(c.id);
+          const { contorno, dobleces } = contornos.get(c.id) ?? {};
           // Girada, la pieza va 90° antihoraria como en el DXF; su ancho original es el alto colocado.
           const forma = `translate(${c.xMm} ${c.yMm})${c.rotada ? ` matrix(0 -1 1 0 0 ${c.altoMm})` : ""}`;
           return (
@@ -100,6 +104,18 @@ function DibujoPlancha({
                   strokeLinejoin="round"
                   className={activa ? "fill-amber-300/70 stroke-amber-700" : "fill-primary/15 stroke-primary/70"}
                 />
+              )}
+              {contorno && dobleces && (
+                <path
+                  d={dobleces}
+                  transform={forma}
+                  fill="none"
+                  strokeWidth={trazo}
+                  strokeDasharray={`${trazo * 6} ${trazo * 3}`}
+                  className="stroke-blue-600"
+                >
+                  <title>Línea de doblez</title>
+                </path>
               )}
             </g>
           );
@@ -166,7 +182,9 @@ export function PanelPlanchas() {
   const contornos = useMemo(
     () =>
       new Map(
-        (resultado?.piezas ?? []).flatMap((p) => (p.contorno ? [[p.id, p.contorno] as const] : [])),
+        (resultado?.piezas ?? []).flatMap((p) =>
+          p.contorno ? [[p.id, { contorno: p.contorno, dobleces: p.dobleces || undefined }] as const] : [],
+        ),
       ),
     [resultado],
   );
@@ -318,7 +336,7 @@ function SeccionGrupo({
   grupo: PlanchasDeGrupo;
   varios: boolean;
   nombres: Map<string, string>;
-  contornos: Map<string, string>;
+  contornos: Map<string, FormaPieza>;
   piezaActiva: string | null;
   alCambiarPieza: (id: string | null) => void;
 }) {

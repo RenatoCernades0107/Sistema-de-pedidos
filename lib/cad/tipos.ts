@@ -70,6 +70,14 @@ export type PiezaCad = {
    * agujeros (se pinta con `fill-rule: evenodd`). Motores viejos no lo mandan.
    */
   contorno?: string;
+  /**
+   * Las líneas de doblez de una pieza que se corta plana y se dobla en
+   * caliente, como `d` de un path SVG (solo trazos abiertos), en el mismo
+   * sistema que `contorno`. Vacío si no se dobla. Motores viejos no lo mandan.
+   */
+  dobleces?: string;
+  /** Cuántos dobleces lleva la pieza. Motores viejos no lo mandan. */
+  cantidad_dobleces?: number;
 };
 
 export type ValidacionCad = {

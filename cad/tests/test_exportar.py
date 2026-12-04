@@ -24,7 +24,7 @@ def test_dxf_formato(caso):
     assert doc.dxfversion == "AC1009"  # R12
     assert doc.header["$INSUNITS"] == 4  # milímetros
     capas = {capa.dxf.name: capa.dxf.color for capa in doc.layers}
-    assert set(capas) <= {"0", "Defpoints", "CORTE", "GRABADO"}
+    assert set(capas) <= {"0", "Defpoints", "CORTE", "GRABADO", "DOBLEZ"}
     assert capas["CORTE"] == 1 and capas["GRABADO"] == 3
     entidades = list(doc.modelspace())
     assert entidades

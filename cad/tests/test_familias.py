@@ -39,12 +39,23 @@ CASOS: list[tuple[str, dict]] = (
         largo=(250, 400),
     )]
     + [("anfora", {"largo": 300, "ancho": 200, "alto": 200, "largo_ranura": 120, "ancho_ranura": 8})]
-    + [("display", p) for p in _rejilla(niveles=(1, 3, 5), con_ceja=(False, True), espesor=(3, 5))]
+    + [("display", p) for p in _rejilla(
+        niveles=(1, 3, 5), con_ceja=(False, True), espesor=(3, 5), construccion=("doblada", "cortada")
+    )]
     + [("display", {"ancho": 400, "fondo": 250, "alto": 250, "niveles": 4, "con_ceja": True, "alto_ceja": 20})]
-    + [("atril", p) for p in _rejilla(angulo=(45, 65, 80), con_ceja=(False, True), con_base=(False, True))]
+    + [("display", {"ancho": 400, "fondo": 250, "alto": 250, "niveles": 4, "construccion": "cortada",
+                    "con_ceja": True, "alto_ceja": 20})]
+    + [("atril", p) for p in _rejilla(
+        angulo=(45, 65, 80), con_ceja=(False, True), con_base=(False, True), construccion=("cortada",)
+    )]
+    + [("atril", p) for p in _rejilla(angulo=(45, 65, 80), con_ceja=(False, True), espesor=(2, 4))]
     + [("atril", {"ancho": 300, "alto": 420, "espesor": 4, "alto_frente": 40})]
-    + [("tareco", p) for p in _rejilla(angulo=(50, 65, 80), con_base=(False, True), espesor=(2, 3))]
+    + [("atril", {"ancho": 300, "alto": 420, "espesor": 4, "alto_frente": 40, "construccion": "cortada"})]
+    + [("tareco", p) for p in _rejilla(
+        angulo=(50, 65, 80), con_base=(False, True), espesor=(2, 3), construccion=("doblada", "cortada")
+    )]
     + [("tareco", {"largo": 300, "alto": 105})]
+    + [("tareco", {"largo": 300, "alto": 105, "largo_pestana": 40, "con_base": True})]
     + [("letrero", p) for p in _rejilla(
         agujeros=("0", "2", "4"),
         doble_capa=(False, True),
@@ -143,11 +154,16 @@ def test_dxf(caso):
     entidades = list(doc.modelspace())
     capas = {e.dxf.layer for e in entidades}
     graba = codigo == "letrero" and p.get("texto", "PLEXIACRIL").strip() != ""
-    assert capas == ({"CORTE", "GRABADO"} if graba else {"CORTE"})
+    dobla = any(pieza.dobleces for pieza in diseno.piezas)
+    assert capas == {"CORTE"} | ({"GRABADO"} if graba else set()) | ({"DOBLEZ"} if dobla else set())
     assert {e.dxftype() for e in entidades} <= {"LINE", "ARC", "CIRCLE"}
     corte = [e for e in entidades if e.dxf.layer == "CORTE"]
     assert all(e.dxf.color == 1 for e in corte)
     assert all(e.dxf.color == 3 for e in entidades if e.dxf.layer == "GRABADO")
+    assert all(e.dxf.color == 5 for e in entidades if e.dxf.layer == "DOBLEZ")
+    assert sum(e.dxf.layer == "DOBLEZ" for e in entidades) == sum(
+        len(pz.dobleces) * pz.cantidad for pz in diseno.piezas
+    )
     assert _contornos_cerrados(corte)
     for pieza in diseno.piezas:
         assert pieza.contorno.outer_wire().is_closed
@@ -211,7 +227,7 @@ def test_volumen_del_anfora():
 
 
 def test_gradas_del_display():
-    d = obtener("display").disenar({"niveles": 3, "con_ceja": True, "alto_ceja": 10})
+    d = obtener("display").disenar({"niveles": 3, "con_ceja": True, "alto_ceja": 10, "construccion": "cortada"})
     estantes = sorted((i.solido.bounding_box() for i in d.instancias if i.pieza.id.startswith("estante")), key=lambda b: b.max.Z)
     assert [round(b.max.Z, 3) for b in estantes] == [pytest.approx(140 / 3 * k, abs=1e-3) for k in (1, 2, 3)]
     # cada estante empieza una grada más atrás y todos llegan al respaldo
@@ -222,7 +238,7 @@ def test_gradas_del_display():
 
 def test_angulo_del_atril():
     for angulo in (45, 65, 80):
-        d = obtener("atril").disenar({"angulo": angulo})
+        d = obtener("atril").disenar({"angulo": angulo, "construccion": "cortada"})
         panel = next(i for i in d.instancias if i.pieza.id == "panel")
         normal = max(panel.solido.faces(), key=lambda f: f.area).normal_at()
         assert math.degrees(math.acos(abs(normal.Z))) == pytest.approx(angulo, abs=1e-6)
@@ -230,12 +246,13 @@ def test_angulo_del_atril():
 
 @pytest.mark.parametrize("codigo", ["atril", "tareco"])
 def test_aviso_sin_plegado(codigo):
-    v = validar(obtener(codigo).disenar({}))
+    v = validar(obtener(codigo).disenar({"construccion": "cortada"}))
     assert [x["codigo"] for x in v] == ["sin_plegado"] and v[0]["nivel"] == "aviso"
+    assert validar(obtener(codigo).disenar({})) == []  # doblado no avisa
 
 
 def test_tareco_dos_caras_simetricas():
-    d = obtener("tareco").disenar({})
+    d = obtener("tareco").disenar({"construccion": "cortada"})
     caras = [i.solido.bounding_box() for i in d.instancias if i.pieza.id == "cara"]
     assert len(caras) == 2
     assert caras[0].min.Y == pytest.approx(-caras[1].max.Y, abs=1e-6)
@@ -269,7 +286,10 @@ def test_letras_una_pieza_por_trazo():
         ("anfora", {"alto": 60, "espesor": 10}, "alto"),
         ("anfora", {"con_cerradura": True, "diametro_cerradura": 40, "alto": 80}, "diametro_cerradura"),
         ("display", {"niveles": 10, "fondo": 60}, "niveles"),
-        ("display", {"con_ceja": True, "alto_ceja": 60}, "alto_ceja"),
+        ("display", {"con_ceja": True, "alto_ceja": 60, "construccion": "cortada"}, "alto_ceja"),
+        ("display", {"niveles": 5, "alto": 40}, "niveles"),
+        ("atril", {"con_base": False}, "con_base"),
+        ("atril", {"construccion": "pegada"}, "construccion"),
         ("atril", {"alto_frente": 1}, "alto_frente"),
         ("atril", {"angulo": 90}, "angulo"),
         ("tareco", {"alto": 20, "espesor": 5}, "alto"),

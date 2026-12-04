@@ -24,7 +24,7 @@ def test_esquema_plano(plantilla):
     esquema = d["esquema"]
     texto = json.dumps(esquema)
     for prohibido in ("$ref", "$defs", "anyOf", "allOf", "oneOf", "const"):
-        assert prohibido not in texto
+        assert f'"{prohibido}"' not in texto
     assert esquema["type"] == "object" and esquema["required"] == []
     for nombre, prop in esquema["properties"].items():
         assert set(prop) <= CLAVES, nombre

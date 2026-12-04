@@ -4,7 +4,15 @@ Plantilla «display»: exhibidor escalonado de mostrador con `niveles` gradas.
 Las medidas `ancho` (X), `fondo` (Y) y `alto` (Z) son exteriores; el alto
 incluye la ceja del último nivel si la lleva. El frente está en y = −fondo/2.
 
-Convención de armado (cantos pegados a tope):
+Construcción «doblada» (por defecto): los estantes, sus frentes y el respaldo
+son una sola lámina doblada en zigzag (`ancho − 2e` de ancho, entre los
+laterales): contrahuella de la grada 1 → doblez → estante 1 → doblez →
+contrahuella 2 → … → último estante → doblez → respaldo hasta la mesa. Su cara
+exterior va al ras del perfil de los laterales, que siguen siendo dos piezas
+cortadas. La ceja solo aplica a la cortada: en la doblada se ignora (con un
+aviso) y las gradas ocupan todo el alto.
+
+Construcción «cortada» (cantos pegados a tope):
   - Dos laterales de perfil escalonado, de canto, en x ∈ [0, e] y [ancho − e, ancho].
     El perfil sube en `niveles` gradas iguales: la grada i (0 = la delantera,
     la más baja) empieza en y_i = i·d, con d = (fondo − e)/niveles, y su cara
@@ -19,9 +27,12 @@ Convención de armado (cantos pegados a tope):
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from .base import Parametros, Pieza, Plantilla, cara_poligono, cara_rectangulo, ubicar
+from .plegado import DESCRIPCION_CONSTRUCCION, Doblez, tira_plegada
 from .registro import registrar
 
 
@@ -39,10 +50,17 @@ class ParametrosDisplay(Parametros):
     alto_ceja: float = Field(
         10, title="Alto de la ceja", description="Altura de la ceja sobre el estante, en mm.", ge=3, le=100
     )
+    construccion: Literal["doblada", "cortada"] = Field(
+        "doblada", title="Construcción", description=DESCRIPCION_CONSTRUCCION
+    )
+
+    @property
+    def radio(self) -> float:
+        return self.espesor
 
     @property
     def ceja(self) -> float:
-        return self.alto_ceja if self.con_ceja else 0.0
+        return self.alto_ceja if self.con_ceja and self.construccion == "cortada" else 0.0
 
     @property
     def paso_y(self) -> float:
@@ -61,7 +79,11 @@ class ParametrosDisplay(Parametros):
             errores.append(("niveles", "Con este fondo cada grada queda de menos de 3 espesores: use menos niveles."))
         if self.paso_z < 2 * e:
             errores.append(("niveles", "Con este alto cada grada queda de menos de 2 espesores: use menos niveles."))
-        if self.con_ceja and self.alto_ceja > self.paso_z - e:
+        if self.construccion == "doblada":
+            radio_medio = self.radio + e / 2
+            if self.paso_z - 2 * radio_medio < e or self.paso_y - 2 * radio_medio < e:
+                errores.append(("niveles", "Doblado, cada grada necesita al menos 5 espesores de alto y de fondo: use menos niveles."))
+        if self.ceja and self.alto_ceja > self.paso_z - e:
             errores.append(("alto_ceja", "La ceja no puede ser más alta que una grada."))
         return errores
 
@@ -76,17 +98,52 @@ def perfil(p: ParametrosDisplay) -> list[tuple[float, float]]:
     return pts
 
 
+def _laterales(p: ParametrosDisplay) -> Pieza:
+    A, D, e = p.ancho, p.fondo, p.espesor
+    x0, y0 = -A / 2, -D / 2
+    return Pieza(
+        "lateral",
+        "Lateral escalonado",
+        cara_poligono(perfil(p)),
+        e,
+        [ubicar((x0, y0, 0), (0, 1, 0), (1, 0, 0)), ubicar((x0 + A - e, y0, 0), (0, 1, 0), (1, 0, 0))],
+    )
+
+
+def _doblada(p: ParametrosDisplay) -> list[Pieza]:
+    A, D, e, n, d, h = p.ancho, p.fondo, p.espesor, p.niveles, p.paso_y, p.paso_z
+    R = p.radio + e / 2
+    tramos: list[float] = []
+    dobleces: list[Doblez] = []
+    for i in range(n):
+        tramos.append(h - e / 2 - R if i == 0 else h - 2 * R)  # contrahuella
+        dobleces.append(Doblez(-90, p.radio))
+        tramos.append(d - 2 * R)  # estante
+        dobleces.append(Doblez(90, p.radio) if i < n - 1 else Doblez(-90, p.radio))
+    tramos.append(n * h - e / 2 - R)  # respaldo
+    return [
+        _laterales(p),
+        tira_plegada(
+            "lamina",
+            "Estantes y respaldo",
+            ancho=A - 2 * e,
+            tramos=tramos,
+            dobleces=dobleces,
+            espesor=e,
+            x0=-A / 2 + e,
+            inicio=(-D / 2 + e / 2, 0),
+            direccion=90,
+        ),
+    ]
+
+
 def construir(p: ParametrosDisplay) -> list[Pieza]:
+    if p.construccion == "doblada":
+        return _doblada(p)
     A, D, e, n, d, h = p.ancho, p.fondo, p.espesor, p.niveles, p.paso_y, p.paso_z
     x0, y0 = -A / 2, -D / 2
     piezas = [
-        Pieza(
-            "lateral",
-            "Lateral escalonado",
-            cara_poligono(perfil(p)),
-            e,
-            [ubicar((x0, y0, 0), (0, 1, 0), (1, 0, 0)), ubicar((x0 + A - e, y0, 0), (0, 1, 0), (1, 0, 0))],
-        ),
+        _laterales(p),
         Pieza("respaldo", "Respaldo", cara_rectangulo(A - 2 * e, n * h), e, [ubicar((x0 + e, y0 + D, 0), (1, 0, 0), (0, -1, 0))]),
     ]
     for i in range(n):
@@ -112,18 +169,32 @@ def construir(p: ParametrosDisplay) -> list[Pieza]:
     return piezas
 
 
+def avisos(p: ParametrosDisplay) -> list[dict[str, str]]:
+    if p.construccion == "doblada" and p.con_ceja:
+        return [
+            {
+                "nivel": "aviso",
+                "codigo": "ceja_sin_doblar",
+                "mensaje": "El display doblado no lleva ceja: para ponerle ceja elija la construcción cortada.",
+            }
+        ]
+    return []
+
+
 DISPLAY = registrar(
     Plantilla(
         codigo="display",
         nombre="Display escalonado",
         familia="displays",
-        version=1,
+        version=2,
         descripcion=(
-            "Display de mostrador en gradas, de piezas planas pegadas: dos laterales escalonados, "
-            "estantes, respaldo y ceja opcional en cada estante."
+            "Display de mostrador en gradas con dos laterales escalonados. Doblado (por defecto): estantes, "
+            "frentes y respaldo en una sola lámina doblada en zigzag. Cortado: estantes, respaldo y ceja "
+            "opcional en piezas planas pegadas."
         ),
         modelo=ParametrosDisplay,
         construir=construir,
         dimensiones_esperadas=lambda p: (p.ancho, p.fondo, p.alto),
+        avisos=avisos,
     )
 )

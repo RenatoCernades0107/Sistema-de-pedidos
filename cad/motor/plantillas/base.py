@@ -97,6 +97,21 @@ def contorno_svg(cara: Face) -> str:
     return "".join(trazos)
 
 
+def trazos_svg(cara: Face, aristas: Sequence[Edge]) -> str:
+    """
+    Trazos abiertos (líneas de doblez) como `d` de un path SVG, en el mismo
+    sistema que `contorno_svg` de esa cara. Vacío si no hay ninguno.
+    """
+    bb = cara.bounding_box()
+    x0, y1 = bb.min.X, bb.max.Y
+    trazos = []
+    for arista in aristas:
+        puntos = _puntos_arista(arista)
+        coords = " L".join(f"{redondear_svg(p.X - x0)} {redondear_svg(y1 - p.Y)}" for p in puntos)
+        trazos.append(f"M{coords}")
+    return "".join(trazos)
+
+
 def redondear_svg(valor: float) -> str:
     """Una coordenada del contorno SVG: décima de mm, sin ceros de sobra."""
     r = round(float(valor), 1)
@@ -223,6 +238,9 @@ class Pieza:
     #: un logo corpóreo): el sólido local armado según el espesor. El corte, el
     #: despiece y el DXF siguen usando `contorno`; el 3D usa esto.
     armado: Callable[[float], Solid] | None = None
+    #: Líneas de doblez, en las mismas coordenadas XY del contorno: la pieza se
+    #: corta plana y se dobla por ahí (ver `plegado.py`). No se cortan.
+    dobleces: list[Edge] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.ubicaciones:
@@ -445,6 +463,7 @@ def aplicar_espesores(
                     nodos=[nodos[i] for i in indices],
                     origen=pieza.origen or pieza.id,
                     grabado=list(pieza.grabado),
+                    dobleces=list(pieza.dobleces),
                 )
             )
     return salida, dict(sorted(aplicados.items()))
@@ -497,6 +516,8 @@ class Diseno:
                 "nodos": p.nombres_nodo(),
                 "origen": p.origen or p.id,
                 "contorno": contorno_svg(p.contorno),
+                "dobleces": trazos_svg(p.contorno, p.dobleces),
+                "cantidad_dobleces": len(p.dobleces),
             }
             for p in self.piezas
         ]
