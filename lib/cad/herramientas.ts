@@ -505,8 +505,11 @@ export const HERRAMIENTAS_LIBRE: HerramientaLlm[] = [
 ];
 
 /** Las herramientas que se le ofrecen al modelo en este turno. */
-export const herramientasDisponibles = (libreActivo: boolean): HerramientaLlm[] =>
-  libreActivo ? [...HERRAMIENTAS_CAD, ...HERRAMIENTAS_LIBRE, HERRAMIENTA_PREGUNTAR] : [...HERRAMIENTAS_CAD, HERRAMIENTA_PREGUNTAR];
+export const herramientasDisponibles = (libreActivo: boolean, personalizado = false): HerramientaLlm[] =>
+  personalizado ? [
+    ...HERRAMIENTAS_CAD.filter(h => ["ver_diseno_actual", "buscar_planchas", "elegir_material", "cambiar_piezas", "ver_costo", "extraer_contorno_pdf"].includes(h.nombre)),
+    ...(libreActivo ? HERRAMIENTAS_LIBRE : []),
+  ] : libreActivo ? [...HERRAMIENTAS_CAD, ...HERRAMIENTAS_LIBRE, HERRAMIENTA_PREGUNTAR] : [...HERRAMIENTAS_CAD, HERRAMIENTA_PREGUNTAR];
 
 /* ── Argumentos ────────────────────────────────────────────────────────────── */
 

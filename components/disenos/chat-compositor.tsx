@@ -34,6 +34,7 @@ export function ChatCompositor({
   onAgregarArchivos,
   onQuitarAdjunto,
   subiendo = false,
+  personalizado = false,
 }: {
   texto: string;
   onTexto: (texto: string) => void;
@@ -51,6 +52,7 @@ export function ChatCompositor({
   onQuitarAdjunto?: (id: string) => void;
   /** Los adjuntos se están subiendo: todavía no se puede detener ni enviar. */
   subiendo?: boolean;
+  personalizado?: boolean;
 }) {
   const capa = useRef<HTMLDivElement>(null);
   const entrada = useRef<HTMLInputElement>(null);
@@ -135,7 +137,7 @@ export function ChatCompositor({
               ref={entrada}
               type="file"
               multiple
-              accept={TIPOS_ADJUNTO.join(",")}
+              accept={[...TIPOS_ADJUNTO, "image/heic", "image/heif", ".heic", ".heif", ".jpg", ".jpeg"].join(",")}
               className="sr-only"
               tabIndex={-1}
               aria-hidden
@@ -192,7 +194,7 @@ export function ChatCompositor({
               caras.length
                 ? "¿Qué quieres hacer con las caras señaladas?"
                 : adjuntos.length
-                  ? "¿Qué quieres hacer con estos archivos?"
+                  ? (personalizado ? "Puedes enviar la referencia sola o añadir detalles…" : "¿Qué quieres hacer con estos archivos?")
                   : "Describe el producto o el cambio que quieres…"
             }
             aria-label="Mensaje para el asistente de diseños"

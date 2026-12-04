@@ -39,15 +39,26 @@ export type ResultadoAgregar = { agregados: AdjuntoLocal[]; avisos: string[] };
  * Los archivos que se pueden sumar a los que ya hay: del tipo que el modelo
  * lee, que no pesen de más y hasta el máximo por mensaje.
  */
+function esHeic(archivo: File) {
+  return /^image\/hei[cf](-sequence)?$/i.test(archivo.type) || /\.hei[cf]$/i.test(archivo.name);
+}
+
+function normalizarTipo(archivo: File): File {
+  if (esTipoAdjunto(archivo.type)) return archivo;
+  const extension = archivo.name.split(".").pop()?.toLowerCase() ?? "";
+  const tipo = ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif" } as Record<string, string>)[extension];
+  return tipo ? new File([archivo], archivo.name, { type: tipo, lastModified: archivo.lastModified }) : archivo;
+}
+
 export function filtrarArchivos(elegidos: File[], yaHay: number): ResultadoAgregar {
   const avisos: string[] = [];
-  const porTipo = elegidos.filter((a) => esTipoAdjunto(a.type));
+  const porTipo = elegidos.map(normalizarTipo).filter((a) => esTipoAdjunto(a.type) || esHeic(a));
   if (porTipo.length < elegidos.length) {
     const n = elegidos.length - porTipo.length;
     avisos.push(
       n === 1
-        ? "Un archivo no se agregó: solo imágenes (PNG, JPEG, WebP) o PDF."
-        : `${n} archivos no se agregaron: solo imágenes (PNG, JPEG, WebP) o PDF.`,
+        ? "Un archivo no se agregó: solo imágenes (PNG, JPEG, WebP, HEIC) o PDF."
+        : `${n} archivos no se agregaron: solo imágenes (PNG, JPEG, WebP, HEIC) o PDF.`,
     );
   }
   // Las imágenes se achican al subir: solo el PDF tiene que entrar tal cual.
@@ -64,7 +75,7 @@ export function filtrarArchivos(elegidos: File[], yaHay: number): ResultadoAgreg
     agregados: admitidos.map((archivo) => ({
       id: crypto.randomUUID(),
       archivo,
-      vistaPrevia: archivo.type.startsWith("image/") ? URL.createObjectURL(archivo) : null,
+      vistaPrevia: archivo.type.startsWith("image/") && !esHeic(archivo) ? URL.createObjectURL(archivo) : null,
     })),
     avisos,
   };
@@ -76,6 +87,16 @@ export const liberarVistaPrevia = (a: AdjuntoLocal) => {
 
 /** Una foto con el lado mayor en `LADO_MAXIMO`, o la misma si ya cabe (o no se pudo leer). */
 async function achicar(archivo: File): Promise<{ blob: Blob; mime: TipoAdjunto }> {
+  if (esHeic(archivo)) {
+    try {
+      const { default: convertir } = await import("heic2any");
+      const convertido = await convertir({ blob: archivo, toType: "image/jpeg", quality: 0.9 });
+      const jpeg = Array.isArray(convertido) ? convertido[0] : convertido;
+      archivo = new File([jpeg], archivo.name.replace(/\.hei[cf]$/i, "") + ".jpg", { type: "image/jpeg" });
+    } catch {
+      throw new Error(`No se pudo convertir «${archivo.name}». Exporta la foto como JPEG y vuelve a adjuntarla.`);
+    }
+  }
   const mime = archivo.type as TipoAdjunto;
   if (!mime.startsWith("image/")) return { blob: archivo, mime };
   try {
@@ -88,7 +109,12 @@ async function achicar(archivo: File): Promise<{ blob: Blob; mime: TipoAdjunto }
     const lienzo = document.createElement("canvas");
     lienzo.width = Math.max(1, Math.round(imagen.width * Math.min(1, escala)));
     lienzo.height = Math.max(1, Math.round(imagen.height * Math.min(1, escala)));
-    lienzo.getContext("2d")?.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+    const contexto = lienzo.getContext("2d");
+    if (!contexto) {
+      imagen.close();
+      return { blob: archivo, mime };
+    }
+    contexto.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
     imagen.close();
     // Un PNG (un plano, un boceto) sigue en PNG para no ensuciar las líneas; las fotos, a JPEG.
     const salida: TipoAdjunto = mime === "image/png" ? "image/png" : "image/jpeg";

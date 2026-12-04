@@ -101,6 +101,8 @@ export type EventoLlm =
   | { tipo: "fin"; motivo: MotivoFin };
 
 export type PeticionChat = {
+  /** Mantener los píxeles al pasar a otro modelo si se rechaza la entrada visual. */
+  exigirVision?: boolean;
   /** Las instrucciones del asistente. */
   sistema: string;
   mensajes: MensajeLlm[];
@@ -418,7 +420,9 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
   const base = baseDeInferhub();
   const principal = perfil?.modelo.trim() || process.env.INFERHUB_MODELO?.trim() || MODELO_POR_DEFECTO;
   const respaldo = perfil ? perfil.respaldo.map((m) => m.trim()).filter(Boolean) : modelosDeRespaldo();
-  const modelos = [...new Set([principal, ...respaldo])];
+  const conVision = peticion.exigirVision && tieneImagenes(peticion);
+  const modeloVisual = conVision ? process.env.INFERHUB_MODELO_VISION?.trim() : undefined;
+  const modelos = [...new Set([...(modeloVisual ? [modeloVisual] : []), principal, ...respaldo, ...(conVision ? [MODELO_POR_DEFECTO] : [])])];
   const reintentos = reintentosPorModelo();
 
   let ultimo: ErrorLlm | null = null;
@@ -437,12 +441,17 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
         }
         return;
       } catch (e) {
+        if (e instanceof ErrorSinVision && !entrego && !peticion.senal?.aborted) {
+          ultimo = e;
+          break;
+        }
         if (!(e instanceof ErrorLlm) || !e.reintentable || entrego || peticion.senal?.aborted) throw e;
         ultimo = e;
       }
     }
   }
   // Con un solo intento no hay nada que resumir: el error tal cual.
+  if (ultimo instanceof ErrorSinVision) throw ultimo;
   if (ultimo && intentos <= 1) throw ultimo;
   throw new ErrorLlm(
     ultimo?.codigo ?? "respuesta",
@@ -517,7 +526,13 @@ function esperar(ms: number, senal?: AbortSignal): Promise<void> {
 }
 
 /** Una sola petición a un modelo, sin reintentos. */
-const SIN_IMAGENES = /does not accept image|image input|no admite im[aá]genes/i;
+class ErrorSinVision extends ErrorLlm {
+  constructor() {
+    super("http", "No hay un modelo con visión disponible para leer la imagen. Conserva la foto y reintenta.", 400);
+  }
+}
+
+const SIN_IMAGENES = /does not (?:accept|support) image|image input|image.{0,24}(?:not supported|unsupported)|no admite im[aá]genes/i;
 
 const esImagen = (p: ParteLlm) => p.tipo === "imagen";
 
@@ -581,7 +596,8 @@ async function* unIntento(
     const detalle = await detalleDeError(respuesta);
     // Un modelo de respaldo sin visión (deepseek, mistral…): se repite con las
     // imágenes cambiadas por un aviso de texto, mejor eso que fallar.
-    if (respuesta.status === 400 && SIN_IMAGENES.test(detalle) && tieneImagenes(peticion)) {
+    if ([400, 415, 422].includes(respuesta.status) && SIN_IMAGENES.test(detalle) && tieneImagenes(peticion)) {
+      if (peticion.exigirVision) throw new ErrorSinVision();
       yield* unIntento({ ...peticion, mensajes: sinImagenes(peticion.mensajes) }, base, clave, modelo);
       return;
     }

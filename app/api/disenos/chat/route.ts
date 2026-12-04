@@ -35,6 +35,7 @@ export const maxDuration = 300;
 const esquemaCuerpo = z
   .object({
     disenoId: z.uuid().optional(),
+    personalizado: z.boolean().optional(),
     proyectoId: z.uuid().optional(),
     mensaje: z.string().trim().max(4000),
     /** Caras del visor 3D que la persona señaló con este mensaje. */
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
   try {
     id = await crearEjecucion({
       ...(disenoId ? { disenoId } : { proyectoId }),
-      contexto: contextoInicial({ mensaje, referencias, adjuntos, conPrecios: perfil.rol === "administracion", ponerTitulo }),
+      contexto: contextoInicial({ personalizado: !!disenoId && cuerpo.data.personalizado, mensaje, referencias, adjuntos, conPrecios: perfil.rol === "administracion", ponerTitulo }),
     });
     await insertarEventos(id, [
       {

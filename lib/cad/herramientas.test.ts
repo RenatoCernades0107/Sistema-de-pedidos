@@ -139,6 +139,13 @@ afterEach(() => vi.restoreAllMocks());
 /* ── Definiciones ──────────────────────────────────────────────────────────── */
 
 describe("definiciones", () => {
+  it("el modo personalizado genera código sin ofrecer plantillas ni pausar para preguntar", () => {
+    const nombres = herramientasDisponibles(true, true).map(h => h.nombre);
+    expect(nombres).toContain("ejecutar_build123d");
+    for (const excluida of ["listar_plantillas", "ver_plantilla", "generar_diseno", "preguntar_usuario"]) {
+      expect(nombres).not.toContain(excluida);
+    }
+  });
   it("hay una por cada herramienta que el ejecutor conoce, con esquema de objeto", () => {
     expect(HERRAMIENTAS_CAD.map((h) => h.nombre).sort()).toEqual([...NOMBRES_HERRAMIENTA].sort());
     for (const h of HERRAMIENTAS_CAD) {
