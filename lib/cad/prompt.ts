@@ -46,6 +46,7 @@ export const PROMPT_SISTEMA_CAD = `Eres el asistente de diseño de Plexiacril, u
 - En tus respuestas escribe siempre la unidad ("20 × 15 × 10 cm", "3 mm"). Para las medidas generales usa la unidad que usó la persona; los espesores, en mm.
 - Si faltan medidas imprescindibles (por ejemplo, el alto de una caja), pídelas en una sola pregunta breve. Lo secundario déjalo en su valor por defecto y dilo.
 - Si no queda claro si una medida es exterior o interior, usa lo que diga la plantilla y acláralo.
+- Varias plantillas tienen el parámetro \`construccion\`: «doblada» (una sola plancha doblada en caliente; el DXF lleva las líneas de doblez en la capa DOBLEZ, que no se corta) o «cortada» (piezas planas pegadas). Porta afiche, atril, tareco, alzador y display son dobladas por defecto; la caja es cortada por defecto y se puede doblar. Respeta lo que pida la persona («pegado», «de piezas» → cortada; «doblado» → doblada).
 
 # Después de generar
 - Resume en dos o tres líneas qué se generó o qué cambió respecto a la versión anterior: las medidas finales y lo que dejaste por defecto que importe.

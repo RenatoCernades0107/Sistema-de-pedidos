@@ -1,6 +1,14 @@
 """
 Plantilla «tareco»: porta nombre de escritorio en V invertida (doble cara).
 
+Construcción «doblada» (por defecto): una sola lámina doblada en caliente en
+forma de tienda de campaña. Las dos caras se unen en un doblez en el vértice;
+con base, cada cara termina en una pestaña acostada en la mesa (tres dobleces).
+El largo de las caras se ajusta para que el conjunto mida `alto`; el fondo sale
+del ángulo.
+
+Construcción «cortada»: lo de abajo.
+
 SUPUESTO: el catálogo (`supabase/migrations/20261113000200_terminados_datos.sql`)
 describe el tareco como «porta nombre en V (doble cara)» para carga de papel o
 impreso, de 21–30 cm de largo × 10 cm de alto en acrílico de 2 mm, y como
@@ -26,10 +34,18 @@ sobre la horizontal:
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 from pydantic import Field
 
 from .base import Parametros, Pieza, Plantilla, cara_poligono, cara_rectangulo, ubicar
+from .plegado import (
+    DESCRIPCION_CONSTRUCCION,
+    Doblez,
+    Perfil,
+    ajustar_alto,
+    tira_plegada,
+)
 from .registro import registrar
 
 
@@ -40,7 +56,26 @@ class ParametrosTareco(Parametros):
         65, title="Ángulo", description="Inclinación de cada cara sobre la horizontal, en grados.", ge=40, le=85
     )
     espesor: float = Field(2, title="Espesor", description="Grosor de la plancha, en mm.", ge=1, le=10)
-    con_base: bool = Field(False, title="Con base", description="Plancha de apoyo bajo el tareco.")
+    con_base: bool = Field(
+        False, title="Con base", description="Cortada: plancha de apoyo. Doblada: una pestaña de apoyo en cada cara."
+    )
+    construccion: Literal["doblada", "cortada"] = Field(
+        "doblada", title="Construcción", description=DESCRIPCION_CONSTRUCCION
+    )
+    largo_pestana: float = Field(
+        15, title="Largo de la pestaña", description="Solo doblada con base: pestaña de apoyo de cada cara, en mm.", ge=3, le=200
+    )
+
+    def perfil_doblado(self) -> Perfil:
+        e, t = self.espesor, self.angulo
+        if self.con_base:
+            dobleces = [Doblez(t, e), Doblez(-2 * t, e), Doblez(t, e)]
+            return ajustar_alto(lambda L: [self.largo_pestana, L, L, self.largo_pestana], dobleces, e, 0, self.alto)
+        return ajustar_alto(lambda L: [L, L], [Doblez(-2 * t, e)], e, t, self.alto)
+
+    @property
+    def fondo_total(self) -> float:
+        return self.perfil_doblado().fondo if self.construccion == "doblada" else self.fondo
 
     @property
     def seno(self) -> float:
@@ -69,6 +104,16 @@ class ParametrosTareco(Parametros):
     def comprobar(self) -> list[tuple[str, str]]:
         e = self.espesor
         errores: list[tuple[str, str]] = []
+        if self.construccion == "doblada":
+            try:
+                corto = self.perfil_doblado().largo < 3 * e
+            except ValueError:
+                corto = True
+            if corto:
+                errores.append(("alto", "Con este espesor y ángulo el tareco doblado queda demasiado bajo: aumente el alto."))
+            if self.largo < 5 * e:
+                errores.append(("largo", f"Debe ser al menos 5 veces el espesor ({5 * e:g} mm)."))
+            return errores
         if self.alto_lateral < 5 * e:
             errores.append(("alto", f"Con este espesor el alto mínimo es de unos {6 * e + self.zb:g} mm."))
         if self.media_base < 2 * e:
@@ -78,7 +123,26 @@ class ParametrosTareco(Parametros):
         return errores
 
 
+def _doblada(p: ParametrosTareco) -> list[Pieza]:
+    perfil = p.perfil_doblado()
+    return [
+        tira_plegada(
+            "lamina",
+            "Lámina doblada",
+            ancho=p.largo,
+            tramos=perfil.tramos,
+            dobleces=perfil.dobleces,
+            espesor=p.espesor,
+            x0=-p.largo / 2,
+            inicio=perfil.inicio,
+            direccion=perfil.direccion,
+        )
+    ]
+
+
 def construir(p: ParametrosTareco) -> list[Pieza]:
+    if p.construccion == "doblada":
+        return _doblada(p)
     L, e, s, c = p.largo, p.espesor, p.seno, p.coseno
     hs, b, zb, F = p.alto_lateral, p.media_base, p.zb, p.fondo
     x0 = -L / 2
@@ -108,13 +172,15 @@ def construir(p: ParametrosTareco) -> list[Pieza]:
 
 
 def avisos(p: ParametrosTareco) -> list[dict[str, str]]:
+    if p.construccion == "doblada":
+        return []
     return [
         {
             "nivel": "aviso",
             "codigo": "sin_plegado",
             "mensaje": (
-                "El tareco suele doblarse en caliente de una sola lámina; aquí se arma con piezas planas "
-                "pegadas (dos caras sobre dos laterales triangulares). Si se dobla, el despiece no aplica."
+                "Construcción cortada: se arma con piezas planas pegadas (dos caras sobre dos laterales "
+                "triangulares). Para doblarlo de una sola lámina elija la construcción «doblada»."
             ),
         }
     ]
@@ -125,14 +191,15 @@ TARECO = registrar(
         codigo="tareco",
         nombre="Tareco porta nombre",
         familia="tarecos",
-        version=1,
+        version=2,
         descripcion=(
-            "Porta nombre de escritorio en V invertida, de doble cara, armado con piezas planas pegadas: "
+            "Porta nombre de escritorio en V invertida, de doble cara. Doblado (por defecto): una sola lámina "
+            "doblada en el vértice, con pestañas de apoyo si lleva base. Cortado: piezas planas pegadas, "
             "dos caras inclinadas sobre dos laterales triangulares, con base opcional."
         ),
         modelo=ParametrosTareco,
         construir=construir,
-        dimensiones_esperadas=lambda p: (p.largo, p.fondo, p.alto),
+        dimensiones_esperadas=lambda p: (p.largo, p.fondo_total, p.alto),
         avisos=avisos,
     )
 )

@@ -12,14 +12,25 @@ from motor.validacion import interferencias, validar
 from conftest import caja_de, entidades_en, leer_dxf
 
 CASOS = [
-    ("alzador", {}, {"tapa": 1, "pata": 2}),
-    ("alzador", {"largo": 400, "ancho": 150, "alto": 120, "espesor": 6}, {"tapa": 1, "pata": 2}),
-    ("alzador", {"retiro_patas": 25, "espesor": 3}, {"tapa": 1, "pata": 2}),
-    ("alzador", {"largo": 60, "ancho": 20, "alto": 30, "espesor": 8, "retiro_patas": 5}, {"tapa": 1, "pata": 2}),
-    ("porta_afiche", {}, {"base": 1, "panel": 1}),
-    ("porta_afiche", {"tipo_base": "T"}, {"base": 1, "panel": 1}),
-    ("porta_afiche", {"ancho": 297, "alto": 420, "fondo": 120, "espesor": 5, "tipo_base": "T"}, {"base": 1, "panel": 1}),
-    ("porta_afiche", {"ancho": 100, "alto": 150, "fondo": 45, "espesor": 2, "tipo_base": "L"}, {"base": 1, "panel": 1}),
+    ("alzador", {}, {"lamina": 1}),
+    ("alzador", {"largo": 400, "ancho": 150, "alto": 120, "espesor": 6}, {"lamina": 1}),
+    ("alzador", {"largo": 60, "ancho": 20, "alto": 30, "espesor": 5}, {"lamina": 1}),
+    ("alzador", {"construccion": "cortada"}, {"tapa": 1, "pata": 2}),
+    ("alzador", {"largo": 400, "ancho": 150, "alto": 120, "espesor": 6, "construccion": "cortada"}, {"tapa": 1, "pata": 2}),
+    ("alzador", {"retiro_patas": 25, "espesor": 3, "construccion": "cortada"}, {"tapa": 1, "pata": 2}),
+    ("alzador", {"largo": 60, "ancho": 20, "alto": 30, "espesor": 8, "retiro_patas": 5, "construccion": "cortada"},
+     {"tapa": 1, "pata": 2}),
+    ("porta_afiche", {}, {"funda": 1}),
+    ("porta_afiche", {"lado_media_luna": "izquierda", "holgura": 6}, {"funda": 1}),
+    ("porta_afiche", {"diametro_media_luna": 0}, {"funda": 1}),
+    ("porta_afiche", {"ancho": 297, "alto": 420, "fondo": 120, "espesor": 5}, {"funda": 1}),
+    ("porta_afiche", {"ancho": 100, "alto": 150, "fondo": 45, "espesor": 2}, {"funda": 1}),
+    ("porta_afiche", {"construccion": "cortada"}, {"base": 1, "panel": 1}),
+    ("porta_afiche", {"tipo_base": "T", "construccion": "cortada"}, {"base": 1, "panel": 1}),
+    ("porta_afiche", {"ancho": 297, "alto": 420, "fondo": 120, "espesor": 5, "tipo_base": "T", "construccion": "cortada"},
+     {"base": 1, "panel": 1}),
+    ("porta_afiche", {"ancho": 100, "alto": 150, "fondo": 45, "espesor": 2, "tipo_base": "L", "construccion": "cortada"},
+     {"base": 1, "panel": 1}),
 ]
 
 
@@ -55,10 +66,11 @@ def test_exportaciones(otro):
     _, diseno, _ = otro
     doc = leer_dxf(exportar_dxf(diseno))
     assert doc.dxfversion == "AC1009" and doc.header["$INSUNITS"] == 4
-    assert {e.dxf.layer for e in doc.modelspace()} == {"CORTE"}
+    dobla = any(p.dobleces for p in diseno.piezas)
+    assert {e.dxf.layer for e in doc.modelspace()} == ({"CORTE", "DOBLEZ"} if dobla else {"CORTE"})
     despiece = {p["id"]: p for p in diseno.despiece()}
     for c in acomodar(diseno):
-        x0, y0, x1, y1 = caja_de(entidades_en(doc, c.rect))
+        x0, y0, x1, y1 = caja_de([e for e in entidades_en(doc, c.rect) if e.dxf.layer == "CORTE"])
         assert (x1 - x0, y1 - y0) == pytest.approx(
             (despiece[c.pieza.id]["ancho_mm"], despiece[c.pieza.id]["alto_mm"]), abs=0.001
         )
@@ -70,7 +82,7 @@ def test_exportaciones(otro):
 
 def test_posicion_del_panel():
     for tipo, y_esperada in (("L", 40 - 3), ("T", -1.5)):
-        diseno = obtener("porta_afiche").disenar({"tipo_base": tipo})
+        diseno = obtener("porta_afiche").disenar({"tipo_base": tipo, "construccion": "cortada"})
         panel = next(i for i in diseno.instancias if i.nombre == "panel").solido.bounding_box()
         assert panel.min.Y == pytest.approx(y_esperada, abs=0.01)
         assert panel.size.Y == pytest.approx(3, abs=0.01)
@@ -78,7 +90,7 @@ def test_posicion_del_panel():
 
 
 def test_retiro_de_las_patas():
-    diseno = obtener("alzador").disenar({"retiro_patas": 30})
+    diseno = obtener("alzador").disenar({"retiro_patas": 30, "construccion": "cortada"})
     patas = [i.solido.bounding_box() for i in diseno.instancias if i.pieza.id == "pata"]
     assert sorted(round(b.min.X, 3) for b in patas) == [-95, 91]
     assert all(b.max.Z == pytest.approx(76, abs=0.01) for b in patas)
@@ -88,8 +100,11 @@ def test_retiro_de_las_patas():
     "codigo, parametros, campo",
     [
         ("alzador", {"alto": 10, "espesor": 5}, "alto"),
-        ("alzador", {"largo": 100, "retiro_patas": 45}, "retiro_patas"),
+        ("alzador", {"largo": 100, "retiro_patas": 45, "construccion": "cortada"}, "retiro_patas"),
         ("porta_afiche", {"fondo": 10, "espesor": 5}, "fondo"),
+        ("porta_afiche", {"fondo": 10, "espesor": 5, "construccion": "cortada"}, "fondo"),
+        ("porta_afiche", {"ancho": 100, "diametro_media_luna": 150}, "diametro_media_luna"),
+        ("porta_afiche", {"alto": 40, "espesor": 10}, "alto"),
         ("porta_afiche", {"tipo_base": "X"}, "tipo_base"),
     ],
 )

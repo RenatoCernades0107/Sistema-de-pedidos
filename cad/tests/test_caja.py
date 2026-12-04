@@ -107,6 +107,8 @@ def test_valores_por_defecto():
         "alto": 100,
         "espesor": 3,
         "tipo_union": "a_tope",
+        "construccion": "cortada",
+        "forma_doblez": "paredes",
         "ancho_dedo": 15,
         "con_tapa": False,
         "tipo_tapa": "simple",

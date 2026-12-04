@@ -30,7 +30,7 @@ def test_plantillas(sin_clave):
     lista = r.json()
     caja = next(p for p in lista if p["codigo"] == "caja")
     assert set(caja) == {"codigo", "nombre", "familia", "version", "descripcion", "esquema"}
-    assert caja["familia"] == "cajas" and caja["version"] == 1
+    assert caja["familia"] == "cajas" and caja["version"] == 2
     assert caja["esquema"]["type"] == "object"
     assert caja["esquema"]["properties"]["largo"]["minimum"] == 20
 
@@ -61,7 +61,7 @@ def test_generar(sin_clave):
         "piezas",
         "validaciones",
     }
-    assert d["plantilla"] == "caja" and d["version_plantilla"] == 1
+    assert d["plantilla"] == "caja" and d["version_plantilla"] == 2
     # normalizados: los que faltaban toman su valor por defecto
     assert d["parametros"]["ancho"] == 150 and d["parametros"]["tipo_union"] == "encastre"
     assert d["dimensiones"] == {"x": 200, "y": 150, "z": 100}
@@ -70,6 +70,7 @@ def test_generar(sin_clave):
     for p in d["piezas"]:
         assert set(p) == {
             "id", "nombre", "cantidad", "espesor_mm", "ancho_mm", "alto_mm", "area_mm2", "perimetro_mm", "nodos", "origen", "contorno",
+            "dobleces", "cantidad_dobleces",
         }
     glb = base64.b64decode(d["glb_base64"])
     assert glb[:4] == b"glTF"
@@ -93,6 +94,8 @@ def test_generar_sin_parametros_usa_los_valores_por_defecto(sin_clave):
         "nodos": ["base"],
         "origen": "base",
         "contorno": "M0 150 200 150 200 0 0 0Z",
+        "dobleces": "",
+        "cantidad_dobleces": 0,
     }
 
 

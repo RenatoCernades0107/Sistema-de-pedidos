@@ -16,6 +16,7 @@ color van también en cada entidad, porque RDWorks agrupa por color.
 
   CORTE    color 1 (rojo)   contornos que se cortan
   GRABADO  color 3 (verde)  trazos que se graban
+  DOBLEZ   color 5 (azul)   líneas por donde se dobla la pieza (no se cortan)
   PLANCHA  color 8 (gris)   contorno de cada plancha (solo en el DXF por plancha)
 """
 
@@ -40,7 +41,7 @@ from .validacion import plancha_maxima
 # ezdxf avisa en cada escritura de que R12 no lleva $INSUNITS; la añadimos nosotros.
 logging.getLogger("ezdxf").setLevel(logging.ERROR)
 
-CAPAS_DXF = {"CORTE": 1, "GRABADO": 3}
+CAPAS_DXF = {"CORTE": 1, "GRABADO": 3, "DOBLEZ": 5}
 SEPARACION_MM = 5.0
 
 
@@ -337,6 +338,8 @@ def exportar_dxf(
     for c in colocadas:
         for arista in c.pieza.grabado:
             _dibujar_arista(msp, arista, c.dx, c.dy, "GRABADO")
+        for arista in c.pieza.dobleces:
+            _dibujar_arista(msp, arista, c.dx, c.dy, "DOBLEZ")
     for c in colocadas:
         for contorno in c.contornos:
             for arista in contorno.edges():
@@ -546,6 +549,8 @@ def exportar_dxf_planchas(
             dy = pp.y_mm - caja.min.Y
             for arista in pieza.grabado:
                 _dibujar_arista(msp, _girar(arista, pp.rotada), dx, dy, "GRABADO")
+            for arista in pieza.dobleces:
+                _dibujar_arista(msp, _girar(arista, pp.rotada), dx, dy, "DOBLEZ")
             for contorno in cortes[pp.id]:
                 for arista in _girar(contorno, pp.rotada).edges():
                     _dibujar_arista(msp, arista, dx, dy, "CORTE")

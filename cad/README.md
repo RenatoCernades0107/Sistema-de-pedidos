@@ -103,13 +103,25 @@ Al cambiar la geometría de una plantilla ya publicada, subir su `version`.
 `fonts-dejavu-core`, ya instalado en el `Dockerfile`). Otra fuente: variable
 `CAD_FUENTE` con la ruta a un `.ttf`/`.otf`.
 
-Piezas que en la realidad se doblan en caliente (atril, tareco) se arman con
-su equivalente de piezas planas pegadas y la plantilla avisa con `sin_plegado`.
+## Piezas dobladas
+
+`motor/plantillas/plegado.py`: una tira que se corta plana y se dobla en
+caliente, descrita por su fibra media (tramos rectos y dobleces con ángulo y
+radio interior). El contorno de corte mide el largo de la fibra media; las
+líneas de doblez van al despiece (`dobleces`) y al DXF (capa `DOBLEZ`); el 3D
+es el perfil con sus arcos reales (`Pieza.armado`).
+
+Las plantillas que se pueden doblar tienen el parámetro `construccion`
+(«doblada» / «cortada»): porta afiche (funda en T con media luna en el frente),
+tareco, atril, alzador y display son dobladas por defecto; la caja es cortada
+por defecto y se dobla en «paredes» o en «u». Cortados, el atril y el tareco
+avisan con `sin_plegado`.
 
 ## DXF
 
 R12 (AC1009) ASCII escrito con ezdxf, en mm (`$INSUNITS = 4`), solo `LINE`,
-`ARC` y `CIRCLE`; capa `CORTE` (color 1) y `GRABADO` (color 3), con el color
+`ARC` y `CIRCLE`; capa `CORTE` (color 1), `GRABADO` (color 3) y `DOBLEZ`
+(color 5, líneas de doblez que no se cortan), con el color
 también en cada entidad. Es lo que RDWorks importa mejor y lo mismo que usa
 `lib/cortes/dxf.ts`. Con `kerf_mm > 0` el contorno exterior se corre medio kerf
 hacia afuera y los agujeros medio kerf hacia adentro.
