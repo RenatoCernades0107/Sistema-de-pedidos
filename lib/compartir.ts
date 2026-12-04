@@ -146,6 +146,32 @@ export function mensajeCotizacion(c: ParaCompartir, urlPdf: string): string {
   ].join("\n");
 }
 
+/** El mensaje de la hoja de corte mandada sola: las medidas y planchas de lo que se corta. */
+export function mensajeHojaCorte(c: ParaCompartir, urlPdf: string): string {
+  const nombre = primerNombre(c.cliente.nombre);
+  return [
+    `Hola${nombre ? ` ${nombre}` : ""}, te enviamos la hoja de corte de la cotización ${referenciaDe(c)} de ${EMPRESA}.`,
+    "",
+    `Puedes verla y descargarla aquí: ${urlPdf}`,
+  ].join("\n");
+}
+
+/** El mensaje de la cotización con su hoja de corte en el mismo PDF. */
+export function mensajeCotizacionConHoja(c: ParaCompartir, urlPdf: string): string {
+  const nombre = primerNombre(c.cliente.nombre);
+  return [
+    `Hola${nombre ? ` ${nombre}` : ""}, te enviamos la cotización ${referenciaDe(c)} de ${EMPRESA}, con su hoja de corte.`,
+    `Total: ${money(totalDe(c))}`,
+    "",
+    `Puedes verla y descargarla aquí: ${urlPdf}`,
+    "",
+    "Cualquier consulta, estamos para ayudarte.",
+  ].join("\n");
+}
+
+export const asuntoHojaCorte = (c: ParaCompartir) => `Hoja de corte ${referenciaDe(c)} — ${EMPRESA}`;
+export const asuntoCotizacionConHoja = (c: ParaCompartir) => `Cotización ${referenciaDe(c)} con hoja de corte — ${EMPRESA}`;
+
 /* ── Seguimiento ───────────────────────────────────────────────────────────── */
 
 export function mensajeSeguimiento(cliente: string, codigo: string, url: string): string {

@@ -410,7 +410,7 @@ export function FormCotizacion({
                   <li key={l.posicion} className="bg-card flex items-start gap-3 rounded-lg border px-3 py-2.5">
                     <div className="min-w-0 flex-1">
                       {l.corte ? (
-                        <CorteGuardadoVista corte={l.corte} conPrecios />
+                        <CorteGuardadoVista corte={l.corte} conPrecios kerfLaserCm={config.corte.kerfLaser} />
                       ) : l.terminado ? (
                         <TerminadoGuardadoVista
                           terminado={l.terminado}

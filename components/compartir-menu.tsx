@@ -11,7 +11,7 @@
  */
 
 import { useState, useSyncExternalStore } from "react";
-import { ChevronDown, Copy, FileDown, FileText, Mail, MessageCircle, Share, Share2 } from "lucide-react";
+import { ChevronDown, Copy, FileDown, FileText, Mail, MessageCircle, Scissors, Share, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +42,22 @@ interface Props {
   cuentasPdf?: CuentaPublica[];
   /** Si se ofrece "Descargar texto": el contenido y el nombre del archivo. */
   texto?: { contenido: string; nombre: string };
+  /**
+   * La hoja de corte de la cotización, si tiene cortes. Se puede mandar sola
+   * (`ruta`) o junta con la cotización (el PDF de `ruta` con `?hoja=1`). Solo
+   * lo segundo cuenta como enviar la cotización: la hoja sola es para el taller
+   * o para dar las medidas.
+   */
+  hojaCorte?: {
+    /** La ruta pública de la hoja sola (`/c/<token>/hoja-corte`). */
+    ruta: string;
+    /** El mensaje de la hoja sola, con el enlace ya absoluto. */
+    mensajeSola: (url: string) => string;
+    /** El mensaje de la cotización con su hoja, con el enlace ya absoluto. */
+    mensajeJunta: (url: string) => string;
+    asuntoSola: string;
+    asuntoJunta: string;
+  };
   variant?: "default" | "outline";
   className?: string;
   /**
@@ -69,6 +85,7 @@ export function CompartirMenu({
   esPdf,
   cuentasPdf = [],
   texto,
+  hojaCorte,
   variant = "outline",
   className,
   alCompartir,
@@ -89,6 +106,9 @@ export function CompartirMenu({
     return qs ? `${ruta}?${qs}` : ruta;
   };
   const url = () => new URL(ruta, window.location.origin).toString();
+  const absoluta = (r: string) => new URL(r, window.location.origin).toString();
+  /** El PDF de la cotización con la hoja de corte pegada detrás (y las cuentas elegidas). */
+  const rutaJunta = () => rutaPdf("hoja=1");
 
   const abrir = (destino: string) => {
     window.open(destino, "_blank", "noopener,noreferrer");
@@ -100,6 +120,16 @@ export function CompartirMenu({
       await navigator.clipboard.writeText(url());
       toast.success("Enlace copiado");
       alCompartir?.();
+    } catch {
+      toast.error("No se pudo copiar el enlace");
+    }
+  };
+
+  const copiarEnlace = async (destino: string, cuenta: boolean) => {
+    try {
+      await navigator.clipboard.writeText(absoluta(destino));
+      toast.success("Enlace copiado");
+      if (cuenta) alCompartir?.();
     } catch {
       toast.error("No se pudo copiar el enlace");
     }
@@ -134,7 +164,7 @@ export function CompartirMenu({
         <ChevronDown className="text-muted-foreground size-3.5" />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Enviar al cliente</DropdownMenuLabel>
           <DropdownMenuItem onClick={() => abrir(enlaceWhatsApp(telefono, mensaje(url())))} className="gap-2">
@@ -199,6 +229,75 @@ export function CompartirMenu({
                   Texto (.txt)
                 </DropdownMenuItem>
               )}
+            </DropdownMenuGroup>
+          </>
+        )}
+
+        {hojaCorte && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Hoja de corte — enviar sola</DropdownMenuLabel>
+              <DropdownMenuItem
+                onClick={() => window.open(enlaceWhatsApp(telefono, hojaCorte.mensajeSola(absoluta(hojaCorte.ruta))), "_blank", "noopener,noreferrer")}
+                className="gap-2"
+              >
+                <MessageCircle className="text-[#25D366]" />
+                WhatsApp
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => window.open(enlaceGmail(hojaCorte.asuntoSola, hojaCorte.mensajeSola(absoluta(hojaCorte.ruta))), "_blank", "noopener,noreferrer")}
+                className="gap-2"
+              >
+                <Mail className="text-[#EA4335]" />
+                Gmail
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => copiarEnlace(hojaCorte.ruta, false)} className="gap-2">
+                <Copy />
+                Copiar enlace
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Hoja de corte — junto con la cotización</DropdownMenuLabel>
+              <DropdownMenuItem
+                onClick={() => abrir(enlaceWhatsApp(telefono, hojaCorte.mensajeJunta(absoluta(rutaJunta()))))}
+                className="gap-2"
+              >
+                <MessageCircle className="text-[#25D366]" />
+                WhatsApp
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => abrir(enlaceGmail(hojaCorte.asuntoJunta, hojaCorte.mensajeJunta(absoluta(rutaJunta()))))}
+                className="gap-2"
+              >
+                <Mail className="text-[#EA4335]" />
+                Gmail
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => copiarEnlace(rutaJunta(), true)} className="gap-2">
+                <Copy />
+                Copiar enlace
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Hoja de corte — archivo</DropdownMenuLabel>
+              <DropdownMenuItem render={<a href={hojaCorte.ruta} target="_blank" rel="noreferrer" />} className="gap-2">
+                <Scissors />
+                Ver hoja de corte
+              </DropdownMenuItem>
+              <DropdownMenuItem render={<a href={`${hojaCorte.ruta}?descargar=1`} download />} className="gap-2">
+                <FileDown />
+                Descargar hoja de corte
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={<a href={rutaJunta() + "&descargar=1"} download />}
+                onClick={() => alCompartir?.()}
+                className="gap-2"
+              >
+                <FileDown />
+                Descargar cotización + hoja
+              </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
         )}

@@ -10,6 +10,7 @@ import {
 } from "@/lib/cotizaciones-servidor";
 import { cargarAlmacenes } from "@/lib/almacenes-servidor";
 import { faltantesPrevistos } from "@/lib/faltantes-servidor";
+import { cargarConfigCortes } from "@/lib/cortes-servidor";
 import { cotizacionPorToken } from "@/lib/compartir-servidor";
 import { enlaceOdoo } from "@/lib/odoo/rpc";
 import { DetalleCotizacion } from "@/components/cotizaciones/detalle-cotizacion";
@@ -17,10 +18,11 @@ import { DetalleCotizacion } from "@/components/cotizaciones/detalle-cotizacion"
 export default async function Page({ params }: PageProps<"/cotizaciones/[id]">) {
   const perfil = await exigirCotizaciones();
   const { id } = await params;
-  const [cotizacion, config, almacenes] = await Promise.all([
+  const [cotizacion, config, almacenes, configCortes] = await Promise.all([
     cargarCotizacion(id),
     cargarConfigCotizaciones(),
     cargarAlmacenes(),
+    cargarConfigCortes(),
   ]);
   if (!cotizacion) notFound();
   const [siguiente, anterior] = await Promise.all([
@@ -45,6 +47,7 @@ export default async function Page({ params }: PageProps<"/cotizaciones/[id]">) 
       puedeAsistente={ROLES[perfil.rol].usarAgenteCotizacion}
       puedeCrearPedido={ROLES[perfil.rol].crearPedido}
       validezDias={config.validezDias}
+      kerfLaserCm={configCortes.corte.kerfLaser}
       cuentasPdf={cuentasPdf}
       almacenes={almacenes}
       despachoId={despacho?.id ?? null}

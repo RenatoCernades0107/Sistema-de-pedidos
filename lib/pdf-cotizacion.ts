@@ -90,13 +90,86 @@ export function partirEnRenglones(texto: string, fuente: PDFFont, tamano: number
 
 /* ── Dibujo ────────────────────────────────────────────────────────────────── */
 
-const A4: [number, number] = [595.28, 841.89];
-const MARGEN = 48;
-const AZUL = rgb(31 / 255, 21 / 255, 196 / 255); // El azul del logo.
-const GRIS = rgb(0.42, 0.45, 0.5);
-const LINEA = rgb(0.86, 0.88, 0.91);
-const FONDO = rgb(0.96, 0.97, 0.98);
-const NEGRO = rgb(0.1, 0.11, 0.13);
+export const A4: [number, number] = [595.28, 841.89];
+export const MARGEN = 48;
+export const AZUL = rgb(31 / 255, 21 / 255, 196 / 255); // El azul del logo.
+export const GRIS = rgb(0.42, 0.45, 0.5);
+export const LINEA = rgb(0.86, 0.88, 0.91);
+export const FONDO = rgb(0.96, 0.97, 0.98);
+export const NEGRO = rgb(0.1, 0.11, 0.13);
+
+/** Las fuentes y el logo ya incrustados en el PDF que se está armando. */
+export interface RecursosPdf {
+  normal: PDFFont;
+  negrita: PDFFont;
+  logo: PDFImage | null;
+}
+
+/** Escribe un texto (ya pasado a WinAnsi) en `pagina`. Con `derecha`, `x` es el borde derecho. */
+export function escribirTexto(
+  pagina: PDFPage,
+  texto: string,
+  x: number,
+  y: number,
+  fuente: PDFFont,
+  { tamano = 10, color = NEGRO, derecha = false } = {},
+) {
+  const t = aWinAnsi(texto);
+  pagina.drawText(t, { x: derecha ? x - fuente.widthOfTextAtSize(t, tamano) : x, y, size: tamano, font: fuente, color });
+}
+
+/**
+ * La cabecera de la primera hoja, igual para la cotización y para la hoja de
+ * corte: logo, título y referencia a la derecha, datos de la empresa y la raya
+ * azul. Devuelve la `y` donde sigue el contenido.
+ */
+export function dibujarCabecera(
+  pagina: PDFPage,
+  { normal, negrita, logo }: RecursosPdf,
+  { titulo, referencia, fecha, empresa }: { titulo: string; referencia: string; fecha: string; empresa?: Partial<ConfigEmpresa> },
+): number {
+  let y = A4[1] - MARGEN;
+  const escribir = (
+    texto: string,
+    x: number,
+    yy: number,
+    { fuente = normal, tamano = 10, color = NEGRO, derecha = false } = {},
+  ) => escribirTexto(pagina, texto, x, yy, fuente, { tamano, color, derecha });
+
+  const altoLogo = 46;
+  if (logo) {
+    const escala = altoLogo / logo.height;
+    pagina.drawImage(logo, { x: MARGEN, y: y - altoLogo, width: logo.width * escala, height: altoLogo });
+  } else {
+    escribir(EMPRESA.toUpperCase(), MARGEN, y - 24, { fuente: negrita, tamano: 22, color: AZUL });
+  }
+  escribir(titulo, A4[0] - MARGEN, y - 14, { fuente: negrita, tamano: 18, color: AZUL, derecha: true });
+  escribir(referencia, A4[0] - MARGEN, y - 30, { fuente: negrita, tamano: 11, derecha: true });
+  escribir(`Fecha: ${fecha}`, A4[0] - MARGEN, y - 44, { tamano: 9, color: GRIS, derecha: true });
+  y -= altoLogo + 14;
+
+  /* Datos de la empresa, debajo del logo: lo que esté vacío no se escribe. */
+  const e = empresa ?? {};
+  const lugar = [e.direccion, e.distrito].map((t) => t?.trim()).filter(Boolean).join(", ");
+  const telefonos = [
+    e.telefono?.trim() && `Tel. ${e.telefono.trim()}`,
+    e.celular?.trim() && `Cel. ${e.celular.split(/[,;]/).map((n) => n.trim()).filter(Boolean).join(" / ")}`,
+  ].filter(Boolean);
+  const datos: { texto: string; fuerte: boolean }[] = [
+    ...(e.razonSocial?.trim() ? [{ texto: e.razonSocial.trim(), fuerte: true }] : []),
+    ...(e.ruc?.trim() ? [{ texto: `RUC ${e.ruc.trim()}`, fuerte: false }] : []),
+    ...partirEnRenglones(lugar, normal, 8.5, A4[0] - 2 * MARGEN).filter(Boolean).map((texto) => ({ texto, fuerte: false })),
+    ...(telefonos.length ? [{ texto: telefonos.join("   ·   "), fuerte: false }] : []),
+  ];
+  for (const d of datos) {
+    escribir(d.texto, MARGEN, y, { fuente: d.fuerte ? negrita : normal, tamano: d.fuerte ? 9.5 : 8.5, color: d.fuerte ? NEGRO : GRIS });
+    y -= 12;
+  }
+  if (datos.length) y -= 4;
+  y -= 4;
+  pagina.drawLine({ start: { x: MARGEN, y }, end: { x: A4[0] - MARGEN, y }, thickness: 1.5, color: AZUL });
+  return y - 22;
+}
 
 /** Las columnas de la tabla: dónde empieza cada una. */
 const COL = {
@@ -158,40 +231,12 @@ export async function generarPdfCotizacion(
   const raya = (yy: number, color = LINEA, grosor = 0.75) =>
     pagina.drawLine({ start: { x: MARGEN, y: yy }, end: { x: A4[0] - MARGEN, y: yy }, thickness: grosor, color });
 
-  /* Cabecera de la primera hoja: logo y referencia. */
-  const altoLogo = 46;
-  if (logo) {
-    const escala = altoLogo / logo.height;
-    pagina.drawImage(logo, { x: MARGEN, y: y - altoLogo, width: logo.width * escala, height: altoLogo });
-  } else {
-    escribir(EMPRESA.toUpperCase(), MARGEN, y - 24, { fuente: negrita, tamano: 22, color: AZUL });
-  }
-  escribir("COTIZACIÓN", A4[0] - MARGEN, y - 14, { fuente: negrita, tamano: 18, color: AZUL, derecha: true });
-  escribir(referencia, A4[0] - MARGEN, y - 30, { fuente: negrita, tamano: 11, derecha: true });
-  escribir(`Fecha: ${fechaCompleta(diaEnLima(c.creadoEn))}`, A4[0] - MARGEN, y - 44, { tamano: 9, color: GRIS, derecha: true });
-  y -= altoLogo + 14;
-
-  /* Datos de la empresa, debajo del logo: lo que esté vacío no se escribe. */
-  const e = empresa ?? {};
-  const lugar = [e.direccion, e.distrito].map((t) => t?.trim()).filter(Boolean).join(", ");
-  const telefonos = [
-    e.telefono?.trim() && `Tel. ${e.telefono.trim()}`,
-    e.celular?.trim() && `Cel. ${e.celular.split(/[,;]/).map((n) => n.trim()).filter(Boolean).join(" / ")}`,
-  ].filter(Boolean);
-  const datos: { texto: string; fuerte: boolean }[] = [
-    ...(e.razonSocial?.trim() ? [{ texto: e.razonSocial.trim(), fuerte: true }] : []),
-    ...(e.ruc?.trim() ? [{ texto: `RUC ${e.ruc.trim()}`, fuerte: false }] : []),
-    ...partirEnRenglones(lugar, normal, 8.5, A4[0] - 2 * MARGEN).filter(Boolean).map((texto) => ({ texto, fuerte: false })),
-    ...(telefonos.length ? [{ texto: telefonos.join("   ·   "), fuerte: false }] : []),
-  ];
-  for (const d of datos) {
-    escribir(d.texto, MARGEN, y, { fuente: d.fuerte ? negrita : normal, tamano: d.fuerte ? 9.5 : 8.5, color: d.fuerte ? NEGRO : GRIS });
-    y -= 12;
-  }
-  if (datos.length) y -= 4;
-  y -= 4;
-  raya(y, AZUL, 1.5);
-  y -= 22;
+  y = dibujarCabecera(pagina, { normal, negrita, logo }, {
+    titulo: "COTIZACIÓN",
+    referencia,
+    fecha: fechaCompleta(diaEnLima(c.creadoEn)),
+    empresa,
+  });
 
   /* Cliente. */
   escribir("CLIENTE", MARGEN, y, { fuente: negrita, tamano: 8, color: GRIS });

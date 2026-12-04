@@ -3,7 +3,8 @@
  * cliente por WhatsApp o Gmail. No pide sesión (está en `PUBLICAS` del proxy);
  * el permiso es el token.
  *
- * Lo usa también la app para "Descargar PDF", con `?descargar`.
+ * Lo usa también la app para "Descargar PDF", con `?descargar`. Con `?hoja=1`
+ * lleva la hoja de corte pegada detrás de la cotización, en un solo archivo.
  */
 
 import type { NextRequest } from "next/server";
@@ -11,26 +12,10 @@ import { cotizacionPorToken } from "@/lib/compartir-servidor";
 import { generarPdfCotizacion } from "@/lib/pdf-cotizacion";
 import { nombreArchivoCotizacion } from "@/lib/compartir";
 import { elegirCuentas } from "@/lib/cuentas-bancarias";
-import { servicio } from "@/lib/tienda/servidor";
-import { CLAVE_CONFIG_EMPRESA, leerConfigEmpresa } from "@/lib/empresa-config";
+import { datosEmpresaParaPdf } from "@/lib/empresa-pdf-servidor";
+import { generarPdfHojaCorte, nombreArchivoCotizacionConHoja, tieneHojaDeCorte, unirPdfs } from "@/lib/pdf-hoja-corte";
 import { leerLogo } from "@/lib/logo-servidor";
 import { vistas3dDeCotizacion } from "@/lib/cad/vistas-3d-servidor";
-
-/**
- * Los datos de la empresa para el encabezado. El enlace es público (sin sesión,
- * y el cliente no puede leer `configuracion`), así que se leen con la clave de
- * servicio, solo los campos que el PDF muestra. Si falla, el PDF sale sin ellos.
- */
-async function datosEmpresa() {
-  try {
-    const { data } = await servicio().from("configuracion").select("valor").eq("clave", CLAVE_CONFIG_EMPRESA).maybeSingle();
-    const { razonSocial, ruc, direccion, distrito, telefono, celular } = leerConfigEmpresa(data?.valor ?? null);
-    return { razonSocial, ruc, direccion, distrito, telefono, celular };
-  } catch (e) {
-    console.error("[cotizacion publica] empresa:", e);
-    return undefined;
-  }
-}
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/c/[token]/pdf">) {
   const { token } = await ctx.params;
@@ -50,13 +35,15 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/c/[token]/pd
     console.error("[cotizacion publica] vistas 3D:", e);
     return {};
   });
-  const pdf = await generarPdfCotizacion(cotizacion, await leerLogo(), {
-    validezDias,
-    cuentas,
-    empresa: await datosEmpresa(),
-    vistas3d,
-  });
-  const nombre = nombreArchivoCotizacion(cotizacion, "pdf");
+  const logo = await leerLogo();
+  const empresa = await datosEmpresaParaPdf();
+  let pdf = await generarPdfCotizacion(cotizacion, logo, { validezDias, cuentas, empresa, vistas3d });
+  let nombre = nombreArchivoCotizacion(cotizacion, "pdf");
+  // La hoja de corte, detrás: solo si hay algo que cortar; si no, sale la cotización sola.
+  if (request.nextUrl.searchParams.get("hoja") === "1" && tieneHojaDeCorte(cotizacion)) {
+    pdf = await unirPdfs([pdf, await generarPdfHojaCorte(cotizacion, logo, { empresa })]);
+    nombre = nombreArchivoCotizacionConHoja(cotizacion);
+  }
   const disposicion = request.nextUrl.searchParams.has("descargar") ? "attachment" : "inline";
 
   return new Response(pdf as Uint8Array<ArrayBuffer>, {
