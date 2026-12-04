@@ -45,10 +45,17 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
   ]);
   if (!pedido) return new Response("No existe ese pedido.", { status: 404, headers: texto });
 
-  const numeroOdoo = comprobanteDeOdoo(odoo?.facturaNombre);
+  // El comprobante: el de Odoo y, si no hay, el que se anotó a mano en el pedido (B… o F…).
+  const registrado = /^[FB]\d{3}-\d+$/.test(pedido.numero_comprobante ?? "") ? pedido.numero_comprobante : null;
+  const emitido = comprobanteDeOdoo(odoo?.facturaNombre) ?? registrado;
   const forzarNota = url.searchParams.get("tipo") === "nota_venta";
-  const tipo: TipoTicket = forzarNota || !numeroOdoo ? "nota_venta" : numeroOdoo.startsWith("B") ? "boleta" : "factura";
-  const numero = tipo !== "nota_venta" ? numeroOdoo! : pedido.numero_comprobante?.startsWith("NV") ? pedido.numero_comprobante : (pedido.codigo ?? codigo);
+  const tipo: TipoTicket = forzarNota || !emitido ? "nota_venta" : emitido.startsWith("B") ? "boleta" : "factura";
+  const numero =
+    tipo !== "nota_venta"
+      ? emitido!
+      : pedido.numero_comprobante?.startsWith("NV")
+        ? pedido.numero_comprobante
+        : (pedido.codigo ?? codigo);
 
   const pdf = await generarPdfTicket({
     tipo,
