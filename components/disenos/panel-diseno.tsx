@@ -1,5 +1,7 @@
 "use client";
 
+import { MaterialBase } from "./panel-planchas";
+import { materialesDelCatalogo, nombreMaterial, grupoPara } from "@/lib/cad/materiales";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Loader2, RotateCw, TriangleAlert } from "lucide-react";
@@ -166,6 +168,67 @@ export function PestanaParametros() {
 }
 
 /** Pestaña Piezas: las validaciones (si hay) arriba y el despiece. */
+function MaterialesPiezas() {
+  const { copias, catalogo, cambiarMaterial, elegirMaterial, parametros, cargando, grupo } = useDiseno();
+  const [omitidas, setOmitidas] = useState<Set<string>>(new Set());
+  const [guardando, setGuardando] = useState(false);
+  const seleccion = copias.filter(c => !omitidas.has(c.nodo));
+  const opciones = useMemo(() => materialesDelCatalogo(catalogo), [catalogo]);
+  async function asignar(valor: string) {
+    setGuardando(true);
+    try {
+      const opcion = opciones[Number(valor)];
+      if (!grupo && valor !== "base" && seleccion.length === copias.length && copias.every(c => !c.propio)) {
+        const espesor = typeof parametros.espesor === "number" ? parametros.espesor : seleccion[0].espesorMm;
+        const base = grupoPara(opcion, espesor, opcion.grupos);
+        if (base) {
+          await elegirMaterial({ grupoPlanchaId: base.id, color: null });
+          return;
+        }
+      }
+      const ref = valor === "base" ? null : { material: opcion.material, variante: opcion.variante, detalle: opcion.detalle, color: opcion.color };
+      await cambiarMaterial(seleccion.map(c => c.nodo), ref);
+    } finally {
+      setGuardando(false);
+    }
+  }
+  return <div className="space-y-4">
+    <details open={!grupo} className="rounded-xl border p-3">
+      <summary className="cursor-pointer text-sm font-medium">Material base del diseño</summary>
+      <div className="mt-3"><MaterialBase /></div>
+    </details>
+    <section className="overflow-hidden rounded-xl border">
+      <header className="bg-muted/40 flex flex-wrap items-center justify-between gap-3 border-b p-3">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" checked={copias.length > 0 && seleccion.length === copias.length}
+            ref={el => { if (el) el.indeterminate = seleccion.length > 0 && seleccion.length < copias.length; }}
+            aria-label="Seleccionar todas las piezas"
+            onChange={e => setOmitidas(new Set(e.target.checked ? [] : copias.map(c => c.nodo)))} />
+          {seleccion.length} de {copias.length} seleccionadas
+        </label>
+        <select value="" aria-label="Asignar material a las piezas seleccionadas" className="bg-background max-w-full rounded-lg border p-2 text-sm"
+          disabled={guardando || cargando || !seleccion.length} onChange={e => void asignar(e.target.value)}>
+          <option value="" disabled>Asignar material…</option>
+          <option value="base" disabled={!grupo}>Usar material base</option>
+          {opciones.map((m,i) => <option key={i} value={i} disabled={seleccion.some(c => !grupoPara(m,c.espesorMm,m.grupos))}>{nombreMaterial(m)}</option>)}
+        </select>
+      </header>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-px bg-border">
+        {copias.map(c => <label key={c.nodo} className="bg-card flex cursor-pointer items-center gap-3 p-3 text-sm">
+          <input type="checkbox" checked={!omitidas.has(c.nodo)} onChange={e => {
+            const siguiente = new Set(omitidas);
+            if (e.target.checked) siguiente.delete(c.nodo);
+            else siguiente.add(c.nodo);
+            setOmitidas(siguiente);
+          }} />
+          <span><strong className="block font-medium">{c.pieza.nombre}{c.pieza.cantidad > 1 && ` · ${c.indice}`}</strong>
+          <span className="text-muted-foreground text-xs">{c.material ? nombreMaterial(c.material) : "Sin material"} · {c.espesorMm} mm</span></span>
+        </label>)}
+      </div>
+    </section>
+  </div>;
+}
+
 export function PestanaPiezas() {
   const { resultado, piezaActiva, setPiezaActiva, plantilla } = useDiseno();
   if (!resultado) return <p className="text-muted-foreground text-sm">El despiece aparece al generar el diseño.</p>;
@@ -180,6 +243,7 @@ export function PestanaPiezas() {
           alCambiarPieza={setPiezaActiva}
         />
       )}
+      <MaterialesPiezas />
       <ListaPiezas
         piezas={resultado.piezas}
         validaciones={resultado.validaciones}
