@@ -2013,6 +2013,27 @@ export type Database = {
         }
         Relationships: []
       }
+      densidades_material: {
+        Row: {
+          actualizado_en: string
+          actualizado_por: string | null
+          densidad_g_cm3: number
+          material: string
+        }
+        Insert: {
+          actualizado_en?: string
+          actualizado_por?: string | null
+          densidad_g_cm3: number
+          material: string
+        }
+        Update: {
+          actualizado_en?: string
+          actualizado_por?: string | null
+          densidad_g_cm3?: number
+          material?: string
+        }
+        Relationships: []
+      }
       distritos: {
         Row: {
           id: number
@@ -2384,6 +2405,7 @@ export type Database = {
           pedido_id: string
           peso_bruto: number | null
           respuesta: string | null
+          transporte: Json | null
         }
         Insert: {
           actualizado_en?: string
@@ -2399,6 +2421,7 @@ export type Database = {
           pedido_id: string
           peso_bruto?: number | null
           respuesta?: string | null
+          transporte?: Json | null
         }
         Update: {
           actualizado_en?: string
@@ -2414,6 +2437,7 @@ export type Database = {
           pedido_id?: string
           peso_bruto?: number | null
           respuesta?: string | null
+          transporte?: Json | null
         }
         Relationships: [
           {

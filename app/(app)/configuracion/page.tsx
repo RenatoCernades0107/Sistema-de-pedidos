@@ -19,6 +19,7 @@ import { cargarConfigEmpresa } from "@/lib/empresa-servidor";
 import { FormModelos } from "@/components/configuracion/modelos";
 import { cargarConfigModelos } from "@/lib/llm/modelos-servidor";
 import { FormDatosEmpresa } from "@/components/configuracion/datos-empresa";
+import { cargarDensidades } from "@/lib/densidades-servidor";
 
 const PESTANAS = ["cortes", "planchas", "terminados", "cotizaciones", "lista-precios", "cuentas", "empresa", "modelos", "pruebas"] as const;
 
@@ -35,7 +36,7 @@ export default async function Page({ searchParams }: PageProps<"/configuracion">
   // `?tab=cuentas` es a donde lleva el aviso de una cuenta bancaria nueva.
   const { tab } = await searchParams;
   const inicial = PESTANAS.find((p) => p === tab) ?? "cortes";
-  const [config, grupos, terminados, configCotizaciones, configLista, categorias, cuentas, planchasActivas, pruebas, empresa, modelos] =
+  const [config, grupos, terminados, configCotizaciones, configLista, categorias, cuentas, planchasActivas, pruebas, empresa, modelos, densidades] =
     await Promise.all([
     cargarConfigCortes(),
     cargarCatalogoPlanchas(),
@@ -48,6 +49,7 @@ export default async function Page({ searchParams }: PageProps<"/configuracion">
     cargarPruebasGuardadas(),
     cargarConfigEmpresa(),
     cargarConfigModelos(),
+    cargarDensidades(),
   ]);
   const formatos = grupos.reduce((n, g) => n + g.formatos.length, 0);
 
@@ -122,7 +124,7 @@ export default async function Page({ searchParams }: PageProps<"/configuracion">
           <PruebasCalculo catalogo={terminados} grupos={planchasActivas} guardadas={pruebas} />
         </TabsContent>
         <TabsContent value="planchas">
-          <CatalogoPlanchas grupos={grupos} odooConectado={odooConfigurado()} />
+          <CatalogoPlanchas grupos={grupos} odooConectado={odooConfigurado()} densidades={densidades} />
         </TabsContent>
       </Tabs>
     </div>
