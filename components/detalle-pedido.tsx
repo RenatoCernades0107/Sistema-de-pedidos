@@ -52,6 +52,7 @@ import { CuentaDeAbono } from "@/components/cuenta-de-abono";
 import type { CuentaCobro } from "@/lib/cuentas-bancarias";
 import { EmitirComprobante } from "@/components/emitir-comprobante";
 import { CompartirComprobante } from "@/components/compartir-comprobante";
+import { ImprimirTicket } from "@/components/imprimir-ticket";
 import { AdjuntosPedido } from "@/components/adjuntos-pedido";
 import { Button } from "@/components/ui/button";
 import {
@@ -1097,6 +1098,9 @@ function PanelPago({
         {permisos.editarTodo && <RegistrarAbono pedido={p} cuentas={cuentas} />}
         {puedeFacturar && (
           <EmitirComprobante pedido={p} documentoCliente={documentoCliente} reintento={!!odoo?.errorFactura} />
+        )}
+        {p.estado !== "anulado" && (
+          <ImprimirTicket codigo={p.codigo} nombreComprobante={odoo?.facturaId ? (odoo.facturaNombre ?? null) : null} />
         )}
         {odoo?.errorFactura && !odoo.facturaId && (
           <p role="alert" className="text-destructive text-xs">
