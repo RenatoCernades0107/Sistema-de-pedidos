@@ -115,7 +115,7 @@ export function FilaPiezaCorte({
 
   return (
     <li className="flex flex-col gap-1.5" data-testid={`fila-pieza-${numero}`}>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span
           className="bg-primary/15 text-foreground tnum grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold"
           title="El número con que esta medida aparece en el plano"
@@ -123,7 +123,7 @@ export function FilaPiezaCorte({
           {numero}
         </span>
         <Select value={figura} onValueChange={(v) => alCambiar(cambiarFigura(f, v as Figura))}>
-          <SelectTrigger aria-label={`Figura de la pieza ${numero}`} className="w-[8.75rem] shrink-0">
+          <SelectTrigger aria-label={`Figura de la pieza ${numero}`} className="w-[8.75rem] shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1">
             <SelectValue>
               <SiluetaFigura figura={figura} />
               {def.etiqueta}
@@ -138,41 +138,43 @@ export function FilaPiezaCorte({
             ))}
           </SelectContent>
         </Select>
-        <Input
-          ref={refPrimera}
-          inputMode="decimal"
-          placeholder={medida1}
-          aria-label={`${medida1} de la pieza ${numero}`}
-          value={f.ancho}
-          onChange={(e) => cambiar({ ancho: e.target.value })}
-          className="tnum w-[4.5rem] min-w-0"
-        />
-        {medida2 && (
-          <>
-            <span className="text-muted-foreground text-sm" aria-hidden>
-              {figura === "anillo" ? "/" : "×"}
-            </span>
-            <Input
-              inputMode="decimal"
-              placeholder={medida2}
-              aria-label={`${medida2} de la pieza ${numero}`}
-              value={f.alto}
-              onChange={(e) => cambiar({ alto: e.target.value })}
-              className="tnum w-[4.5rem] min-w-0"
-            />
-          </>
-        )}
-        <span className="text-muted-foreground px-0.5 text-xs">cm,</span>
-        <Input
-          inputMode="numeric"
-          placeholder="Cant."
-          aria-label={`Cantidad de la pieza ${numero}`}
-          value={f.cantidad}
-          onChange={(e) => cambiar({ cantidad: e.target.value })}
-          onKeyDown={alEnterCantidad}
-          className="tnum w-14 min-w-0"
-        />
-        <span className="text-muted-foreground text-xs">pzas</span>
+        <div className="flex items-center gap-1.5 max-sm:order-last max-sm:basis-full max-sm:pl-7.5 sm:contents">
+          <Input
+            ref={refPrimera}
+            inputMode="decimal"
+            placeholder={medida1}
+            aria-label={`${medida1} de la pieza ${numero}`}
+            value={f.ancho}
+            onChange={(e) => cambiar({ ancho: e.target.value })}
+            className="tnum w-[4.5rem] min-w-0 max-sm:h-10 max-sm:w-auto max-sm:flex-1"
+          />
+          {medida2 && (
+            <>
+              <span className="text-muted-foreground text-sm" aria-hidden>
+                {figura === "anillo" ? "/" : "×"}
+              </span>
+              <Input
+                inputMode="decimal"
+                placeholder={medida2}
+                aria-label={`${medida2} de la pieza ${numero}`}
+                value={f.alto}
+                onChange={(e) => cambiar({ alto: e.target.value })}
+                className="tnum w-[4.5rem] min-w-0 max-sm:h-10 max-sm:w-auto max-sm:flex-1"
+              />
+            </>
+          )}
+          <span className="text-muted-foreground px-0.5 text-xs">cm,</span>
+          <Input
+            inputMode="numeric"
+            placeholder="Cant."
+            aria-label={`Cantidad de la pieza ${numero}`}
+            value={f.cantidad}
+            onChange={(e) => cambiar({ cantidad: e.target.value })}
+            onKeyDown={alEnterCantidad}
+            className="tnum w-14 min-w-0 max-sm:h-10 max-sm:w-auto max-sm:flex-1"
+          />
+          <span className="text-muted-foreground text-xs">pzas</span>
+        </div>
         <span className="ml-auto flex items-center">
           {conExtras && (
             <Button
@@ -212,6 +214,7 @@ export function FilaPiezaCorte({
                   key={t}
                   type="button"
                   size="xs"
+                  className="max-sm:h-8"
                   variant={(f.tipoTriangulo ?? "isosceles") === t ? "secondary" : "ghost"}
                   aria-pressed={(f.tipoTriangulo ?? "isosceles") === t}
                   onClick={() => cambiar({ tipoTriangulo: t })}
@@ -228,7 +231,7 @@ export function FilaPiezaCorte({
                 aria-label={`Lados del polígono ${numero}`}
                 value={f.lados ?? ""}
                 onChange={(e) => cambiar({ lados: e.target.value })}
-                className="tnum h-7 w-12"
+                className="tnum h-7 w-12 max-sm:h-9 max-sm:w-16"
               />
               lados
             </label>
@@ -242,7 +245,7 @@ export function FilaPiezaCorte({
                 aria-label={`Radio de las esquinas de la pieza ${numero}`}
                 value={f.radio ?? ""}
                 onChange={(e) => cambiar({ radio: e.target.value })}
-                className="tnum h-7 w-16"
+                className="tnum h-7 w-16 max-sm:h-9 max-sm:w-20"
               />
               cm
             </label>
@@ -260,7 +263,7 @@ export function FilaPiezaCorte({
               {f.perforar && (
                 <>
                   <Select value={f.patron ?? patrones[0]} onValueChange={(v) => cambiar({ patron: v as Patron })}>
-                    <SelectTrigger size="sm" aria-label={`Distribución de los orificios de la pieza ${numero}`}>
+                    <SelectTrigger size="sm" className="max-sm:h-9" aria-label={`Distribución de los orificios de la pieza ${numero}`}>
                       <SelectValue>{PATRONES[f.patron ?? patrones[0]]}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -277,7 +280,7 @@ export function FilaPiezaCorte({
                     aria-label={`Diámetro de los orificios de la pieza ${numero}`}
                     value={f.diametroOrificio ?? ""}
                     onChange={(e) => cambiar({ diametroOrificio: e.target.value })}
-                    className="tnum h-7 w-14"
+                    className="tnum h-7 w-14 max-sm:h-9 max-sm:w-18"
                   />
                   {f.patron !== "centro-1" && (
                     <>
@@ -287,7 +290,7 @@ export function FilaPiezaCorte({
                         aria-label={`Distancia de los orificios al borde en la pieza ${numero}`}
                         value={f.margenOrificio ?? ""}
                         onChange={(e) => cambiar({ margenOrificio: e.target.value })}
-                        className="tnum h-7 w-14"
+                        className="tnum h-7 w-14 max-sm:h-9 max-sm:w-18"
                       />
                       <span>cm del borde</span>
                     </>
@@ -336,7 +339,7 @@ function FilaArchivo({
   const nombre = f.dibujo?.nombre ?? "Archivo";
   return (
     <li className="flex flex-col gap-1.5" data-testid={`fila-pieza-${numero}`}>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span
           className="bg-primary/15 text-foreground tnum grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold"
           title="El número con que esta medida aparece en el plano"
@@ -344,52 +347,54 @@ function FilaArchivo({
           {numero}
         </span>
         <span
-          className="border-input flex h-8 w-[8.75rem] shrink-0 items-center gap-1.5 rounded-md border px-2 text-sm"
+          className="border-input flex h-8 w-[8.75rem] shrink-0 items-center max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 gap-1.5 rounded-md border px-2 text-sm"
           title={nombre}
         >
           <SiluetaFigura figura="archivo" forma={formaDeFila(f)} />
           <span className="truncate">{nombre}</span>
         </span>
-        <Input
-          ref={refPrimera}
-          inputMode="decimal"
-          placeholder="Largo"
-          aria-label={`Largo de la pieza ${numero}`}
-          value={f.ancho}
-          onChange={(e) => alCambiar(medirDibujo(f, "ancho", e.target.value))}
-          className="tnum w-[4.5rem] min-w-0"
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className={cn("text-muted-foreground", proporcional && "text-foreground")}
-          aria-label={proporcional ? `Estirar libre la pieza ${numero}` : `Mantener la proporción de la pieza ${numero}`}
-          aria-pressed={proporcional}
-          title={proporcional ? "Proporcional: el alto sigue al largo. Clic para estirar libre." : "Libre: largo y alto por separado. Clic para mantener la proporción."}
-          onClick={() => alCambiar(proporcional ? { ...f, proporcional: false } : medirDibujo({ ...f, proporcional: true }, "ancho", f.ancho))}
-        >
-          {proporcional ? <Lock /> : <LockOpen />}
-        </Button>
-        <Input
-          inputMode="decimal"
-          placeholder="Alto"
-          aria-label={`Alto de la pieza ${numero}`}
-          value={f.alto}
-          onChange={(e) => alCambiar(medirDibujo(f, "alto", e.target.value))}
-          className="tnum w-[4.5rem] min-w-0"
-        />
-        <span className="text-muted-foreground px-0.5 text-xs">cm,</span>
-        <Input
-          inputMode="numeric"
-          placeholder="Cant."
-          aria-label={`Cantidad de la pieza ${numero}`}
-          value={f.cantidad}
-          onChange={(e) => alCambiar({ ...f, cantidad: e.target.value })}
-          onKeyDown={alEnterCantidad}
-          className="tnum w-14 min-w-0"
-        />
-        <span className="text-muted-foreground text-xs">pzas</span>
+        <div className="flex items-center gap-1.5 max-sm:order-last max-sm:basis-full max-sm:pl-7.5 sm:contents">
+          <Input
+            ref={refPrimera}
+            inputMode="decimal"
+            placeholder="Largo"
+            aria-label={`Largo de la pieza ${numero}`}
+            value={f.ancho}
+            onChange={(e) => alCambiar(medirDibujo(f, "ancho", e.target.value))}
+            className="tnum w-[4.5rem] min-w-0 max-sm:h-10 max-sm:w-auto max-sm:flex-1"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className={cn("text-muted-foreground", proporcional && "text-foreground")}
+            aria-label={proporcional ? `Estirar libre la pieza ${numero}` : `Mantener la proporción de la pieza ${numero}`}
+            aria-pressed={proporcional}
+            title={proporcional ? "Proporcional: el alto sigue al largo. Clic para estirar libre." : "Libre: largo y alto por separado. Clic para mantener la proporción."}
+            onClick={() => alCambiar(proporcional ? { ...f, proporcional: false } : medirDibujo({ ...f, proporcional: true }, "ancho", f.ancho))}
+          >
+            {proporcional ? <Lock /> : <LockOpen />}
+          </Button>
+          <Input
+            inputMode="decimal"
+            placeholder="Alto"
+            aria-label={`Alto de la pieza ${numero}`}
+            value={f.alto}
+            onChange={(e) => alCambiar(medirDibujo(f, "alto", e.target.value))}
+            className="tnum w-[4.5rem] min-w-0 max-sm:h-10 max-sm:w-auto max-sm:flex-1"
+          />
+          <span className="text-muted-foreground px-0.5 text-xs">cm,</span>
+          <Input
+            inputMode="numeric"
+            placeholder="Cant."
+            aria-label={`Cantidad de la pieza ${numero}`}
+            value={f.cantidad}
+            onChange={(e) => alCambiar({ ...f, cantidad: e.target.value })}
+            onKeyDown={alEnterCantidad}
+            className="tnum w-14 min-w-0 max-sm:h-10 max-sm:w-auto max-sm:flex-1"
+          />
+          <span className="text-muted-foreground text-xs">pzas</span>
+        </div>
         {alQuitar && (
           <span className="ml-auto flex items-center">
             <Button
@@ -414,6 +419,7 @@ function FilaArchivo({
               key={u}
               type="button"
               size="xs"
+              className="max-sm:h-8"
               variant={(f.unidad ?? "mm") === u ? "secondary" : "ghost"}
               aria-pressed={(f.unidad ?? "mm") === u}
               onClick={() => alCambiar(cambiarUnidadDibujo(f, u))}

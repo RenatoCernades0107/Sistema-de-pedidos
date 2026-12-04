@@ -963,10 +963,10 @@ function SobrantesDeTerminadoEditor({
                 </SelectContent>
               </Select>
             </Campo>
-            <Campo label="Largo" className="w-20">
+            <Campo label="Largo" className="w-20 max-sm:w-[calc(50%-0.25rem)]">
               <Input inputMode="decimal" className="tnum" value={s.largo} onChange={(e) => cambiar(s.clave, { largo: e.target.value })} />
             </Campo>
-            <Campo label="Ancho" className="w-20">
+            <Campo label="Ancho" className="w-20 max-sm:w-[calc(50%-0.25rem)]">
               <Input inputMode="decimal" className="tnum" value={s.ancho} onChange={(e) => cambiar(s.clave, { ancho: e.target.value })} />
             </Campo>
             <Campo grupo label="Se fue a" className="w-36">

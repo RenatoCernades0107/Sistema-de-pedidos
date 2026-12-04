@@ -1056,7 +1056,7 @@ function PanelPago({
         </span>
       </header>
       <div className="flex flex-col gap-2.5 p-3 px-4">
-        <dl className="grid grid-cols-3 gap-2">
+        <dl className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-3">
           <div>
             <dt className="text-muted-foreground text-xs">Total</dt>
             <dd className="tnum text-sm font-medium">{money(p.montoTotal)}</dd>
