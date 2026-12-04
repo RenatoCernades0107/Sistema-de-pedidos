@@ -43,7 +43,7 @@ const call = (modelo, metodo, args, kw = {}) =>
   rpc("object", "execute_kw", [ODOO_DB, uid, ODOO_PASSWORD, modelo, metodo, args, kw]);
 const titulo = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 70 - t.length))}`);
 const norm = (s) => (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const INTERESA = /guia|sunat|peso|traslad|transport|modalidad|referencia|m1|emision|respuesta|error|nota|vehicul|conductor|chofer|licencia|placa|mtc|ruc|programad|motivo|electronic|cpe|pdf|xml|cdr|qr/;
+const INTERESA = /guia|entrega|fecha|sunat|peso|traslad|transport|modalidad|referencia|m1|emision|respuesta|error|nota|vehicul|conductor|chofer|licencia|placa|mtc|ruc|programad|motivo|electronic|cpe|pdf|xml|cdr|qr/;
 
 titulo("Versión");
 console.log(`Odoo ${version.server_version}`);

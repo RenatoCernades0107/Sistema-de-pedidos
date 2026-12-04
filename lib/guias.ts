@@ -40,6 +40,7 @@ export type ClaveCampoGuia =
   | "notaSunat"
   | "fechaEmision"
   | "fechaTraslado"
+  | "fechaEntregaTransportista"
   | "modalidad"
   | "programada"
   | "pesoBruto"
@@ -71,6 +72,8 @@ const RECONOCER: Record<ClaveCampoGuia, { etiqueta: RegExp; tipos?: string[]; no
   notaSunat: { etiqueta: /sunat nota|nota sunat/ },
   fechaEmision: { etiqueta: /fecha (de )?emision/, tipos: ["date", "datetime"] },
   fechaTraslado: { etiqueta: /fecha (de )?(inicio (de )?)?traslado/, tipos: ["date", "datetime"] },
+  // SUNAT la pide aparte de la de traslado: «Fecha de entrega de bienes al transportista».
+  fechaEntregaTransportista: { etiqueta: /fecha.*entrega.*(bienes|transportista)/, tipos: ["date", "datetime"] },
   modalidad: { etiqueta: /modalidad|motivo (del )?traslado/, tipos: ["selection", "many2one", "char"] },
   programada: { etiqueta: /transferencia programada|traslado programado/, tipos: ["boolean"] },
   pesoBruto: { etiqueta: /peso bruto/, tipos: ["float", "monetary", "integer"] },

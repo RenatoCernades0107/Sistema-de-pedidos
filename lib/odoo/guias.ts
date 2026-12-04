@@ -294,9 +294,16 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
       if (!nombre || v === null || v === undefined || v === "") return;
       valores[nombre] = comoTexto ? await valorPara(meta[nombre], String(v)) : v;
     };
+    // Un campo datetime de Odoo pide hora y va en UTC: mediodía de Lima.
+    const ponerFecha = (k: ClaveCampoGuia, f: string) => {
+      const nombre = c[k];
+      if (nombre && f) valores[nombre] = meta[nombre]?.type === "datetime" ? `${f} 17:00:00` : f;
+    };
     await poner("pesoBruto", datos.pesoBruto);
-    await poner("fechaTraslado", datos.fechaTraslado);
-    await poner("fechaEmision", datos.fechaEmision);
+    ponerFecha("fechaTraslado", datos.fechaTraslado);
+    // Los bienes se entregan al transportista el día del traslado.
+    ponerFecha("fechaEntregaTransportista", datos.fechaTraslado);
+    ponerFecha("fechaEmision", datos.fechaEmision);
     await poner("modalidad", datos.modalidad, true);
     await poner("modoTransporte", datos.modoTransporte, true);
     await poner("vehiculoM1", datos.vehiculoM1);
@@ -311,6 +318,19 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
       throw new ErrorOdoo("No se encontró el botón «Generar Guía Electrónica» en la entrega. Revisa la configuración (npm run odoo:guia).");
     }
     await pulsar("stock.picking", e.pickingId, b.generar, "generar la guía");
+  }
+
+  else {
+    // Ya hay guía generada pero SUNAT no la aceptó: al reintentar se corrigen las
+    // fechas, que es lo que más rechaza (p. ej. sin fecha de entrega al transportista).
+    const fechas: Record<string, unknown> = {};
+    const fecha = (k: ClaveCampoGuia, f: string) => {
+      const nombre = c[k];
+      if (nombre && f) fechas[nombre] = meta[nombre]?.type === "datetime" ? `${f} 17:00:00` : f;
+    };
+    fecha("fechaTraslado", datos.fechaTraslado);
+    fecha("fechaEntregaTransportista", datos.fechaTraslado);
+    if (Object.keys(fechas).length) await ejecutar("stock.picking", "write", [[e.pickingId], fechas]);
   }
 
   await enviarASunat(e.pickingId, c);
