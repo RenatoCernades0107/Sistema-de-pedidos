@@ -22,6 +22,8 @@
  * │     llega en `delta.reasoning_content` (o `reasoning` / `thinking`),     │
  * │     con los bloques firmados en `delta.thinking_blocks`, como lo hacen   │
  * │     las pasarelas tipo LiteLLM/OpenRouter con modelos de Anthropic.      │
+ * │ Si la pasarela ya no tiene un modelo, se elige solo el más parecido de   │
+ * │ su catálogo (`GET {base}/models`, ver `catalogo.ts`).                    │
  * │ Si el modelo está saturado se pasa a INFERHUB_MODELOS_RESPALDO (por      │
  * │ defecto deepseek y mistral, también SIN VERIFICAR en la pasarela).     │
  * │ Si alguna no se cumple, lo que hay que tocar es `cuerpoDePeticion` y     │
@@ -30,6 +32,8 @@
  *
  * La clave no sale de aquí: ni en los errores ni en los logs.
  */
+
+import { modeloVigente, reemplazarModelo } from "./catalogo";
 
 const BASE_POR_DEFECTO = "https://inferhub.dev/v1";
 const MODELO_POR_DEFECTO = "ag/claude-opus-4-6-thinking";
@@ -427,7 +431,14 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
 
   let ultimo: ErrorLlm | null = null;
   let intentos = 0;
-  for (const modelo of modelos) {
+  // La cola crece si un modelo ya no existe: su reemplazo entra justo detrás.
+  const cola = [...modelos];
+  const probados = new Set<string>();
+  for (let i = 0; i < cola.length; i++) {
+    const pedido = cola[i];
+    const modelo = modeloVigente(base, clave, pedido);
+    if (probados.has(modelo)) continue;
+    probados.add(modelo);
     for (let intento = 0; intento <= reintentos; intento++) {
       if (ultimo) await esperar(pausaAntesDe(intento), peticion.senal);
       // Solo se repite lo que no llegó a entregar nada: si ya salió texto, quien
@@ -441,6 +452,12 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
         }
         return;
       } catch (e) {
+        if (e instanceof ErrorModeloDesconocido && !entrego && !peticion.senal?.aborted) {
+          ultimo = e;
+          const reemplazo = await reemplazarModelo(base, clave, pedido, modelo, probados, peticion.senal);
+          if (reemplazo) cola.splice(i + 1, 0, reemplazo);
+          break;
+        }
         if (e instanceof ErrorSinVision && !entrego && !peticion.senal?.aborted) {
           ultimo = e;
           break;
@@ -450,12 +467,13 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
       }
     }
   }
+  const modelosProbados = [...probados];
   // Con un solo intento no hay nada que resumir: el error tal cual.
-  if (ultimo instanceof ErrorSinVision) throw ultimo;
+  if (ultimo instanceof ErrorSinVision || ultimo instanceof ErrorModeloDesconocido) throw ultimo;
   if (ultimo && intentos <= 1) throw ultimo;
   throw new ErrorLlm(
     ultimo?.codigo ?? "respuesta",
-    `El modelo está saturado ahora mismo y no respondió tras ${intentos} intentos (${modelos.join(", ")}). Prueba de nuevo en un minuto.`,
+    `El modelo está saturado ahora mismo y no respondió tras ${intentos} intentos (${modelosProbados.join(", ")}). Prueba de nuevo en un minuto.`,
     ultimo?.estado,
     true,
   );
@@ -532,6 +550,14 @@ class ErrorSinVision extends ErrorLlm {
   }
 }
 
+/**
+ * La pasarela no conoce ese modelo (lo retiraron o cambió de nombre). No sirve
+ * repetirlo: se pasa enseguida al siguiente de la lista.
+ */
+class ErrorModeloDesconocido extends ErrorLlm {}
+
+const MODELO_DESCONOCIDO = /unknown model|model[^.]{0,40}(?:not found|does not exist|not exist|not available|is not supported)|no such model|invalid model/i;
+
 const SIN_IMAGENES = /does not (?:accept|support) image|image input|image.{0,24}(?:not supported|unsupported)|no admite im[aá]genes/i;
 
 const esImagen = (p: ParteLlm) => p.tipo === "imagen";
@@ -600,6 +626,13 @@ async function* unIntento(
       if (peticion.exigirVision) throw new ErrorSinVision();
       yield* unIntento({ ...peticion, mensajes: sinImagenes(peticion.mensajes) }, base, clave, modelo);
       return;
+    }
+    if ([400, 404, 422].includes(respuesta.status) && MODELO_DESCONOCIDO.test(detalle)) {
+      throw new ErrorModeloDesconocido(
+        "http",
+        `La pasarela ya no ofrece el modelo «${modelo}» y no se encontró otro con qué reemplazarlo en su catálogo (${detalle}).`,
+        respuesta.status,
+      );
     }
     throw new ErrorLlm(
       "http",

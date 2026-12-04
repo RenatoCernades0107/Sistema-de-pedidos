@@ -10,6 +10,7 @@ import {
   type EventoLlm,
   type PeticionChat,
 } from "./inferhub";
+import { elegirReemplazo, leerCatalogo, olvidarCatalogo } from "./catalogo";
 
 /* ── Apoyo ─────────────────────────────────────────────────────────────────── */
 
@@ -60,6 +61,7 @@ const PETICION: PeticionChat = {
 const fetchFalso = vi.fn<typeof fetch>();
 
 beforeEach(() => {
+  olvidarCatalogo();
   vi.stubGlobal("fetch", fetchFalso);
   vi.stubEnv("INFERHUB_API_KEY", "clave-secreta-123");
   vi.stubEnv("INFERHUB_BASE_URL", "");
@@ -593,6 +595,63 @@ describe("modelo de respaldo", () => {
     expect(modeloDe(1)).toBe("otro/modelo");
   });
 
+  it("si la pasarela ya no tiene el modelo, elige el más parecido del catálogo y lo recuerda", async () => {
+    vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
+    vi.stubEnv("INFERHUB_REINTENTOS", "2");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchFalso
+      .mockResolvedValueOnce(
+        Response.json({ error: { message: "unknown model: ag/claude-opus-4-6-thinking" } }, { status: 404 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            { id: "cc/claude-sonnet-4-6" },
+            { id: "cc/claude-opus-4-7" },
+            { id: "cc/claude-opus-4-5" },
+            { id: "mv/deepseek-v4-1-flash-1017" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Hola" }, "stop"))]));
+
+    expect(textoDe(await todos(PETICION))).toBe("Hola");
+    expect(fetchFalso.mock.calls[1][0]).toBe("https://inferhub.dev/v1/models");
+    expect(modeloDe(2)).toBe("cc/claude-opus-4-7");
+
+    // La siguiente petición va directa al reemplazo, sin 404 ni catálogo.
+    fetchFalso.mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Otra" }, "stop"))]));
+    expect(textoDe(await todos(PETICION))).toBe("Otra");
+    expect(fetchFalso).toHaveBeenCalledTimes(4);
+    expect(modeloDe(3)).toBe("cc/claude-opus-4-7");
+    aviso.mockRestore();
+  });
+
+  it("si no puede leer el catálogo, pasa al de respaldo", async () => {
+    vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchFalso
+      .mockResolvedValueOnce(Response.json({ error: { message: "unknown model: x" } }, { status: 404 }))
+      .mockResolvedValueOnce(new Response("nope", { status: 403 }))
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Hola" }, "stop"))]));
+
+    expect(textoDe(await todos(PETICION))).toBe("Hola");
+    expect(modeloDe(2)).toBe("otro/modelo");
+    aviso.mockRestore();
+  });
+
+  it("si ningún modelo existe ni hay reemplazo, lo dice", async () => {
+    vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchFalso
+      .mockResolvedValueOnce(Response.json({ error: { message: "unknown model: x" } }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ data: [] }));
+
+    const e = await fallo();
+    expect(e.message).toContain("ya no ofrece el modelo");
+    aviso.mockRestore();
+  });
+
   it("un 401 no pasa al de respaldo", async () => {
     vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
     fetchFalso.mockResolvedValueOnce(Response.json({ error: { message: "bad key" } }, { status: 401 }));
@@ -783,5 +842,53 @@ describe("modelo sin visión e imágenes de herramientas", () => {
     const segundo = String(fetchFalso.mock.calls[1][1]?.body);
     expect(segundo).not.toContain("image_url");
     expect(segundo).toContain("no puede verlas");
+  });
+});
+
+/* ── Catálogo ──────────────────────────────────────────────────────────────── */
+
+describe("elegirReemplazo", () => {
+  const catalogo = [
+    "cc/claude-sonnet-4-6",
+    "cc/claude-opus-4-7",
+    "cc/claude-opus-4-7-thinking",
+    "cc/claude-haiku-4-5",
+    "openai/text-embedding-3-large",
+    "mv/deepseek-v4-2-flash",
+    "mv/mistral-medium-3-5",
+    "glm-5",
+    "ag/gemini-3.9-flash-high",
+    "ag/gemini-3.9-pro",
+  ];
+
+  it("claude opus pensante → el opus pensante más nuevo", () => {
+    expect(elegirReemplazo("ag/claude-opus-4-6-thinking", catalogo)).toBe("cc/claude-opus-4-7-thinking");
+  });
+
+  it("sin la variante pensante, el opus más nuevo", () => {
+    expect(elegirReemplazo("ag/claude-opus-4-6", catalogo)).toBe("cc/claude-opus-4-7");
+  });
+
+  it("mantiene familia y gama", () => {
+    expect(elegirReemplazo("mv/deepseek-v4-1-flash-1017", catalogo)).toBe("mv/deepseek-v4-2-flash");
+    expect(elegirReemplazo("ag/gemini-3.8-flash-high", catalogo)).toBe("ag/gemini-3.9-flash-high");
+    expect(elegirReemplazo("cc/claude-sonnet-4-5", catalogo)).toBe("cc/claude-sonnet-4-6");
+  });
+
+  it("sin parecido, prefiere claude y nunca un modelo de embeddings", () => {
+    expect(elegirReemplazo("xx/modelo-raro", catalogo)).toMatch(/claude/);
+    expect(elegirReemplazo("xx/modelo-raro", ["openai/text-embedding-3-large"])).toBeNull();
+  });
+
+  it("no repite los ya probados", () => {
+    expect(elegirReemplazo("ag/claude-opus-4-6-thinking", catalogo, new Set(["cc/claude-opus-4-7-thinking"]))).toBe(
+      "cc/claude-opus-4-7",
+    );
+  });
+
+  it("lee el formato OpenAI y una lista suelta", () => {
+    expect(leerCatalogo({ data: [{ id: "a" }, { id: "b" }, { id: "a" }] })).toEqual(["a", "b"]);
+    expect(leerCatalogo(["x", { id: "y" }])).toEqual(["x", "y"]);
+    expect(leerCatalogo({ error: "no" })).toEqual([]);
   });
 });
