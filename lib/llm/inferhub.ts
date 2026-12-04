@@ -441,7 +441,10 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
         }
         return;
       } catch (e) {
-        if (e instanceof ErrorSinVision && !entrego && !peticion.senal?.aborted) {
+        if ((e instanceof ErrorSinVision || e instanceof ErrorModeloDesconocido) && !entrego && !peticion.senal?.aborted) {
+          if (e instanceof ErrorModeloDesconocido) {
+            console.warn(`[inferhub] La pasarela no conoce el modelo «${modelo}»; se pasa al siguiente. Actualiza INFERHUB_MODELO.`);
+          }
           ultimo = e;
           break;
         }
@@ -451,7 +454,7 @@ export async function* transmitirChat(peticion: PeticionChat): AsyncGenerator<Ev
     }
   }
   // Con un solo intento no hay nada que resumir: el error tal cual.
-  if (ultimo instanceof ErrorSinVision) throw ultimo;
+  if (ultimo instanceof ErrorSinVision || ultimo instanceof ErrorModeloDesconocido) throw ultimo;
   if (ultimo && intentos <= 1) throw ultimo;
   throw new ErrorLlm(
     ultimo?.codigo ?? "respuesta",
@@ -532,6 +535,14 @@ class ErrorSinVision extends ErrorLlm {
   }
 }
 
+/**
+ * La pasarela no conoce ese modelo (lo retiraron o cambió de nombre). No sirve
+ * repetirlo: se pasa enseguida al siguiente de la lista.
+ */
+class ErrorModeloDesconocido extends ErrorLlm {}
+
+const MODELO_DESCONOCIDO = /unknown model|model[^.]{0,40}(?:not found|does not exist|not exist|not available|is not supported)|no such model|invalid model/i;
+
 const SIN_IMAGENES = /does not (?:accept|support) image|image input|image.{0,24}(?:not supported|unsupported)|no admite im[aá]genes/i;
 
 const esImagen = (p: ParteLlm) => p.tipo === "imagen";
@@ -600,6 +611,13 @@ async function* unIntento(
       if (peticion.exigirVision) throw new ErrorSinVision();
       yield* unIntento({ ...peticion, mensajes: sinImagenes(peticion.mensajes) }, base, clave, modelo);
       return;
+    }
+    if ([400, 404, 422].includes(respuesta.status) && MODELO_DESCONOCIDO.test(detalle)) {
+      throw new ErrorModeloDesconocido(
+        "http",
+        `La pasarela ya no ofrece el modelo «${modelo}»: cambia INFERHUB_MODELO (o INFERHUB_MODELOS_RESPALDO) por uno de GET /v1/models (${detalle}).`,
+        respuesta.status,
+      );
     }
     throw new ErrorLlm(
       "http",

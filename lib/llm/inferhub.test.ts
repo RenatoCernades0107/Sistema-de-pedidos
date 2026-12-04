@@ -593,6 +593,33 @@ describe("modelo de respaldo", () => {
     expect(modeloDe(1)).toBe("otro/modelo");
   });
 
+  it("si la pasarela no conoce el modelo principal, pasa al de respaldo sin reintentar", async () => {
+    vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
+    vi.stubEnv("INFERHUB_REINTENTOS", "2");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchFalso
+      .mockResolvedValueOnce(
+        Response.json({ error: { message: "unknown model: ag/claude-opus-4-6-thinking" } }, { status: 404 }),
+      )
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Hola" }, "stop"))]));
+
+    expect(textoDe(await todos(PETICION))).toBe("Hola");
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(modeloDe(1)).toBe("otro/modelo");
+    aviso.mockRestore();
+  });
+
+  it("si ningún modelo existe, dice que cambie INFERHUB_MODELO", async () => {
+    vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchFalso.mockResolvedValueOnce(Response.json({ error: { message: "unknown model: x" } }, { status: 404 }));
+
+    const e = await fallo();
+    expect(e.message).toContain("ya no ofrece el modelo");
+    expect(e.message).toContain("INFERHUB_MODELO");
+    aviso.mockRestore();
+  });
+
   it("un 401 no pasa al de respaldo", async () => {
     vi.stubEnv("INFERHUB_MODELOS_RESPALDO", "otro/modelo");
     fetchFalso.mockResolvedValueOnce(Response.json({ error: { message: "bad key" } }, { status: 401 }));
