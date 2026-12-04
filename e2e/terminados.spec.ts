@@ -107,8 +107,8 @@ test("un estándar se arma del catálogo, reserva lo estimado y descuenta lo que
   await admin.getByRole("button", { name: "Producto terminado" }).click();
   const editor = admin.getByRole("dialog", { name: "Producto terminado" });
   await editor.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Caja", exact: true }).click();
-  await editor.getByRole("button", { name: /CAJ-001\s*Caja con tapa removible/ }).click();
-  await expect(editor.getByTestId("producto-elegido")).toContainText("Caja con tapa removible");
+  await editor.getByRole("button", { name: /CAJ-001\s*Caja a medida/ }).click();
+  await expect(editor.getByTestId("producto-elegido")).toContainText("Caja a medida");
 
   await editor.getByRole("button", { name: "30 × 20 × 20 cm" }).click();
   await elegirMaterial(editor);
@@ -138,7 +138,7 @@ test("un estándar se arma del catálogo, reserva lo estimado y descuenta lo que
   await editor.getByRole("button", { name: "Agregar al pedido" }).click();
   await expect(editor).toBeHidden();
 
-  const linea = admin.getByRole("listitem", { name: /Línea 1: Caja con tapa removible/ });
+  const linea = admin.getByRole("listitem", { name: /Línea 1: Caja a medida/ });
   await expect(linea.getByText(/30 × 20 × 20 cm · Acrílico ECO · Cristal · 3 mm/)).toBeVisible();
   await expect(linea.getByText(/se reserva/)).toBeVisible();
 
@@ -164,7 +164,7 @@ test("un estándar se arma del catálogo, reserva lo estimado y descuenta lo que
   // El taller ve la ficha, sin dinero.
   const page = await comoTaller(browser, codigo);
   const lineas = page.getByRole("region", { name: "Productos y cortes" });
-  await expect(lineas.getByText("Caja con tapa removible")).toBeVisible();
+  await expect(lineas.getByText("Caja a medida")).toBeVisible();
   await expect(lineas.getByText("Grabado láser")).toBeVisible();
   await expect(lineas.getByText("Cortes y acomodo en la plancha")).toBeVisible();
   await expect(lineas.getByText(/S\/\s/)).toHaveCount(0);
@@ -173,7 +173,7 @@ test("un estándar se arma del catálogo, reserva lo estimado y descuenta lo que
 
   // Y sus piezas entran a la hoja de corte.
   await page.goto(`/pedidos/${encodeURIComponent(codigo)}/hoja-de-corte`);
-  await expect(page.getByRole("heading", { name: /Producto terminado · \[CAJ-001\] Caja con tapa removible/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Producto terminado · \[CAJ-001\] Caja a medida/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Laterales" })).toBeVisible();
   await page.goBack();
 
@@ -280,8 +280,8 @@ test("anular un pedido con material reservado cancela su orden de fabricación",
   await admin.getByRole("button", { name: "Producto terminado" }).click();
   const editor = admin.getByRole("dialog", { name: "Producto terminado" });
   await editor.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Ánfora", exact: true }).click();
-  await editor.getByRole("button", { name: /ANF-003\s*Ánfora cilíndrica/ }).click();
-  await editor.getByRole("button", { name: "Ø 20 × 25 cm" }).click();
+  await editor.getByRole("button", { name: /ANF-011\s*Buzón de sugerencias/ }).click();
+  await editor.getByRole("button", { name: "20 × 20 × 20 cm" }).click();
   await elegirMaterial(editor);
   await editor.getByRole("tab", { name: "Materiales" }).click();
   await editor.getByLabel("Reservar este material en Odoo al confirmar el pedido").check();
@@ -342,7 +342,7 @@ test("Administración pone el factor y los extras, y el precio sugerido los usa"
     await page.getByRole("button", { name: "Producto terminado" }).click();
     const terminado = page.getByRole("dialog", { name: "Producto terminado" });
     await terminado.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Caja", exact: true }).click();
-    await terminado.getByRole("button", { name: /CAJ-001\s*Caja con tapa removible/ }).click();
+    await terminado.getByRole("button", { name: /CAJ-001\s*Caja a medida/ }).click();
     await terminado.getByRole("button", { name: "30 × 20 × 20 cm" }).click();
     await elegirMaterial(terminado);
     const sinExtra = Number((await terminado.getByTestId("precio-sugerido").innerText()).replace(/[^\d.]/g, ""));

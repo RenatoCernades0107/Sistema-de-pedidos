@@ -9,6 +9,7 @@ import type { EstadoDiseno } from "./proyectos";
 
 export type FamiliaCad =
   | "anforas"
+  | "bandejas"
   | "cajas"
   | "displays"
   | "porta_afiches"

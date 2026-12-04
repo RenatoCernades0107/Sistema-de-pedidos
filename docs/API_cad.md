@@ -34,7 +34,7 @@ tipos planos: `number`, `integer`, `boolean`, `string` con `enum`, o `string`
 de texto libre con `maxLength` (y `minLength` opcional). Sin objetos
 anidados ni `$ref`: el formulario de la app se genera a partir de aquí.
 
-Familias: `anforas`, `cajas`, `displays`, `porta_afiches`, `letras`,
+Familias: `anforas`, `bandejas`, `cajas`, `displays`, `porta_afiches`, `letras`,
 `alzadores`, `tarecos`, `letreros`, `atriles`.
 
 ## `GET /plantillas/{codigo}`

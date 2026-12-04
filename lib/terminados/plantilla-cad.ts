@@ -26,6 +26,9 @@ type CampoCm = Exclude<keyof Medidas, "letras">;
 export const MEDIDAS_DE_PLANTILLA: Record<string, Partial<Record<CampoCm, string>>> = {
   caja: { m1: "largo", m2: "ancho", m3: "alto" },
   anfora: { m1: "largo", m2: "ancho", m3: "alto" },
+  // El hexágono: el fondo es la distancia entre caras; el ancho entre puntas sale solo.
+  anfora_hexagonal: { m2: "ancho", m3: "alto" },
+  bandeja: { m1: "largo", m2: "ancho", m3: "alto" },
   alzador: { m1: "largo", m2: "ancho", m3: "alto" },
   display: { m1: "ancho", m2: "fondo", m3: "alto" },
   porta_afiche: { m1: "ancho", m2: "alto", m3: "fondo" },

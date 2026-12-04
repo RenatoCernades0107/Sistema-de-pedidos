@@ -26,7 +26,7 @@ from __future__ import annotations
 from pydantic import Field
 
 from .base import Parametros, Pieza, Plantilla, cara_rectangulo, con_agujeros, ubicar
-from .formas import circulo, ranura
+from .formas import cara_rectangulo_boleada, circulo, ranura
 from .registro import registrar
 
 
@@ -60,6 +60,16 @@ class ParametrosAnfora(Parametros):
     )
     diametro_cerradura: float = Field(
         19, title="Diámetro de la cerradura", description="Diámetro del agujero de la cerradura, en mm.", ge=5, le=40
+    )
+    radio_esquinas: float = Field(
+        0,
+        title="Radio de las esquinas",
+        description=(
+            "Boleado de las esquinas de la tapa, en mm (0 = vivas): son las únicas libres; las paredes "
+            "sostienen la tapa y la base las tiene encima."
+        ),
+        ge=0,
+        le=600,
     )
 
     @property
@@ -96,7 +106,7 @@ def construir(p: ParametrosAnfora) -> list[Pieza]:
     if p.con_cerradura:
         frente = con_agujeros(frente, [circulo(L / 2, hp - e - p.diametro_cerradura, p.diametro_cerradura)])
 
-    tapa = con_agujeros(cara_rectangulo(L, W), [ranura(L / 2, W / 2, p.largo_ranura, p.ancho_ranura)])
+    tapa = con_agujeros(cara_rectangulo_boleada(L, W, (p.radio_esquinas,) * 4), [ranura(L / 2, W / 2, p.largo_ranura, p.ancho_ranura)])
     ub_frente = ubicar((x0, y0 + e, e), (1, 0, 0), (0, -1, 0))
     ub_fondo = ubicar((x0, y0 + W, e), (1, 0, 0), (0, -1, 0))
     piezas = [Pieza("base", "Base", cara_rectangulo(L, W), e, [ubicar((x0, y0, 0), (1, 0, 0), (0, 0, 1))])]

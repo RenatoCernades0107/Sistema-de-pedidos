@@ -16,6 +16,8 @@ export type ProductoTerminado =
   | "alzadores"
   | "tarecos"
   | "atriles"
+  | "bandejas"
+  | "exhibidores"
   | "pivotante"
   | "otro";
 export type Estado =
@@ -217,6 +219,8 @@ export const PRODUCTOS: Record<ProductoTerminado, string> = {
   alzadores: "Alzadores",
   tarecos: "Tarecos",
   atriles: "Atriles",
+  bandejas: "Bandejas",
+  exhibidores: "Exhibidores",
   pivotante: "Pivotante",
   otro: "Otro",
 };

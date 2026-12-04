@@ -65,6 +65,8 @@ const productoTerminado = z.enum([
   "alzadores",
   "tarecos",
   "atriles",
+  "bandejas",
+  "exhibidores",
   "pivotante",
   "otro",
 ]);
