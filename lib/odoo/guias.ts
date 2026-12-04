@@ -18,12 +18,12 @@ import {
   camposDeReferencia,
   estadoSunatDe,
   opcionDeSeleccion,
-  pesoBruto,
   type ClaveBotonGuia,
   type ClaveCampoGuia,
   type EstadoSunat,
   type MetaCampo,
 } from "../guias";
+import { crearCliente } from "./clientes";
 import { esPdf, pdfDeRegistro } from "./facturas";
 import { ejecutar, ErrorOdoo, idDe, nombreDe, registrarReinicio, texto } from "./rpc";
 
@@ -168,9 +168,6 @@ export async function movimientosDeEntrega(e: EntregaDeVenta): Promise<Movimient
   });
 }
 
-export const pesoSugerido = (movimientos: MovimientoDeGuia[]) =>
-  pesoBruto(movimientos.map((m) => ({ cantidad: m.cantidad, pesoUnitario: m.pesoUnitario })));
-
 /* ── La guía ──────────────────────────────────────────────────────────────── */
 
 export interface GuiaOdoo {
@@ -224,6 +221,24 @@ export interface DatosGuia {
   vehiculoM1: boolean;
   nota: string;
   referencia: { tipo: "FACTURA" | "BOLETA"; numero: string } | null;
+  transporte: DatosTransporte;
+}
+
+/**
+ * Quién lleva la carga. Con transporte público, la empresa de transporte (la
+ * agencia); con privado, el conductor y la placa (SUNAT no los pide si el
+ * vehículo es M1 o L).
+ */
+export interface DatosTransporte {
+  transportista: { ruc: string; razonSocial: string; registroMtc: string | null } | null;
+  conductor: {
+    tipoDocumento: "DNI" | "CE";
+    numero: string;
+    nombres: string;
+    apellidos: string;
+    licencia: string | null;
+  } | null;
+  placa: string | null;
 }
 
 /** El valor que Odoo espera en un campo para un texto: la clave de la selección, el id del many2one… */
@@ -287,6 +302,7 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
     await poner("vehiculoM1", datos.vehiculoM1);
     await poner("programada", false);
     if (meta.note && datos.nota.trim()) valores.note = datos.nota.trim();
+    Object.assign(valores, await valoresDeTransporte(meta, c, datos.transporte));
     await ejecutar("stock.picking", "write", [[e.pickingId], valores]);
     await agregarReferencia(e.pickingId, meta, c, datos.referencia);
 
@@ -299,6 +315,92 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
 
   await enviarASunat(e.pickingId, c);
   return leerGuia(e.pickingId);
+}
+
+/** Un registro de otro modelo por lo que se escribe en él (RUC, DNI, placa o nombre). */
+async function buscarEn(relacion: string, ...textos: (string | null | undefined)[]): Promise<number | null> {
+  for (const t of textos) {
+    if (!t?.trim()) continue;
+    const r = await ejecutar<[number, string][]>(relacion, "name_search", [t.trim()], { limit: 1 });
+    if (r[0]) return r[0][0];
+  }
+  return null;
+}
+
+/**
+ * Los campos del transportista, el conductor y el vehículo en la entrega. Si este
+ * Odoo los guarda como contactos (`res.partner`), el contacto se busca por su
+ * documento y, si no está, se crea. Si son de otro catálogo (vehículos,
+ * conductores), se buscan y, si no están, se pide registrarlos en Odoo.
+ */
+async function valoresDeTransporte(
+  meta: Record<string, MetaCampo>,
+  c: Partial<Record<ClaveCampoGuia, string>>,
+  t: DatosTransporte,
+): Promise<Record<string, unknown>> {
+  const v: Record<string, unknown> = {};
+  const poner = (k: ClaveCampoGuia, valor: string | null | undefined) => {
+    if (c[k] && valor?.trim()) v[c[k]!] = valor.trim();
+  };
+
+  if (t.transportista) {
+    const tr = t.transportista;
+    if (!c.transportista && !c.transportistaRuc && !c.transportistaRazon) {
+      throw new ErrorOdoo("Este Odoo no tiene los campos del transportista en la entrega. Revisa la configuración (npm run odoo:guia).");
+    }
+    poner("transportistaRuc", tr.ruc);
+    poner("transportistaRazon", tr.razonSocial);
+    poner("registroMtc", tr.registroMtc);
+    const relacion = c.transportista ? meta[c.transportista]?.relation : undefined;
+    if (relacion === "res.partner") {
+      const { cliente } = await crearCliente({ nombre: tr.razonSocial, documento: tr.ruc, telefono: null, email: null });
+      v[c.transportista!] = cliente.id;
+    } else if (relacion) {
+      const id = await buscarEn(relacion, tr.ruc, tr.razonSocial);
+      if (!id) throw new ErrorOdoo(`El transportista ${tr.razonSocial} (${tr.ruc}) no está registrado en Odoo. Regístralo y vuelve a intentar.`);
+      v[c.transportista!] = id;
+    }
+  }
+
+  if (t.conductor) {
+    const co = t.conductor;
+    const nombre = `${co.nombres} ${co.apellidos}`.trim();
+    if (!c.conductor && !c.conductorDoc && !c.conductorNombres) {
+      throw new ErrorOdoo("Este Odoo no tiene los campos del conductor en la entrega. Revisa la configuración (npm run odoo:guia).");
+    }
+    poner("conductorDoc", co.numero);
+    if (c.conductorNombres) v[c.conductorNombres] = c.conductorApellidos ? co.nombres : nombre;
+    poner("conductorApellidos", co.apellidos);
+    poner("licencia", co.licencia);
+    if (c.conductorTipoDoc) v[c.conductorTipoDoc] = await valorPara(meta[c.conductorTipoDoc], co.tipoDocumento === "DNI" ? "DNI" : "Carnet de extranjeria");
+    const relacion = c.conductor ? meta[c.conductor]?.relation : undefined;
+    if (relacion === "res.partner") {
+      const { cliente } = await crearCliente({
+        nombre,
+        documento: co.tipoDocumento === "DNI" ? co.numero : null,
+        telefono: null,
+        email: null,
+      });
+      v[c.conductor!] = cliente.id;
+    } else if (relacion) {
+      const id = await buscarEn(relacion, co.numero, co.licencia, nombre);
+      if (!id) throw new ErrorOdoo(`El conductor ${nombre} no está registrado en Odoo. Regístralo y vuelve a intentar.`);
+      v[c.conductor!] = id;
+    }
+  }
+
+  if (t.placa?.trim()) {
+    const placa = t.placa.trim().toUpperCase();
+    if (c.placa) v[c.placa] = placa;
+    else if (c.vehiculo && meta[c.vehiculo]?.relation) {
+      const id = await buscarEn(meta[c.vehiculo].relation!, placa, placa.replace(/-/g, ""));
+      if (!id) throw new ErrorOdoo(`El vehículo de placa ${placa} no está registrado en Odoo. Regístralo y vuelve a intentar.`);
+      v[c.vehiculo] = id;
+    } else {
+      throw new ErrorOdoo("Este Odoo no tiene el campo de la placa en la entrega. Revisa la configuración (npm run odoo:guia).");
+    }
+  }
+  return v;
 }
 
 /** La línea de «Documento de Referencia» con el comprobante, si no la tiene ya. */

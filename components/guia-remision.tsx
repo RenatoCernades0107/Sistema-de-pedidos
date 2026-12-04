@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowRightLeft, FileText, Loader2, RefreshCw, Send, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, FileText, Loader2, RefreshCw, Search, Send, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import * as acciones from "@/app/(app)/acciones";
 import * as guias from "@/app/(app)/guia-acciones";
@@ -138,6 +138,17 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
   const [numeroRef, setNumeroRef] = useState("");
   const [nota, setNota] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // El transportista (transporte público) o el conductor y el vehículo (privado).
+  const [ruc, setRuc] = useState("");
+  const [razonSocial, setRazonSocial] = useState("");
+  const [mtc, setMtc] = useState("");
+  const [tipoDocConductor, setTipoDocConductor] = useState<"DNI" | "CE">("DNI");
+  const [docConductor, setDocConductor] = useState("");
+  const [nombresConductor, setNombresConductor] = useState("");
+  const [apellidosConductor, setApellidosConductor] = useState("");
+  const [licencia, setLicencia] = useState("");
+  const [placa, setPlaca] = useState("");
+  const [buscandoRuc, iniciarRuc] = useTransition();
 
   const cargar = () =>
     iniciarCarga(async () => {
@@ -155,6 +166,19 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
       setNumeroRef(r.referencia?.numero ?? "");
       setNota(r.nota);
       setError(null);
+      // Lo de la última guía: casi siempre es el mismo transportista o el mismo conductor.
+      const t = r.transporteAnterior;
+      setModo(t?.modo === "Transporte público" ? "Transporte público" : "Transporte privado");
+      setM1(t?.vehiculoM1 ?? true);
+      setRuc(t?.transportista?.ruc ?? "");
+      setRazonSocial(t?.transportista?.razonSocial ?? "");
+      setMtc(t?.transportista?.registroMtc ?? "");
+      setTipoDocConductor(t?.conductor?.tipoDocumento ?? "DNI");
+      setDocConductor(t?.conductor?.numero ?? "");
+      setNombresConductor(t?.conductor?.nombres ?? "");
+      setApellidosConductor(t?.conductor?.apellidos ?? "");
+      setLicencia(t?.conductor?.licencia ?? "");
+      setPlaca(t?.placa ?? "");
     });
 
   const abrir = (v: boolean) => {
@@ -171,6 +195,34 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
     });
 
   const validada = !!prep?.entrega?.validada;
+  const publico = modo === "Transporte público";
+  // Con vehículo M1 o L, SUNAT no pide conductor ni placa en el transporte privado.
+  const pideConductor = !publico && !m1;
+
+  const buscarRuc = () =>
+    iniciarRuc(async () => {
+      const r = await guias.consultarRucTransportista(ruc);
+      if (r.ok) setRazonSocial(r.razonSocial);
+      else toast.error("No se encontró el RUC", { description: r.error });
+    });
+
+  const transporte = () => {
+    const hayConductor = [docConductor, nombresConductor, apellidosConductor, licencia].some((x) => x.trim());
+    return {
+      transportista: publico ? { ruc: ruc.trim(), razonSocial: razonSocial.trim(), registroMtc: mtc.trim() || null } : null,
+      conductor:
+        !publico && (pideConductor || hayConductor)
+          ? {
+              tipoDocumento: tipoDocConductor,
+              numero: docConductor.trim(),
+              nombres: nombresConductor.trim(),
+              apellidos: apellidosConductor.trim(),
+              licencia: licencia.trim() || null,
+            }
+          : null,
+      placa: !publico && placa.trim() ? placa.trim().toUpperCase() : null,
+    };
+  };
 
   const emitir = (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,6 +232,12 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
     if (!fechaTraslado) return setError("Elige la fecha de traslado.");
     if (fechaTraslado < prep.hoy) return setError("La fecha de traslado no puede ser anterior a hoy.");
     if (numeroRef.trim() && !tipoRef) return setError("Elige si la referencia es factura o boleta.");
+    if (publico && (!/^\d{11}$/.test(ruc.trim()) || razonSocial.trim().length < 3)) {
+      return setError("Pon el RUC y la razón social del transportista.");
+    }
+    if (pideConductor && (!docConductor.trim() || !nombresConductor.trim() || !apellidosConductor.trim() || !licencia.trim() || !placa.trim())) {
+      return setError("Pon el conductor (documento, nombres, apellidos y licencia) y la placa del vehículo.");
+    }
     setError(null);
     iniciarEnvio(async () => {
       const r = await guias.emitirGuia({
@@ -192,6 +250,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
         vehiculoM1: m1,
         nota,
         referencia: tipoRef && numeroRef.trim() ? { tipo: tipoRef, numero: numeroRef.trim().toUpperCase() } : null,
+        transporte: transporte(),
       });
       if (!r.ok) {
         setError(r.error);
@@ -245,17 +304,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Campo
-                label="Peso bruto (kg)"
-                requerido
-                ayuda={
-                  prep.sinPeso.length
-                    ? `Sin peso en Odoo: ${prep.sinPeso.slice(0, 3).join(", ")}${prep.sinPeso.length > 3 ? "…" : ""}. Revisa el total.`
-                    : prep.pesoSugerido > 0
-                      ? "Calculado con el peso de los productos en Odoo."
-                      : undefined
-                }
-              >
+              <Campo label="Peso bruto (kg)" requerido ayuda={prep.pesoSugerido > 0 ? `Sugerido: ${prep.pesoSugerido} kg` : undefined}>
                 <Input inputMode="decimal" value={peso} onChange={(e) => setPeso(e.target.value)} placeholder="Ej. 26" />
               </Campo>
               <Campo label="Fecha de traslado" requerido>
@@ -279,15 +328,71 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
                 </Select>
               </Campo>
             </div>
-            {modo === "Transporte público" && (
-              <p className="text-st-observado text-xs">
-                Con transporte público SUNAT pide los datos del transportista: complétalos en la entrega de Odoo antes de enviar.
-              </p>
-            )}
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={m1} onCheckedChange={(v) => setM1(v === true)} />
-              Transporte con vehículo M1 o L
-            </label>
+            <DetallePeso prep={prep} />
+
+            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
+              <legend className="px-1 text-sm font-medium">{publico ? "Transportista" : "Conductor y vehículo"}</legend>
+              {!publico && (
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={m1} onCheckedChange={(v) => setM1(v === true)} />
+                  Transporte con vehículo M1 o L
+                </label>
+              )}
+              {publico ? (
+                <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+                  <Campo label="RUC" requerido>
+                    <div className="flex gap-1">
+                      <Input inputMode="numeric" maxLength={11} value={ruc} onChange={(e) => setRuc(e.target.value.replace(/\D/g, ""))} className="font-mono" />
+                      <Button type="button" variant="outline" size="icon" onClick={buscarRuc} disabled={ruc.length !== 11 || buscandoRuc} aria-label="Buscar razón social en SUNAT" title="Buscar en SUNAT">
+                        {buscandoRuc ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+                      </Button>
+                    </div>
+                  </Campo>
+                  <Campo label="Razón social" requerido>
+                    <Input value={razonSocial} onChange={(e) => setRazonSocial(e.target.value)} placeholder="Ej. Shalom Empresarial S.A.C." />
+                  </Campo>
+                  <Campo label="N° registro MTC">
+                    <Input value={mtc} onChange={(e) => setMtc(e.target.value)} />
+                  </Campo>
+                </div>
+              ) : (
+                <>
+                  {m1 && (
+                    <p className="text-muted-foreground text-xs">Con vehículo M1 o L, SUNAT no pide conductor ni placa: llénalos solo si quieres que salgan.</p>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-[6rem_1fr]">
+                    <Campo label="Documento" requerido={pideConductor}>
+                      <Select value={tipoDocConductor} onValueChange={(v) => v && setTipoDocConductor(v as "DNI" | "CE")}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue>{tipoDocConductor}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="DNI">DNI</SelectItem>
+                          <SelectItem value="CE">CE</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Campo>
+                    <Campo label="Número" requerido={pideConductor}>
+                      <Input value={docConductor} onChange={(e) => setDocConductor(e.target.value.trim())} className="font-mono" maxLength={12} />
+                    </Campo>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Campo label="Nombres" requerido={pideConductor}>
+                      <Input value={nombresConductor} onChange={(e) => setNombresConductor(e.target.value)} />
+                    </Campo>
+                    <Campo label="Apellidos" requerido={pideConductor}>
+                      <Input value={apellidosConductor} onChange={(e) => setApellidosConductor(e.target.value)} />
+                    </Campo>
+                    <Campo label="Licencia de conducir" requerido={pideConductor}>
+                      <Input value={licencia} onChange={(e) => setLicencia(e.target.value.toUpperCase())} className="font-mono" placeholder="Q12345678" />
+                    </Campo>
+                    <Campo label="Placa del vehículo" requerido={pideConductor}>
+                      <Input value={placa} onChange={(e) => setPlaca(e.target.value.toUpperCase())} className="font-mono" placeholder="ABC-123" maxLength={8} />
+                    </Campo>
+                  </div>
+                </>
+              )}
+            </fieldset>
 
             <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
               <Campo label="Referencia">
@@ -423,5 +528,36 @@ function EstadoEntrega({
         </p>
       )}
     </section>
+  );
+}
+
+/** De dónde sale el peso sugerido: espesor × ancho × largo × densidad, o el peso del producto en Odoo. */
+function DetallePeso({ prep }: { prep: PreparacionGuia }) {
+  if (!prep.detallePeso.length && !prep.sinPeso.length && !prep.sinDensidad.length) return null;
+  return (
+    <details className="text-xs">
+      <summary className="text-muted-foreground cursor-pointer">
+        Cómo se calculó el peso (espesor × ancho × largo × densidad)
+      </summary>
+      <ul className="mt-1.5 flex flex-col gap-0.5">
+        {prep.detallePeso.map((d, i) => (
+          <li key={i} className="flex justify-between gap-3">
+            <span>{d.descripcion}</span>
+            <span className="tnum shrink-0">{d.kg} kg</span>
+          </li>
+        ))}
+      </ul>
+      {prep.sinDensidad.length > 0 && (
+        <p className="text-st-observado mt-1.5">
+          Sin densidad en Configuración → Planchas: {prep.sinDensidad.join(", ")}.
+        </p>
+      )}
+      {prep.sinPeso.length > 0 && (
+        <p className="text-st-observado mt-1">
+          Sin peso (no suma): {prep.sinPeso.slice(0, 4).join(", ")}
+          {prep.sinPeso.length > 4 ? "…" : ""}. Revisa el total.
+        </p>
+      )}
+    </details>
   );
 }

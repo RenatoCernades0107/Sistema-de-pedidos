@@ -11,7 +11,11 @@
 import type { Almacen } from "./almacenes";
 import { cargarAlmacenes, odooDeAlmacen } from "./almacenes-servidor";
 import { mensajeDeError } from "./errores";
-import { notaDeGuia, referenciaDeComprobante, type EstadoSunat } from "./guias";
+import { notaDeGuia, pesoDeLineas, referenciaDeComprobante, type EstadoSunat, type PesoDeLinea } from "./guias";
+import { cargarCatalogoPlanchas } from "./cortes-servidor";
+import { cargarDensidades } from "./densidades-servidor";
+import { leerLineasDePedido, leerOdooDePedido } from "./pedido-odoo-servidor";
+import type { Json } from "./supabase-tipos";
 import { hoyEnLima } from "./odoo/facturas";
 import { stockPorAlmacen } from "./odoo/almacenes";
 import {
@@ -20,13 +24,12 @@ import {
   leerGuia,
   movimientosDeEntrega,
   pdfDeGuia,
-  pesoSugerido,
   type DatosGuia,
+  type DatosTransporte,
   type EntregaDeVenta,
   type GuiaOdoo,
 } from "./odoo/guias";
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
-import { leerOdooDePedido } from "./pedido-odoo-servidor";
 import { clienteServidor } from "./supabase-servidor";
 
 export type Falla = { ok: false; error: string };
@@ -78,7 +81,7 @@ async function guardar(
     entrega?: EntregaDeVenta | null;
     guia?: GuiaOdoo | null;
     error?: string | null;
-    datos?: Pick<DatosGuia, "pesoBruto" | "fechaTraslado">;
+    datos?: Pick<DatosGuia, "pesoBruto" | "fechaTraslado" | "modoTransporte" | "vehiculoM1" | "transporte">;
   },
 ): Promise<string | null> {
   const supabase = await clienteServidor();
@@ -93,7 +96,17 @@ async function guardar(
           respuesta: valores.guia.respuesta ?? valores.guia.codigoError,
         }
       : {}),
-    ...(valores.datos ? { peso_bruto: valores.datos.pesoBruto, fecha_traslado: valores.datos.fechaTraslado } : {}),
+    ...(valores.datos
+      ? {
+          peso_bruto: valores.datos.pesoBruto,
+          fecha_traslado: valores.datos.fechaTraslado,
+          transporte: {
+            modo: valores.datos.modoTransporte,
+            vehiculoM1: valores.datos.vehiculoM1,
+            ...valores.datos.transporte,
+          } as unknown as Json,
+        }
+      : {}),
     error: valores.error ?? null,
   };
   const { error } = await supabase.from("guias_remision").upsert(fila, { onConflict: "pedido_id" });
@@ -114,6 +127,29 @@ export interface FaltanteDeEntrega {
   dondeHay: { almacenId: string; almacen: string; cantidad: number }[];
 }
 
+export type TransporteGuardado = DatosTransporte & { modo?: string; vehiculoM1?: boolean };
+
+/** El transporte de la última guía que se emitió (de cualquier pedido). */
+async function ultimoTransporte(): Promise<TransporteGuardado | null> {
+  const supabase = await clienteServidor();
+  const { data } = await supabase
+    .from("guias_remision")
+    .select("transporte")
+    .not("transporte", "is", null)
+    .order("actualizado_en", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const t = data?.transporte as Partial<TransporteGuardado> | null | undefined;
+  if (!t || typeof t !== "object") return null;
+  return {
+    modo: t.modo,
+    vehiculoM1: t.vehiculoM1,
+    transportista: t.transportista ?? null,
+    conductor: t.conductor ?? null,
+    placa: t.placa ?? null,
+  };
+}
+
 export interface PreparacionGuia {
   ok: true;
   pedidoId: string;
@@ -123,9 +159,16 @@ export interface PreparacionGuia {
   /** Solo si la entrega no está validada: lo que no alcanza en su almacén. */
   faltantes: FaltanteDeEntrega[];
   errorStock: string | null;
+  /** espesor × ancho × largo × densidad de lo que sale, más el peso en Odoo de lo demás. */
   pesoSugerido: number;
-  /** Productos sin peso en Odoo: el peso sugerido no los cuenta. */
+  /** Cómo se llegó al peso, línea por línea. */
+  detallePeso: PesoDeLinea[];
+  /** Lo que no tiene ni medidas con densidad ni peso en Odoo: el peso sugerido no lo cuenta. */
   sinPeso: string[];
+  /** Materiales del pedido sin densidad configurada. */
+  sinDensidad: string[];
+  /** El transporte de la última guía emitida, para no escribirlo de nuevo. */
+  transporteAnterior: TransporteGuardado | null;
   referencia: DatosGuia["referencia"];
   nota: string;
   hoy: string;
@@ -203,6 +246,25 @@ export async function prepararGuia(codigo: string): Promise<PreparacionGuia | Fa
       }));
     }
 
+    /* El peso: lo que tiene medidas (cortes y planchas enteras) por espesor × ancho ×
+       largo × densidad; lo demás, por el peso del producto en Odoo. */
+    const [lineas, catalogo, densidades, transporteAnterior] = await Promise.all([
+      leerLineasDePedido(codigo),
+      cargarCatalogoPlanchas(),
+      cargarDensidades(),
+      ultimoTransporte(),
+    ]);
+    const { detalle, sinMedidas } = pesoDeLineas(lineas, catalogo, densidades);
+    const pesoOdoo = new Map(movimientos.map((m) => [m.productoId, m.pesoUnitario]));
+    const sinPeso: string[] = [];
+    for (const l of sinMedidas) {
+      const unitario = pesoOdoo.get(l.productoId) ?? 0;
+      if (unitario > 0) {
+        detalle.push({ descripcion: `${l.nombre} · ${l.cantidad} × ${unitario} kg (Odoo)`, kg: Math.round(unitario * l.cantidad * 100) / 100, origen: "odoo" });
+      } else sinPeso.push(l.nombre);
+    }
+    const sinDensidad = [...new Set(sinMedidas.map((l) => l.faltaDensidad).filter((m): m is string => !!m))];
+
     return {
       ok: true,
       pedidoId: pedido.id,
@@ -210,8 +272,11 @@ export async function prepararGuia(codigo: string): Promise<PreparacionGuia | Fa
       almacenEntregaId: almacenEntrega?.id ?? null,
       faltantes,
       errorStock: odoo.stockDescontado ? null : odoo.errorStock,
-      pesoSugerido: pesoSugerido(movimientos),
-      sinPeso: movimientos.filter((m) => m.pesoUnitario <= 0).map((m) => m.producto),
+      pesoSugerido: Math.round(detalle.reduce((t, d) => t + d.kg, 0) * 100) / 100,
+      detallePeso: detalle,
+      sinPeso,
+      sinDensidad,
+      transporteAnterior,
       referencia: referenciaDeComprobante(odoo.facturaNombre),
       nota: notaDeGuia(pedido.envio),
       hoy: hoyEnLima(),
