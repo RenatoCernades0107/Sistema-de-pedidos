@@ -43,44 +43,44 @@ update public.pt_tipos t
 -- modelo 3D) y sus medidas, espesores, colores, opciones, materiales y
 -- segmentos. No hace nada si el destino ya existe.
 
-create function pg_temp.pt_copiar_producto(origen text, destino text, tipo text, nombre text)
+create function pg_temp.pt_copiar_producto(p_origen text, p_destino text, p_tipo text, p_nombre text)
 returns void
 language plpgsql
 as $$
 begin
-  if exists (select 1 from public.pt_productos where codigo = destino) then
+  if exists (select 1 from public.pt_productos where codigo = p_destino) then
     return;
   end if;
   insert into public.pt_productos (
     codigo, codigo_original, tipo, nombre, usos, a_medida, contacto_alimentario, imagen_url, notas,
     geometria, activo, plantilla_cad, parametros_cad
   )
-  select destino, p.codigo, tipo, nombre, p.usos, p.a_medida, p.contacto_alimentario, p.imagen_url, p.notas,
+  select p_destino, p.codigo, p_tipo, p_nombre, p.usos, p.a_medida, p.contacto_alimentario, p.imagen_url, p.notas,
          p.geometria, true, p.plantilla_cad, p.parametros_cad
     from public.pt_productos p
-   where p.codigo = origen;
+   where p.codigo = p_origen;
 
   insert into public.pt_medidas (
     producto, orden, medida_1_cm, medida_2_cm, medida_3_cm, diametro_cm, altura_cm, altura_max_cm, formato, estimado, nota
   )
-  select destino, orden, medida_1_cm, medida_2_cm, medida_3_cm, diametro_cm, altura_cm, altura_max_cm, formato, estimado, nota
-    from public.pt_medidas where producto = origen;
+  select p_destino, orden, medida_1_cm, medida_2_cm, medida_3_cm, diametro_cm, altura_cm, altura_max_cm, formato, estimado, nota
+    from public.pt_medidas where producto = p_origen;
 
   insert into public.pt_espesores (producto, orden, espesor_min_mm, espesor_max_mm, aplicacion, material, estimado, nota)
-  select destino, orden, espesor_min_mm, espesor_max_mm, aplicacion, material, estimado, nota
-    from public.pt_espesores where producto = origen;
+  select p_destino, orden, espesor_min_mm, espesor_max_mm, aplicacion, material, estimado, nota
+    from public.pt_espesores where producto = p_origen;
 
   insert into public.pt_producto_color (producto, color_id)
-  select destino, color_id from public.pt_producto_color where producto = origen;
+  select p_destino, color_id from public.pt_producto_color where producto = p_origen;
 
   insert into public.pt_producto_opcion (producto, opcion_id, opcional, detalle)
-  select destino, opcion_id, opcional, detalle from public.pt_producto_opcion where producto = origen;
+  select p_destino, opcion_id, opcional, detalle from public.pt_producto_opcion where producto = p_origen;
 
   insert into public.pt_producto_material (producto, material_id, componente, opcional, especificacion)
-  select destino, material_id, componente, opcional, especificacion from public.pt_producto_material where producto = origen;
+  select p_destino, material_id, componente, opcional, especificacion from public.pt_producto_material where producto = p_origen;
 
   insert into public.pt_producto_segmento (producto, segmento_id)
-  select destino, segmento_id from public.pt_producto_segmento where producto = origen;
+  select p_destino, segmento_id from public.pt_producto_segmento where producto = p_origen;
 end;
 $$;
 
