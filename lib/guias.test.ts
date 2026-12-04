@@ -6,8 +6,9 @@ import {
   camposDeReferencia,
   estadoSunatDe,
   notaDeGuia,
+  kgDePlancha,
   opcionDeSeleccion,
-  pesoBruto,
+  pesoDeLineas,
   referenciaDeComprobante,
   type MetaCampo,
 } from "./guias";
@@ -55,6 +56,16 @@ describe("camposDeGuia", () => {
       modoTransporte: "x_modo",
       referencias: "x_referencias",
     });
+  });
+
+  it("reconoce la fecha de entrega de bienes al transportista aparte de la de traslado", () => {
+    const meta = {
+      ...META,
+      x_fecha_entrega: { type: "date", string: "Fecha de entrega de bienes al transportista" },
+    };
+    const c = camposDeGuia(meta);
+    expect(c.fechaEntregaTransportista).toBe("x_fecha_entrega");
+    expect(c.fechaTraslado).toBe("x_fecha_traslado");
   });
 
   it("respeta el nombre técnico fijado en la configuración", () => {
@@ -140,10 +151,6 @@ describe("datos de la guía", () => {
     ).toBe("AGENCIA SHALOM - Destino : CUSCO");
   });
 
-  it("suma el peso por cantidad", () => {
-    expect(pesoBruto([{ cantidad: 2, pesoUnitario: 12.5 }, { cantidad: 1, pesoUnitario: 1.004 }, { cantidad: 3, pesoUnitario: 0 }])).toBe(26);
-  });
-
   it("elige la opción de una selección por su etiqueta", () => {
     expect(opcionDeSeleccion(META.x_modalidad.selection, "VENTA")).toBe("01");
     expect(opcionDeSeleccion(META.x_modo.selection, "Transporte privado")).toBe("02");
@@ -156,5 +163,73 @@ describe("datos de la guía", () => {
     expect(estadoSunatDe("Rechazado", true)).toBe("rechazada");
     expect(estadoSunatDe(null, true)).toBe("pendiente");
     expect(estadoSunatDe("Aceptado", false)).toBe("sin_guia");
+  });
+});
+
+describe("peso: espesor × ancho × largo × densidad", () => {
+  it("una plancha de acrílico de 3 mm de 122×244 cm pesa ~10.6 kg", () => {
+    expect(Math.round(kgDePlancha(3, 122, 244, 1.19) * 100) / 100).toBe(10.63);
+  });
+
+  const catalogo = [
+    { material: "Acrílico ECO", espesorMm: 3, formatos: [{ id: "f", codigo: "ACR-3", anchoCm: 122, largoCm: 244, porVerificar: false, nota: null, activo: true }] },
+  ];
+  const densidades = { "Acrílico ECO": 1.19 };
+  const corte = (material: string) => ({
+    version: 1 as const,
+    grupoId: "g",
+    material,
+    color: "Cristal",
+    espesorMm: 5,
+    piezas: [
+      { ancho: 50, alto: 40, cantidad: 4 },
+      { ancho: 10, alto: 10, cantidad: 0 },
+    ],
+  });
+
+  it("pesa las piezas de un corte, las planchas enteras por su formato y deja lo demás para Odoo", () => {
+    const r = pesoDeLineas(
+      [
+        { productoId: 1, nombre: "Corte", codigo: "ACR-3", cantidad: 1, corte: corte("Acrílico ECO") as never, terminado: null },
+        { productoId: 2, nombre: "Plancha", codigo: "ACR-3", cantidad: 2, corte: null, terminado: null },
+        { productoId: 3, nombre: "Tornillo", codigo: "TOR", cantidad: 10, corte: null, terminado: null },
+      ],
+      catalogo,
+      densidades,
+    );
+    // 4 × (0.5 cm × 50 × 40 × 1.19 g) = 4.76 kg
+    expect(r.detalle.map((d) => d.kg)).toEqual([4.76, 21.25]);
+    expect(r.sinMedidas).toEqual([{ productoId: 3, nombre: "Tornillo", cantidad: 10 }]);
+  });
+
+  it("avisa del material sin densidad", () => {
+    const r = pesoDeLineas([{ productoId: 1, nombre: "Corte", codigo: null, cantidad: 1, corte: corte("PVC") as never, terminado: null }], catalogo, densidades);
+    expect(r.detalle).toEqual([]);
+    expect(r.sinMedidas[0].faltaDensidad).toBe("PVC");
+  });
+});
+
+describe("campos del transporte", () => {
+  it("separa el RUC y la razón social del transportista del many2one", () => {
+    const c = camposDeGuia({
+      ...META,
+      x_transportista_id: { type: "many2one", string: "Transportista", relation: "res.partner" },
+      x_ruc_transportista: { type: "char", string: "RUC transportista" },
+      x_razon: { type: "char", string: "Razón social transportista" },
+      x_conductor_id: { type: "many2one", string: "Conductor", relation: "res.partner" },
+      x_dni_conductor: { type: "char", string: "DNI conductor" },
+      x_licencia: { type: "char", string: "Licencia de conducir" },
+      x_placa: { type: "char", string: "Placa" },
+    });
+    expect(c).toMatchObject({
+      transportista: "x_transportista_id",
+      transportistaRuc: "x_ruc_transportista",
+      transportistaRazon: "x_razon",
+      conductor: "x_conductor_id",
+      conductorDoc: "x_dni_conductor",
+      licencia: "x_licencia",
+      placa: "x_placa",
+      vehiculoM1: "x_m1",
+    });
   });
 });

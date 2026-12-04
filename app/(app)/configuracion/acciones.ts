@@ -560,3 +560,25 @@ export async function guardarConfigEmpresa(entrada: unknown): Promise<Resultado>
   refresh();
   return { ok: true };
 }
+
+/* ── Densidad de cada material (peso de la guía de remisión) ─────────────── */
+
+const esquemaDensidad = z.object({
+  material: z.string().trim().min(1).max(120),
+  densidad: z.coerce.number("Escribe la densidad en g/cm³").positive("La densidad tiene que ser mayor que cero").max(24),
+});
+
+export async function guardarDensidad(entrada: unknown): Promise<Resultado> {
+  await exigirAdmin();
+  const datos = esquemaDensidad.safeParse(entrada);
+  if (!datos.success) return falloDeEsquema(datos.error);
+
+  const supabase = await clienteServidor();
+  const { error } = await supabase
+    .from("densidades_material")
+    .upsert({ material: datos.data.material, densidad_g_cm3: datos.data.densidad }, { onConflict: "material" });
+  if (error) return fallo(mensajeDeError(error));
+
+  refresh();
+  return { ok: true };
+}

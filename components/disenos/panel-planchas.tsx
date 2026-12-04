@@ -60,7 +60,7 @@ function DibujoPlancha({
       viewBox={`${-trazo} ${-trazo} ${W + 2 * trazo} ${H + 2 * trazo}`}
       role="img"
       aria-label={titulo}
-      className="block h-auto w-full"
+      className="block max-h-[var(--alto-plancha,48dvh)] w-full"
     >
       <title>{titulo}</title>
       <rect x={0} y={0} width={W} height={H} className="fill-muted stroke-border" strokeWidth={trazo} />
@@ -147,23 +147,8 @@ function DibujoPlancha({
 }
 
 /** Elegir la plancha del catálogo y ver cómo se acomodan las piezas en ella. */
-export function PanelPlanchas() {
-  const {
-    catalogo,
-    material,
-    grupo,
-    elegirMaterial,
-    gruposPlanchas,
-    problemasMaterial,
-    avisosMaterial,
-    parametros,
-    resultado,
-    cargando,
-    piezaActiva,
-    setPiezaActiva,
-    unidades,
-  } = useDiseno();
-
+export function MaterialBase() {
+  const { catalogo, material, grupo, elegirMaterial, parametros, cargando } = useDiseno();
   const materiales = useMemo(() => unicos(catalogo.map((g) => g.material)), [catalogo]);
   const elegidoMaterial = grupo?.material ?? null;
   const colores = useMemo(
@@ -175,20 +160,6 @@ export function PanelPlanchas() {
     () => catalogo.filter((g) => g.material === elegidoMaterial && colorDe(g) === elegidoColor),
     [catalogo, elegidoMaterial, elegidoColor],
   );
-  const nombres = useMemo(
-    () => new Map((resultado?.piezas ?? []).map((p) => [p.id, p.nombre])),
-    [resultado],
-  );
-  const contornos = useMemo(
-    () =>
-      new Map(
-        (resultado?.piezas ?? []).flatMap((p) =>
-          p.contorno ? [[p.id, { contorno: p.contorno, dobleces: p.dobleces || undefined }] as const] : [],
-        ),
-      ),
-    [resultado],
-  );
-
   if (catalogo.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
@@ -213,7 +184,7 @@ export function PanelPlanchas() {
     !espesores.some((g) => g.espesorMm === espesorParametro)
       ? `No hay ${elegidoMaterial} ${elegidoColor?.toLowerCase()} de ${espesorTexto(espesorParametro)}: elige uno de ${espesores.map((g) => espesorTexto(g.espesorMm)).join(", ")}.`
       : null;
-  const problemas = [...(sinEspesorEnCatalogo ? [sinEspesorEnCatalogo] : []), ...problemasMaterial];
+
 
   return (
     <div className="flex flex-col gap-4">
@@ -272,6 +243,34 @@ export function PanelPlanchas() {
         </p>
       )}
 
+      {sinEspesorEnCatalogo && <p className="text-sm text-destructive">{sinEspesorEnCatalogo}</p>}
+    </div>
+  );
+}
+
+export function PanelPlanchas() {
+  const { resultado, gruposPlanchas, problemasMaterial: problemas, avisosMaterial, piezaActiva, setPiezaActiva, unidades } = useDiseno();
+  const [pagina, setPagina] = useState(0);
+  const hojas = gruposPlanchas.flatMap(g => (g.acomodo?.planchas ?? []).map((p,i) => ({ g,p,i })));
+  const paginas = Math.ceil(hojas.length / 4);
+  const actual = Math.min(pagina, Math.max(0, paginas - 1));
+  const nombres = useMemo(
+    () => new Map((resultado?.piezas ?? []).map((p) => [p.id, p.nombre])),
+    [resultado],
+  );
+  const contornos = useMemo(
+    () =>
+      new Map(
+        (resultado?.piezas ?? []).flatMap((p) =>
+          p.contorno ? [[p.id, { contorno: p.contorno, dobleces: p.dobleces || undefined }] as const] : [],
+        ),
+      ),
+    [resultado],
+  );
+
+  return (
+    <div className="@container mx-auto flex w-full max-w-6xl flex-col gap-4">
+      {!hojas.length && <p className="text-muted-foreground text-sm">Revisa el material de las piezas para obtener el acomodo.</p>}
       {problemas.length > 0 && (
         <ul role="alert" className="border-destructive/30 bg-destructive/5 flex flex-col gap-1 rounded-lg border px-3 py-2 text-sm">
           {problemas.map((p) => (
@@ -303,23 +302,45 @@ export function PanelPlanchas() {
           {n(gruposPlanchas.reduce((s, g) => s + g.copias, 0))} piezas), la cantidad del pie. El DXF baja el lote completo.
         </p>
       )}
-      {gruposPlanchas.length > 1 && (
-        <p className="text-muted-foreground text-sm">
-          Las piezas van en {gruposPlanchas.length} tipos de plancha: algunas copias tienen otro espesor o material
-          (se cambian tocándolas en el visor).
-        </p>
-      )}
+      <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
       {gruposPlanchas.map((g) => (
         <SeccionGrupo
           key={g.clave}
           grupo={g}
           varios={gruposPlanchas.length > 1}
-          nombres={nombres}
-          contornos={contornos}
-          piezaActiva={piezaActiva}
-          alCambiarPieza={setPiezaActiva}
         />
       ))}
+      </div>
+      <ul className={cn("grid gap-3", hojas.length > 1 && "@min-[42rem]:grid-cols-2", hojas.length > 2 && "@min-[42rem]:[--alto-plancha:28dvh]")}>
+        {hojas.slice(actual * 4, actual * 4 + 4).map(({g, p, i}) => (
+          <li key={g.clave + ":" + i} className="bg-card rounded-lg border p-2">
+            <p className="text-muted-foreground mb-2 flex flex-wrap justify-between gap-1 text-xs tabular-nums">
+              <span>
+                {g.etiqueta} · Plancha {i + 1} · {p.piezas.length} {p.piezas.length === 1 ? "pieza" : "piezas"} · uso{" "}
+                {n(p.usoPct, 1)} %
+              </span>
+              {p.mayorRetazo && (
+                <span>
+                  Retazo mayor {n(p.mayorRetazo.anchoMm)}×{n(p.mayorRetazo.altoMm)} mm
+                </span>
+              )}
+            </p>
+            <DibujoPlancha
+              plancha={p}
+              titulo={`${gruposPlanchas.length > 1 ? `${g.etiqueta} · ` : ""}Plancha ${i + 1} de ${g.acomodo!.planchas.length}`}
+              nombres={nombres}
+              contornos={contornos}
+              piezaActiva={piezaActiva}
+              alCambiarPieza={setPiezaActiva}
+            />
+          </li>
+        ))}
+      </ul>
+      {paginas > 1 && <nav aria-label="Páginas de planchas" className="flex items-center justify-center gap-4">
+        <Button variant="outline" disabled={!actual} onClick={() => setPagina(actual - 1)}>Anterior</Button>
+        <span className="text-sm">{actual + 1} de {paginas}</span>
+        <Button variant="outline" disabled={actual + 1 >= paginas} onClick={() => setPagina(actual + 1)}>Siguiente</Button>
+      </nav>}
     </div>
   );
 }
@@ -328,17 +349,9 @@ export function PanelPlanchas() {
 function SeccionGrupo({
   grupo: g,
   varios,
-  nombres,
-  contornos,
-  piezaActiva,
-  alCambiarPieza,
 }: {
   grupo: PlanchasDeGrupo;
   varios: boolean;
-  nombres: Map<string, string>;
-  contornos: Map<string, FormaPieza>;
-  piezaActiva: string | null;
-  alCambiarPieza: (id: string | null) => void;
 }) {
   const { resultado, disenoId, corte, cargando, plantilla } = useDiseno();
   const [bajando, setBajando] = useState(false);
@@ -363,7 +376,7 @@ function SeccionGrupo({
   }
 
   return (
-    <section className="flex flex-col gap-3" aria-label={g.etiqueta}>
+    <section className="rounded-xl border bg-card p-3 space-y-3" aria-label={g.etiqueta}>
       {varios && (
         <header className="flex flex-wrap items-center gap-2 border-t pt-3">
           <h3 className="min-w-0 flex-1 text-sm font-medium">
@@ -385,54 +398,19 @@ function SeccionGrupo({
           </Button>
         </header>
       )}
-      <dl className="grid grid-cols-3 gap-2 text-sm">
-        <div className="bg-card rounded-lg border px-3 py-2">
-          <dt className="text-muted-foreground text-xs">Planchas</dt>
-          <dd className="font-medium tabular-nums">
-            {acomodo.planchas.length} · {n(acomodo.anchoMm / 10, 1)}×{n(acomodo.altoMm / 10, 1)} cm
-          </dd>
-        </div>
-        <div className="bg-card rounded-lg border px-3 py-2">
-          <dt className="text-muted-foreground text-xs">Área de piezas</dt>
-          <dd className="font-medium tabular-nums">{n(acomodo.areaPiezasMm2 / 1e6, 3)} m²</dd>
-        </div>
-        <div className="bg-card rounded-lg border px-3 py-2">
-          <dt className="text-muted-foreground text-xs">Merma</dt>
-          <dd className="font-medium tabular-nums">{n(acomodo.mermaPct, 1)} %</dd>
-        </div>
-      </dl>
-      <OpcionesFormato grupo={g} />
+      {g.alternativas.length > 1 ? (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">Formato de plancha · {n(acomodo.anchoMm / 10, 1)} × {n(acomodo.altoMm / 10, 1)} cm</summary>
+          <div className="mt-3"><OpcionesFormato grupo={g} /></div>
+        </details>
+      ) : <p className="text-sm">Formato de plancha · {n(acomodo.anchoMm / 10, 1)} × {n(acomodo.altoMm / 10, 1)} cm</p>}
       {acomodo.noCaben.length > 0 && (
         <p className="text-destructive text-sm">
           {acomodo.noCaben.length === 1 ? "1 pieza no entra" : `${acomodo.noCaben.length} piezas no entran`} en la
           plancha.
         </p>
       )}
-      <ul className="flex flex-col gap-3">
-        {acomodo.planchas.map((p, i) => (
-          <li key={i} className="bg-card rounded-lg border p-2">
-            <p className="text-muted-foreground mb-1.5 flex justify-between text-xs tabular-nums">
-              <span>
-                Plancha {i + 1} · {p.piezas.length} {p.piezas.length === 1 ? "pieza" : "piezas"} · uso{" "}
-                {n(p.usoPct, 1)} %
-              </span>
-              {p.mayorRetazo && (
-                <span>
-                  Retazo mayor {n(p.mayorRetazo.anchoMm)}×{n(p.mayorRetazo.altoMm)} mm
-                </span>
-              )}
-            </p>
-            <DibujoPlancha
-              plancha={p}
-              titulo={`${varios ? `${g.etiqueta} · ` : ""}Plancha ${i + 1} de ${acomodo.planchas.length}`}
-              nombres={nombres}
-              contornos={contornos}
-              piezaActiva={piezaActiva}
-              alCambiarPieza={alCambiarPieza}
-            />
-          </li>
-        ))}
-      </ul>
+
     </section>
   );
 }

@@ -46,7 +46,7 @@ export function useBloqueoDiseno(): string | null {
   return !resultado
     ? "Elige un modelo o descríbelo en el chat."
     : !grupo || gruposPlanchas.length === 0
-      ? "Elige el material en Planchas."
+      ? "Elige el material en Piezas."
       : sinAprobar
         ? "Un diseño personalizado necesita la aprobación de Administración."
         : errores
@@ -80,7 +80,7 @@ export function PanelCosto({
         </p>
       ) : !grupo || sinMaterial ? (
         <p className="text-muted-foreground text-sm">
-          Elige el material en Planchas para ver el costo.
+          Elige el material en Piezas para ver el costo.
         </p>
       ) : !costo ? (
         <p className="text-muted-foreground text-sm">

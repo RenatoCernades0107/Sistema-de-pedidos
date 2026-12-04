@@ -10,6 +10,7 @@ import {
   comprobarCodigosEnOdoo,
   crearGrupoPlancha,
   guardarFormatoPlancha,
+  guardarDensidad,
 } from "@/app/(app)/configuracion/acciones";
 import { compactar } from "@/lib/busqueda-inteligente";
 import {
@@ -49,7 +50,16 @@ const TODOS = "todos";
  * con qué código están en Odoo. De aquí sale la sugerencia de formato al
  * cotizar un corte.
  */
-export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlancha[]; odooConectado: boolean }) {
+export function CatalogoPlanchas({
+  grupos,
+  odooConectado,
+  densidades = {},
+}: {
+  grupos: GrupoPlancha[];
+  odooConectado: boolean;
+  /** g/cm³ por material: el peso de la guía de remisión. */
+  densidades?: Record<string, number>;
+}) {
   const router = useRouter();
   const [material, setMaterial] = useState(TODOS);
   const [texto, setTexto] = useState("");
@@ -179,6 +189,7 @@ export function CatalogoPlanchas({ grupos, odooConectado }: { grupos: GrupoPlanc
               <span className="text-muted-foreground text-xs">
                 {lista.length} {lista.length === 1 ? "combinación" : "combinaciones"}
               </span>
+              <CampoDensidad material={nombre} densidad={densidades[nombre] ?? null} />
             </header>
 
             <div className="overflow-x-auto">
@@ -554,5 +565,46 @@ function MarcarTodos({
       disabled={disabled}
       onCheckedChange={() => alCambiar(lista, campo, !todas)}
     />
+  );
+}
+
+/**
+ * La densidad del material (g/cm³): con ella se calcula el peso bruto de la guía
+ * de remisión (espesor × ancho × largo × densidad). Se guarda al salir del campo.
+ */
+function CampoDensidad({ material, densidad }: { material: string; densidad: number | null }) {
+  const router = useRouter();
+  const [valor, setValor] = useState(densidad === null ? "" : String(densidad));
+  const [guardando, iniciar] = useTransition();
+  const guardar = () => {
+    const n = Number(valor.replace(",", "."));
+    if (!valor.trim() || n === densidad) return;
+    iniciar(async () => {
+      const r = await guardarDensidad({ material, densidad: n });
+      if (r.ok) {
+        toast.success(`Densidad de ${material}: ${n} g/cm³`);
+        router.refresh();
+      } else {
+        toast.error("No se guardó la densidad", { description: r.error });
+        setValor(densidad === null ? "" : String(densidad));
+      }
+    });
+  };
+  return (
+    <label className="text-muted-foreground ml-auto flex items-center gap-1.5 text-xs" title="Para el peso de la guía de remisión">
+      Densidad
+      <Input
+        inputMode="decimal"
+        value={valor}
+        onChange={(e) => setValor(e.target.value)}
+        onBlur={guardar}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+        disabled={guardando}
+        placeholder="1.19"
+        aria-label={`Densidad de ${material} en g/cm³`}
+        className={cn("h-7 w-16 text-right text-xs", densidad === null && "border-st-observado")}
+      />
+      g/cm³
+    </label>
   );
 }

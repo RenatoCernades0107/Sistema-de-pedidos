@@ -40,12 +40,27 @@ export type ClaveCampoGuia =
   | "notaSunat"
   | "fechaEmision"
   | "fechaTraslado"
+  | "fechaEntregaTransportista"
   | "modalidad"
   | "programada"
   | "pesoBruto"
   | "vehiculoM1"
   | "modoTransporte"
-  | "referencias";
+  | "referencias"
+  // Transporte público: la empresa de transporte.
+  | "transportistaRuc"
+  | "transportistaRazon"
+  | "registroMtc"
+  | "transportista"
+  // Transporte privado: quién maneja y en qué vehículo.
+  | "conductorDoc"
+  | "conductorTipoDoc"
+  | "conductorNombres"
+  | "conductorApellidos"
+  | "licencia"
+  | "conductor"
+  | "placa"
+  | "vehiculo";
 
 /** Cómo se reconoce cada campo: su etiqueta y, si hace falta, su tipo. */
 const RECONOCER: Record<ClaveCampoGuia, { etiqueta: RegExp; tipos?: string[]; noTipos?: string[] }> = {
@@ -57,12 +72,27 @@ const RECONOCER: Record<ClaveCampoGuia, { etiqueta: RegExp; tipos?: string[]; no
   notaSunat: { etiqueta: /sunat nota|nota sunat/ },
   fechaEmision: { etiqueta: /fecha (de )?emision/, tipos: ["date", "datetime"] },
   fechaTraslado: { etiqueta: /fecha (de )?(inicio (de )?)?traslado/, tipos: ["date", "datetime"] },
+  // SUNAT la pide aparte de la de traslado: «Fecha de entrega de bienes al transportista».
+  fechaEntregaTransportista: { etiqueta: /fecha.*entrega.*(bienes|transportista)/, tipos: ["date", "datetime"] },
   modalidad: { etiqueta: /modalidad|motivo (del )?traslado/, tipos: ["selection", "many2one", "char"] },
   programada: { etiqueta: /transferencia programada|traslado programado/, tipos: ["boolean"] },
   pesoBruto: { etiqueta: /peso bruto/, tipos: ["float", "monetary", "integer"] },
   vehiculoM1: { etiqueta: /m1/, tipos: ["boolean"] },
   modoTransporte: { etiqueta: /modo (de )?transporte|modalidad (de )?transporte/, tipos: ["selection", "many2one", "char"] },
   referencias: { etiqueta: /documento.*referencia|referencia/, tipos: ["one2many", "many2many"] },
+  // Los de texto antes que los many2one genéricos: "RUC transportista" no es el transportista.
+  transportistaRuc: { etiqueta: /(ruc|documento|nro|numero).*(transportista|empresa de transporte)|transportista.*(ruc|documento)/, tipos: ["char"] },
+  transportistaRazon: { etiqueta: /(razon social|nombre|denominacion).*(transportista|empresa de transporte)|transportista.*(razon social|nombre)/, tipos: ["char"] },
+  registroMtc: { etiqueta: /mtc/, tipos: ["char"] },
+  transportista: { etiqueta: /transportista|empresa de transporte/, tipos: ["many2one"] },
+  conductorTipoDoc: { etiqueta: /tipo.*documento.*(conductor|chofer)/, tipos: ["selection", "many2one"] },
+  conductorDoc: { etiqueta: /(dni|documento|nro|numero).*(conductor|chofer)|(conductor|chofer).*(dni|documento)/, tipos: ["char"] },
+  conductorNombres: { etiqueta: /nombres?.*(conductor|chofer)|(conductor|chofer).*nombres?/, tipos: ["char"] },
+  conductorApellidos: { etiqueta: /apellidos?/, tipos: ["char"] },
+  licencia: { etiqueta: /licencia/, tipos: ["char"] },
+  conductor: { etiqueta: /conductor|chofer/, tipos: ["many2one"] },
+  placa: { etiqueta: /placa/, tipos: ["char"] },
+  vehiculo: { etiqueta: /vehiculo/, tipos: ["many2one"] },
 };
 
 /**
@@ -197,12 +227,6 @@ export function notaDeGuia(envio: Pick<
   return [partes.join(" - "), recoge].filter(Boolean).join(" ");
 }
 
-/** El peso bruto sugerido, en kg con dos decimales. */
-export function pesoBruto(movimientos: { cantidad: number; pesoUnitario: number }[]): number {
-  const total = movimientos.reduce((t, m) => t + Math.max(0, m.cantidad) * Math.max(0, m.pesoUnitario), 0);
-  return Math.round(total * 100) / 100;
-}
-
 /** Los estados de la guía en SUNAT, como se muestran. */
 export type EstadoSunat = "sin_guia" | "pendiente" | "aceptada" | "rechazada" | "desconocido";
 
@@ -215,4 +239,97 @@ export function estadoSunatDe(valor: string | null | undefined, hayGuia: boolean
   if (/rechaz|reject|error|anulad|baja|cancel/.test(v)) return "rechazada";
   if (/pend|enviar|borrador|draft|proceso|to send|sent/.test(v)) return "pendiente";
   return "desconocido";
+}
+
+/* ── El peso por material ─────────────────────────────────────────────────── */
+
+/** g/cm³ por material ("Acrílico ECO" → 1.19). */
+export type Densidades = Record<string, number>;
+
+export interface PesoDeLinea {
+  /** "Acrílico ECO · 3 mm · 10 piezas (60×80 cm)". */
+  descripcion: string;
+  kg: number;
+  /** De dónde salió: por medidas y densidad, o del peso del producto en Odoo. */
+  origen: "medidas" | "odoo";
+}
+
+/** Lo que no se pudo calcular por medidas: se pesa con Odoo. */
+export interface LineaSinMedidas {
+  productoId: number;
+  nombre: string;
+  cantidad: number;
+  /** Si es una plancha o un corte cuyo material no tiene densidad. */
+  faltaDensidad?: string;
+}
+
+type LineaParaPeso = Pick<import("./pedido-lineas").LineaDePedido, "productoId" | "nombre" | "codigo" | "cantidad" | "corte" | "terminado">;
+type GrupoParaPeso = Pick<import("./cortes/catalogo").GrupoPlancha, "material" | "espesorMm" | "formatos">;
+
+const redondearKg = (x: number) => Math.round(x * 100) / 100;
+const num = (x: number) => String(+x.toFixed(2));
+
+/** espesor (mm → cm) × ancho × largo (cm) × densidad (g/cm³) = gramos; en kg. */
+export const kgDePlancha = (espesorMm: number, anchoCm: number, largoCm: number, densidad: number) =>
+  ((espesorMm / 10) * anchoCm * largoCm * densidad) / 1000;
+
+const densidadDe = (densidades: Densidades, material: string) => {
+  const exacta = densidades[material];
+  if (exacta) return exacta;
+  const clave = Object.keys(densidades).find((m) => normalizar(m) === normalizar(material));
+  return clave ? densidades[clave] : null;
+};
+
+/**
+ * El peso de lo que sale en el pedido: espesor × ancho × largo × densidad del
+ * material. En un corte, de las piezas que se entregan (una pieza con forma se
+ * pesa por la caja que la envuelve); en una plancha entera, por su formato. Lo
+ * demás (accesorios, terminados) o un material sin densidad, se pesa en Odoo.
+ */
+export function pesoDeLineas(
+  lineas: LineaParaPeso[],
+  catalogo: GrupoParaPeso[],
+  densidades: Densidades,
+): { detalle: PesoDeLinea[]; sinMedidas: LineaSinMedidas[] } {
+  const porCodigo = new Map<string, { grupo: GrupoParaPeso; anchoCm: number; largoCm: number }>();
+  for (const g of catalogo) for (const f of g.formatos) porCodigo.set(f.codigo, { grupo: g, anchoCm: f.anchoCm, largoCm: f.largoCm });
+
+  const detalle: PesoDeLinea[] = [];
+  const sinMedidas: LineaSinMedidas[] = [];
+  for (const l of lineas) {
+    if (l.corte) {
+      const c = l.corte;
+      const densidad = densidadDe(densidades, c.material);
+      const piezas = c.piezas.filter((p) => p.cantidad > 0);
+      if (!densidad || piezas.length === 0) {
+        sinMedidas.push({ productoId: l.productoId, nombre: l.nombre, cantidad: l.cantidad, faltaDensidad: densidad ? undefined : c.material });
+        continue;
+      }
+      const kg = piezas.reduce((t, p) => t + Math.floor(p.cantidad) * kgDePlancha(c.espesorMm, p.ancho, p.alto, densidad), 0);
+      const n = piezas.reduce((t, p) => t + Math.floor(p.cantidad), 0);
+      detalle.push({
+        descripcion: `${c.material} ${num(c.espesorMm)} mm · ${n} ${n === 1 ? "pieza" : "piezas"} cortadas`,
+        kg: redondearKg(kg),
+        origen: "medidas",
+      });
+      continue;
+    }
+    const plancha = !l.terminado && l.codigo ? porCodigo.get(l.codigo) : undefined;
+    if (plancha) {
+      const densidad = densidadDe(densidades, plancha.grupo.material);
+      if (!densidad) {
+        sinMedidas.push({ productoId: l.productoId, nombre: l.nombre, cantidad: l.cantidad, faltaDensidad: plancha.grupo.material });
+        continue;
+      }
+      const kg = l.cantidad * kgDePlancha(plancha.grupo.espesorMm, plancha.anchoCm, plancha.largoCm, densidad);
+      detalle.push({
+        descripcion: `${plancha.grupo.material} ${num(plancha.grupo.espesorMm)} mm · ${num(l.cantidad)} × ${num(plancha.anchoCm)}×${num(plancha.largoCm)} cm`,
+        kg: redondearKg(kg),
+        origen: "medidas",
+      });
+      continue;
+    }
+    sinMedidas.push({ productoId: l.productoId, nombre: l.nombre, cantidad: l.cantidad });
+  }
+  return { detalle, sinMedidas };
 }
