@@ -58,6 +58,16 @@ describe("camposDeGuia", () => {
     });
   });
 
+  it("reconoce la fecha de entrega de bienes al transportista aparte de la de traslado", () => {
+    const meta = {
+      ...META,
+      x_fecha_entrega: { type: "date", string: "Fecha de entrega de bienes al transportista" },
+    };
+    const c = camposDeGuia(meta);
+    expect(c.fechaEntregaTransportista).toBe("x_fecha_entrega");
+    expect(c.fechaTraslado).toBe("x_fecha_traslado");
+  });
+
   it("respeta el nombre técnico fijado en la configuración", () => {
     const meta = { ...META, otro_peso: { type: "float", string: "Peso (kg)" } };
     expect(camposDeGuia(meta, { pesoBruto: "otro_peso" }).pesoBruto).toBe("otro_peso");
