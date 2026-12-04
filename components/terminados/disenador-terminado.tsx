@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Box, ChevronLeft, ChevronRight, CircleAlert, FolderOpen, ImagePlus, Info, Loader2, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, MessageSquare, LayoutGrid, Box, ChevronLeft, ChevronRight, CircleAlert, FolderOpen, ImagePlus, Info, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   abrirDiseno,
@@ -190,6 +190,21 @@ function Contenido({
   alAgregar: (terminado: TerminadoDeDiseno) => void;
 }) {
   const { plantilla, plantillas, resultado, versionVigente, material } = useDiseno();
+  const [modo, setModo] = useState<"inicio" | "catalogo" | "chat" | "plantilla">(() => {
+    if (nuevo && !linea && !retomado) return "inicio";
+    try {
+      const anterior = localStorage.getItem(`plexi:modo-diseno:${disenoId}`);
+      if (anterior === "chat" || anterior === "plantilla") return anterior;
+    } catch { /* El almacenamiento del navegador es opcional. */ }
+    return productoCodigo ? "plantilla" : "chat";
+  });
+  useEffect(() => {
+    if (modo !== "plantilla" && modo !== "chat") return;
+    try {
+      localStorage.setItem(`plexi:modo-diseno:${disenoId}`, modo);
+    } catch { /* El editor también funciona con el almacenamiento bloqueado. */ }
+  }, [disenoId, modo]);
+  const [regresoCatalogo, setRegresoCatalogo] = useState<"inicio" | "plantilla">("inicio");
   const [confirmando, setConfirmando] = useState(false);
   /* Cómo abrió: si al volver algo cambió (el modelo, el producto del catálogo,
      una versión guardada desde aquí, la cantidad o el precio), se pregunta antes. */
@@ -243,7 +258,37 @@ function Contenido({
 
   return (
     <>
-      <VistaDiseno
+      {modo === "inicio" || modo === "catalogo" ? (
+        <main className="bg-background flex h-dvh flex-col">
+          <header className="bg-header text-header-foreground flex min-h-11 items-center gap-3 px-3">
+            <Button variant="ghost" size="sm" className={BOTON_CABECERA} onClick={modo === "catalogo" ? () => setModo(regresoCatalogo) : cancelar}>
+              <ArrowLeft />{modo === "catalogo" ? "Volver" : "Volver al pedido"}
+            </Button>
+            <strong className="text-sm">Producto terminado</strong>
+          </header>
+          <div className="flex-1 overflow-auto">
+            <div className={cn("mx-auto w-full px-5 py-10 sm:px-8", modo === "inicio" ? "max-w-4xl sm:pt-[14vh]" : "max-w-6xl")}>
+              <h1 className="mb-7 text-3xl font-semibold tracking-tight">{modo === "inicio" ? "¿Cómo quieres empezar?" : "Elige una plantilla"}</h1>
+              {modo === "inicio" ? <div className="grid gap-4 sm:grid-cols-2">
+                {([
+                  ["chat", MessageSquare, "Diseño personalizado", "Describe en el chat la pieza o el producto que necesitas."],
+                  ["catalogo", LayoutGrid, "Plantilla", "Explora los modelos por categoría y ajusta sus medidas."],
+                ] as const).map(([destino, Icono, titulo, detalle]) => (
+                  <button key={destino} type="button" onClick={() => setModo(destino)} className="group bg-card hover:border-primary focus-visible:ring-primary relative flex flex-col items-start rounded-2xl border p-6 text-left shadow-sm transition-colors focus-visible:ring-2 sm:p-8">
+                    <Icono className="text-primary bg-primary/10 mb-7 size-12 rounded-xl p-3" />
+                    <span className="text-xl font-semibold">{titulo}</span>
+                    <span className="text-muted-foreground mt-2 text-sm">{detalle}</span>
+                    <ArrowRight className="text-primary absolute top-7 right-7 size-5 transition-transform group-hover:translate-x-1" />
+                  </button>
+                ))}
+              </div> : <ModeloCatalogo disenoId={disenoId} terminados={terminados} productoCodigo={productoCodigo}
+                alElegir={(codigo) => { setProductoCodigo(codigo); setModo("plantilla"); }} />}
+            </div>
+          </div>
+        </main>
+      ) : <VistaDiseno
+        modo={modo}
+        medidas={modo === "plantilla" && producto && <MedidasProducto producto={producto} />}
         disenoId={disenoId}
         nombreModelo={nombre}
         avisoMotor={datos.avisoMotor}
@@ -267,21 +312,21 @@ function Contenido({
             )}
           </>
         }
-        extra={
-          cliente ? (
+        extra={<>
+          {modo === "plantilla" && (
+            <Button size="sm" variant="ghost" className={BOTON_CABECERA} onClick={() => {
+              setRegresoCatalogo("plantilla");
+              setModo("catalogo");
+            }}>
+              <LayoutGrid /> Cambiar modelo
+            </Button>
+          )}
+          {cliente && (
             <span className="text-header-foreground/85 hidden max-w-64 truncate rounded-full border border-white/30 px-2.5 py-0.5 text-xs md:inline">
               Pedido de {cliente}
             </span>
-          ) : null
-        }
-        modelo={
-          <ModeloCatalogo
-            disenoId={disenoId}
-            terminados={terminados}
-            productoCodigo={producto?.codigo ?? null}
-            alElegir={setProductoCodigo}
-          />
-        }
+          )}
+        </>}
         pie={
           <PieTerminado
             disenoId={disenoId}
@@ -290,14 +335,14 @@ function Contenido({
             producto={producto}
             factor={terminados.tipos.find((t) => t.codigo === producto?.tipo)?.factor ?? 1}
             nombre={nombre}
-            inicial={retomado}
+            inicial={pie ?? retomado}
             alCancelar={cancelar}
             alAgregar={alAgregar}
             alCambiar={setPieCambiado}
             alEscribir={setPie}
           />
         }
-      />
+      />}
 
       <AlertDialog open={confirmando} onOpenChange={setConfirmando}>
         <AlertDialogContent>
@@ -328,6 +373,19 @@ function Contenido({
 /** El valor del selector de tipo que abre los diseños guardados. */
 const MIS_DISENOS = "__mis-disenos__";
 
+async function fotoModelo(plantilla: string, parametros: ParametrosCad, signal?: AbortSignal) {
+  const r = await fetch("/api/cad/generar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plantilla, parametros }),
+    signal,
+  });
+  if (!r.ok) throw new Error(`El motor respondió ${r.status}.`);
+  const resultado = (await r.json()) as ResultadoGeneracion;
+  const { renderizarMiniatura } = await import("@/lib/cad/miniatura");
+  return renderizarMiniatura(resultado.glb_base64);
+}
+
 function ModeloCatalogo({
   disenoId,
   terminados,
@@ -339,7 +397,7 @@ function ModeloCatalogo({
   productoCodigo: string | null;
   alElegir: (codigo: string | null) => void;
 }) {
-  const { plantillas, parametros, plantilla, aplicar, cargando, grupo } = useDiseno();
+  const { plantillas, plantilla, aplicar, cargando, grupo } = useDiseno();
 
   const conModelo = useMemo(() => {
     const codigos = new Set(plantillas.map((p) => p.codigo));
@@ -375,6 +433,36 @@ function ModeloCatalogo({
   // Las fotos que se van sacando aquí, por código, para verlas sin recargar.
   const [fotos, setFotos] = useState<Record<string, string>>({});
   const fotoDe = (p: ProductoEstandar) => fotos[p.codigo] ?? p.miniatura;
+  const [previas, setPrevias] = useState<Record<string, string>>({});
+  const pendientesVisibles = JSON.stringify(delTipo.flatMap(p =>
+    !fotoDe(p) && p.plantillaCad ? [{
+      codigo: p.codigo, plantilla: p.plantillaCad, parametros: parametrosIniciales({ ...p, plantillaCad: p.plantillaCad }),
+    }] : [],
+  ));
+  useEffect(() => {
+    const abortar = new AbortController();
+    const urls: string[] = [];
+    const pendientes = JSON.parse(pendientesVisibles) as { codigo: string; plantilla: string; parametros: ParametrosCad }[];
+    async function cargar() {
+      setPrevias({});
+      for (const p of pendientes) {
+        try {
+          const blob = await fotoModelo(p.plantilla, p.parametros, abortar.signal);
+          if (abortar.signal.aborted) return;
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+          setPrevias(anteriores => ({ ...anteriores, [p.codigo]: url }));
+        } catch {
+          if (abortar.signal.aborted) return;
+        }
+      }
+    }
+    void cargar();
+    return () => {
+      abortar.abort();
+      urls.forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [pendientesVisibles]);
   const sinFoto = conModelo.filter((p) => !fotoDe(p));
   const [fotografiando, setFotografiando] = useState<{ hechas: number; total: number } | null>(null);
 
@@ -386,21 +474,14 @@ function ModeloCatalogo({
   const generarFotos = async () => {
     const pendientes = sinFoto;
     setFotografiando({ hechas: 0, total: pendientes.length });
-    const { renderizarMiniatura } = await import("@/lib/cad/miniatura");
     let fallidas = 0;
     for (const [i, p] of pendientes.entries()) {
       try {
         const plantillaCad = p.plantillaCad!;
-        const r = await fetch("/api/cad/generar", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plantilla: plantillaCad, parametros: parametrosIniciales({ ...p, plantillaCad }) }),
-        });
-        if (!r.ok) throw new Error(`El motor respondió ${r.status}.`);
-        const resultado = (await r.json()) as ResultadoGeneracion;
+        const blob = await fotoModelo(plantillaCad, parametrosIniciales({ ...p, plantillaCad }));
         const form = new FormData();
         form.set("codigo", p.codigo);
-        form.set("archivo", await renderizarMiniatura(resultado.glb_base64), "miniatura.png");
+        form.set("archivo", blob, "miniatura.png");
         const url = await guardarMiniaturaProducto(form);
         setFotos((f) => ({ ...f, [p.codigo]: url }));
       } catch (e) {
@@ -414,28 +495,11 @@ function ModeloCatalogo({
     else toast.success("Miniaturas listas.");
   };
 
-  const elegirMedida = (p: ProductoEstandar, m: MedidaEstandar) => {
-    if (!p.plantillaCad) return;
-    const base = plantilla === p.plantillaCad ? parametros : valoresPorDefecto(esquemaDe(p.plantillaCad));
-    void aplicar(p.plantillaCad, { ...base, ...medidasAParametrosCad(p.plantillaCad, medidasDeFila(m, p.geometria)) });
-  };
-
-  /** La medida estándar que coincide con los parámetros vigentes, si alguna. */
-  const medidaActual = (p: ProductoEstandar) =>
-    p.plantillaCad === plantilla
-      ? p.medidas.find((m) => {
-          const esperado = medidasAParametrosCad(p.plantillaCad!, medidasDeFila(m, p.geometria));
-          const claves = Object.keys(esperado);
-          return claves.length > 0 && claves.every((k) => Number(parametros[k]) === esperado[k]);
-        })?.id
-      : undefined;
-
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="text-muted-foreground min-w-0 flex-1 text-sm">
-          Elige el modelo y su medida estándar, o parte de uno de tus diseños. Luego lo ajustas en Parámetros o en el
-          chat.
+          Selecciona una categoría para ver sus modelos.
         </p>
         {tipo !== MIS_DISENOS && (sinFoto.length > 0 || fotografiando) && (
           <Button type="button" variant="outline" size="sm" onClick={generarFotos} disabled={fotografiando !== null}>
@@ -505,10 +569,10 @@ function ModeloCatalogo({
                       actual && "border-primary ring-primary/20 ring-2",
                     )}
                   >
-                    <span className="from-muted/40 to-muted grid h-28 place-items-center overflow-hidden bg-gradient-to-b">
-                      {fotoDe(p) ? (
+                    <span className="from-muted/40 to-muted grid h-44 w-full place-items-center overflow-hidden bg-gradient-to-b">
+                      {(fotoDe(p) || previas[p.codigo]) ? (
                         // eslint-disable-next-line @next/next/no-img-element -- PNG chico ya del tamaño justo; no pasa por el optimizador.
-                        <img src={fotoDe(p)!} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
+                        <img src={fotoDe(p) || previas[p.codigo]} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
                       ) : (
                         <Box className={cn("size-8", actual ? "text-primary" : "text-muted-foreground/70")} aria-hidden />
                       )}
@@ -522,7 +586,33 @@ function ModeloCatalogo({
               );
             })}
           </ul>
+        </>
+      )}
+    </div>
+  );
+}
 
+/** "300 × 200 × 150 mm": las medidas principales de la plantilla, si las tiene. */
+function MedidasProducto({ producto: elegido }: { producto: ProductoEstandar }) {
+  const { aplicar, plantilla, parametros, cargando, plantillas } = useDiseno();
+  const esquemaDe = (codigo: string) => plantillas.find(p => p.codigo === codigo)?.esquema;
+  const elegirMedida = (p: ProductoEstandar, m: MedidaEstandar) => {
+    if (!p.plantillaCad) return;
+    const base = plantilla === p.plantillaCad ? parametros : valoresPorDefecto(esquemaDe(p.plantillaCad));
+    void aplicar(p.plantillaCad, { ...base, ...medidasAParametrosCad(p.plantillaCad, medidasDeFila(m, p.geometria)) });
+  };
+
+  /** La medida estándar que coincide con los parámetros vigentes, si alguna. */
+  const medidaActual = (p: ProductoEstandar) =>
+    p.plantillaCad === plantilla
+      ? p.medidas.find((m) => {
+          const esperado = medidasAParametrosCad(p.plantillaCad!, medidasDeFila(m, p.geometria));
+          const claves = Object.keys(esperado);
+          return claves.length > 0 && claves.every((k) => Number(parametros[k]) === esperado[k]);
+        })?.id
+      : undefined;
+
+  return <div className="mb-4">
           {elegido && elegido.plantillaCad === plantilla && elegido.medidas.length > 0 && (
             <div>
               <p className="mb-1.5 text-xs font-medium">Medida estándar</p>
@@ -546,16 +636,12 @@ function ModeloCatalogo({
                   );
                 })}
               </div>
-              <p className="text-muted-foreground mt-1.5 text-xs">¿Otra medida? Cámbiala en Parámetros o pídesela al chat.</p>
+              <p className="text-muted-foreground mt-1.5 text-xs">También puedes introducir tus propias medidas.</p>
             </div>
           )}
-        </>
-      )}
-    </div>
-  );
+  </div>;
 }
 
-/** "300 × 200 × 150 mm": las medidas principales de la plantilla, si las tiene. */
 function resumenMedidas(plantilla: string, parametros: ParametrosCad): string | null {
   const valores = Object.values(MEDIDAS_DE_PLANTILLA[plantilla] ?? {})
     .map((n) => (n ? parametros[n] : undefined))

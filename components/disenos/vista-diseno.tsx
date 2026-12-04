@@ -69,6 +69,8 @@ export function VistaDiseno({
   nombreDiseno,
   extra,
   nombreModelo,
+  modo,
+  medidas,
   avisoMotor,
   modelo,
   pie,
@@ -81,6 +83,8 @@ export function VistaDiseno({
   verCosto = true,
   className,
 }: {
+  modo?: "chat" | "plantilla";
+  medidas?: ReactNode;
   disenoId: string;
   /** El botón de volver de la barra de arriba. */
   volver: ReactNode;
@@ -119,7 +123,7 @@ export function VistaDiseno({
   const resumen = useResumenDiseno();
   const pideHistorial = conHistorial && (abrirHistorial || verVersion !== null);
   // Siempre se arranca conversando (o en el historial, si lo pide la URL): el agente elige el modelo.
-  const [pestana, setPestana] = useState<PestanaDiseno>(pideHistorial ? "historial" : "chat");
+  const [pestana, setPestana] = useState<PestanaDiseno>(pideHistorial ? "historial" : modo === "plantilla" ? "parametros" : "chat");
   const { archivos, archivo, actualizar, abrir, cerrar } = useArchivosConversacion();
   const { ancho, setAncho, estilo } = useAnchoPaneles();
   const [lado, setLado] = useState<"izquierda" | "derecha">("derecha");
@@ -157,16 +161,16 @@ export function VistaDiseno({
   // En celular y tablet el 3D tiene su propia pestaña. En escritorio vuelve al panel lateral.
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 64rem)");
-    const revisar = () => mq.matches && setPestana((p) => (p === "3d" ? "chat" : p));
+    const revisar = () => mq.matches && setPestana((p) => (p === "3d" ? (modo === "plantilla" ? "parametros" : "chat") : p));
     mq.addEventListener("change", revisar);
     return () => mq.removeEventListener("change", revisar);
-  }, []);
+  }, [modo]);
 
   const en3d = pestanaVisible === "3d";
   // Ocultar el 3D (solo en pantallas anchas) deja todo el ancho al chat; el visor sigue montado.
   const [ver3d, setVer3d] = useState(true);
   const mostrar3d = adjunto ? archivoALaIzquierda : ver3d;
-  const panel = "min-h-0 flex-1 overflow-y-auto px-4 py-4 data-[hidden]:hidden";
+  const panel = "mx-auto w-full max-w-6xl min-h-0 flex-1 overflow-y-auto px-4 py-4 data-[hidden]:hidden";
   // La pestaña activa, en el azul de la marca (texto y subrayado).
   const tab = "px-2.5 data-active:text-primary after:bg-primary dark:data-active:text-primary";
 
@@ -216,10 +220,10 @@ export function VistaDiseno({
         >
           <div className="min-w-0 flex-1 overflow-x-auto">
             <TabsList variant="line" className="h-11 gap-1">
-              <TabsTrigger value="chat" className={tab}>
+              {modo !== "plantilla" && (<TabsTrigger value="chat" className={tab}>
                 <MessageSquare aria-hidden className="size-3.5 max-sm:hidden" />
                 Chat
-              </TabsTrigger>
+              </TabsTrigger>)}
               {conArchivos && verArchivos && (
                 <TabsTrigger value="archivos" className={tab}>
                   <FolderOpen aria-hidden className="size-3.5 max-sm:hidden" />
@@ -230,14 +234,14 @@ export function VistaDiseno({
                 <Box aria-hidden className="size-3.5 max-sm:hidden" />
                 3D
               </TabsTrigger>
-              <TabsTrigger value="modelo" className={tab}>
+              {!modo && (<TabsTrigger value="modelo" className={tab}>
                 <LayoutGrid aria-hidden className="size-3.5 max-sm:hidden" />
                 Modelo
-              </TabsTrigger>
-              <TabsTrigger value="parametros" className={tab}>
+              </TabsTrigger>)}
+              {modo !== "chat" && (<TabsTrigger value="parametros" className={tab}>
                 <SlidersHorizontal aria-hidden className="size-3.5 max-sm:hidden" />
                 Parámetros
-              </TabsTrigger>
+              </TabsTrigger>)}
               <TabsTrigger value="piezas" className={tab}>
                 <Puzzle aria-hidden className="size-3.5 max-sm:hidden" />
                 Piezas
@@ -318,14 +322,14 @@ export function VistaDiseno({
               <TabsContent
                 value="chat"
                 keepMounted
-                className="flex min-h-0 flex-1 flex-col data-[hidden]:hidden"
+                className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col data-[hidden]:hidden"
               >
-                <PanelChat
+                {modo !== "plantilla" && <PanelChat
                   disenoId={disenoId}
                   onNombre={setNombre}
                   onAdjuntos={conArchivos ? actualizar : undefined}
                   onAbrirAdjunto={conArchivos ? abrirAdjunto : undefined}
-                />
+                />}
               </TabsContent>
               <TabsContent value="modelo" keepMounted className={panel}>
                 {plantillas.length === 0 ? (
@@ -335,6 +339,7 @@ export function VistaDiseno({
                 )}
               </TabsContent>
               <TabsContent value="parametros" keepMounted className={panel}>
+                {medidas}
                 <PestanaParametros />
               </TabsContent>
               <TabsContent value="piezas" keepMounted className={panel}>
@@ -388,7 +393,7 @@ export function VistaDiseno({
           </>
         )}
 
-        {pie && <div className="bg-card shrink-0 border-t lg:col-start-1 lg:row-start-3 lg:border-r">{pie}</div>}
+        {pie && <div className="bg-card shrink-0 border-t lg:col-start-1 lg:row-start-3 lg:border-r"><div className="mx-auto max-w-6xl">{pie}</div></div>}
       </Tabs>
     </div>
   );

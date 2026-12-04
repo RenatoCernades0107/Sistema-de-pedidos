@@ -45,7 +45,7 @@ export function OpcionesFormato({ grupo: g }: { grupo: PlanchasDeGrupo }) {
               : "Elige la sugerencia u otro formato según el stock y el desperdicio."}
         </p>
       </div>
-      <ul className="grid gap-2 sm:grid-cols-3" aria-label="Formatos de plancha">
+      <ul className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]" aria-label="Formatos de plancha">
         {g.alternativas.map((r) => {
           const codigo = codigoDe.get(r.formatoId) ?? "";
           const esSugerida = r.formatoId === sugerida;
