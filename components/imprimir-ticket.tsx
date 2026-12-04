@@ -1,0 +1,67 @@
+"use client";
+
+/**
+ * Imprimir el ticket de 80 mm del pedido: la boleta o factura (si ya se emitió
+ * en Odoo) o la nota de venta, que va a nombre de "CLIENTES VARIOS" cuando no
+ * hay cliente. El PDF se carga en un marco oculto y se manda a imprimir: sale
+ * el diálogo con la impresora térmica ya a la medida del papel. Si el navegador
+ * no deja, se abre el PDF en otra pestaña.
+ */
+
+import { useState } from "react";
+import { Loader2, Printer, ReceiptText } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+
+export function ImprimirTicket({ codigo, nombreComprobante }: { codigo: string; nombreComprobante: string | null }) {
+  const [imprimiendo, setImprimiendo] = useState<"comprobante" | "nota" | null>(null);
+  const ruta = `/pedidos/${encodeURIComponent(codigo)}/ticket`;
+
+  const imprimir = async (cual: "comprobante" | "nota") => {
+    const url = cual === "nota" ? `${ruta}?tipo=nota_venta` : ruta;
+    setImprimiendo(cual);
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok) throw new Error((await r.text()) || "No se pudo armar el ticket.");
+      const pdf = URL.createObjectURL(await r.blob());
+      const marco = document.createElement("iframe");
+      marco.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+      marco.src = pdf;
+      marco.onload = () => {
+        try {
+          marco.contentWindow?.focus();
+          marco.contentWindow?.print();
+        } catch {
+          window.open(pdf, "_blank", "noopener");
+        }
+        setTimeout(() => {
+          marco.remove();
+          URL.revokeObjectURL(pdf);
+        }, 60_000);
+      };
+      document.body.appendChild(marco);
+    } catch (e) {
+      toast.error("No se pudo imprimir", { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setImprimiendo(null);
+    }
+  };
+
+  const Icono = (cual: "comprobante" | "nota", base: typeof Printer) =>
+    imprimiendo === cual ? <Loader2 className="size-3.5 animate-spin" /> : base === Printer ? <Printer className="size-3.5" /> : <ReceiptText className="size-3.5" />;
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {nombreComprobante && (
+        <Button variant="outline" size="sm" className="flex-1 gap-1.5" disabled={!!imprimiendo} onClick={() => void imprimir("comprobante")}>
+          {Icono("comprobante", Printer)}
+          Imprimir ticket
+        </Button>
+      )}
+      <Button variant="outline" size="sm" className="flex-1 gap-1.5" disabled={!!imprimiendo} onClick={() => void imprimir("nota")}>
+        {Icono("nota", ReceiptText)}
+        Nota de venta
+      </Button>
+    </div>
+  );
+}

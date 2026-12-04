@@ -1,0 +1,81 @@
+/**
+ * El ticket de 80 mm de un pedido (boleta, factura o nota de venta), listo para
+ * la impresora térmica. Con sesión, y solo para quien ve los montos.
+ *
+ * El tipo sale del comprobante que el pedido tiene en Odoo: una B es boleta, una
+ * F factura. Sin comprobante es una nota de venta, y sin cliente va a nombre de
+ * "CLIENTES VARIOS". `?tipo=nota_venta` fuerza la nota de venta aunque haya
+ * comprobante. `?descargar` lo baja como archivo.
+ */
+
+import { ROLES } from "@/lib/dominio";
+import { datosEmpresaParaPdf } from "@/lib/empresa-pdf-servidor";
+import { comprobanteDeOdoo } from "@/lib/odoo/facturas-texto";
+import { generarPdfTicket, type TipoTicket } from "@/lib/pdf-ticket";
+import { leerLineasDePedido, leerOdooDePedido } from "@/lib/pedido-odoo-servidor";
+import { bienvenidaPendiente, perfilActual } from "@/lib/sesion";
+import { momentoEnLima } from "@/lib/fecha";
+import { clienteServidor } from "@/lib/supabase-servidor";
+
+const texto = { "Content-Type": "text/plain; charset=utf-8" };
+
+export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]/ticket">) {
+  const perfil = await perfilActual();
+  if (!perfil || bienvenidaPendiente(perfil)) {
+    return new Response("Tu sesión caducó. Vuelve a entrar.", { status: 401 });
+  }
+  if (!ROLES[perfil.rol].verMontos) {
+    return new Response("Tu rol no ve los comprobantes.", { status: 403 });
+  }
+
+  const { codigo } = await ctx.params;
+  const url = new URL(request.url);
+  const supabase = await clienteServidor();
+
+  const [{ data: pedido }, { data: cliente }, lineas, odoo, empresa] = await Promise.all([
+    supabase
+      .from("pedidos")
+      .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion")
+      .eq("codigo", codigo)
+      .maybeSingle(),
+    supabase.rpc("cliente_de_pedido", { p_codigo: codigo }),
+    leerLineasDePedido(codigo).catch(() => []),
+    leerOdooDePedido(codigo).catch(() => null),
+    datosEmpresaParaPdf(),
+  ]);
+  if (!pedido) return new Response("No existe ese pedido.", { status: 404, headers: texto });
+
+  const numeroOdoo = comprobanteDeOdoo(odoo?.facturaNombre);
+  const forzarNota = url.searchParams.get("tipo") === "nota_venta";
+  const tipo: TipoTicket = forzarNota || !numeroOdoo ? "nota_venta" : numeroOdoo.startsWith("B") ? "boleta" : "factura";
+  const numero = tipo !== "nota_venta" ? numeroOdoo! : pedido.numero_comprobante?.startsWith("NV") ? pedido.numero_comprobante : (pedido.codigo ?? codigo);
+
+  const pdf = await generarPdfTicket({
+    tipo,
+    numero,
+    pedido: pedido.codigo ?? codigo,
+    fecha: momentoEnLima(pedido.fecha_creacion).replace("T", " ").slice(0, 16),
+    cliente: pedido.nombre_cliente,
+    documento: cliente?.[0]?.documento ?? null,
+    lineas: lineas.map((l) => ({
+      descripcion: l.nombre,
+      // En un corte la cantidad son planchas: al cliente no le dice nada.
+      cantidad: l.corte ? null : l.cantidad,
+      importe: l.importe,
+    })),
+    total: Number(pedido.monto_total),
+    pagado: Number(pedido.monto_pagado),
+    empresa,
+  });
+
+  const disposicion = url.searchParams.has("descargar") ? "attachment" : "inline";
+  return new Response(pdf as Uint8Array<ArrayBuffer>, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Length": String(pdf.byteLength),
+      "Content-Disposition": `${disposicion}; filename="ticket-${numero}.pdf"`,
+      "Cache-Control": "private, no-store",
+      "X-Robots-Tag": "noindex",
+    },
+  });
+}
