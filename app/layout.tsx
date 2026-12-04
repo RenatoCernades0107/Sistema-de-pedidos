@@ -38,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             El login no necesita pedidos. */}
         <ThemeProvider>
           {children}
-          <Toaster position="bottom-right" />
+          <Toaster position="bottom-right" mobileOffset={{ bottom: "5.5rem" }} />
         </ThemeProvider>
       </body>
     </html>

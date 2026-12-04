@@ -377,7 +377,7 @@ function CampoNumero({
             aplicar();
           }
         }}
-        className="tnum h-7 w-16"
+        className="tnum h-7 w-16 max-sm:h-9 max-sm:w-20"
       />
     </label>
   );

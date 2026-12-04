@@ -487,7 +487,7 @@ export function DetalleCotizacion({
                 valor={despacho.id}
                 alCambiar={(id) => id !== despacho.id && cambiarAlmacen(id)}
                 etiqueta="Almacén de despacho"
-                className="w-56"
+                className="w-full sm:w-56"
               />
             )}
             {faltantes && faltantes.length > 0 && (
