@@ -11,7 +11,7 @@ import { cache } from "react";
 import { tipoDeDespacho, type Almacen } from "./almacenes";
 import { almacenPorTipo, cargarAlmacenes, odooDeAlmacen } from "./almacenes-servidor";
 import { clienteServidor } from "./supabase-servidor";
-import type { ReferenciaDiseno } from "./cad/referencia";
+import { urlMiniatura } from "./cad/miniatura-url";
 import { mensajeDeError } from "./errores";
 import {
   importeDeProducto,
@@ -68,7 +68,7 @@ const COLUMNAS = `
   cotizacion_productos ( posicion, odoo_product_id, producto_nombre, producto_codigo,
                          descripcion, cantidad, precio_unitario, tipo, corte, terminado, importe,
                          odoo_produccion_id,
-                         diseno:cad_diseno_versiones ( diseno_id, version ) )
+                         diseno:cad_diseno_versiones ( diseno_id, version, miniatura_path ) )
 `;
 
 export interface Fila {
@@ -115,16 +115,22 @@ export interface Fila {
     terminado: unknown;
     importe: number | null;
     odoo_produccion_id: number | null;
-    diseno?: { diseno_id: string; version: number } | { diseno_id: string; version: number }[] | null;
+    diseno?: DisenoDeFila | DisenoDeFila[] | null;
   }[];
 }
 
 /** PostgREST devuelve `numeric` como número, pero con decimales largos puede venir como texto. */
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-function referenciaDeDiseno(d: Fila["cotizacion_productos"][number]["diseno"]): ReferenciaDiseno | null {
+interface DisenoDeFila {
+  diseno_id: string;
+  version: number;
+  miniatura_path: string | null;
+}
+
+function referenciaDeDiseno(d: DisenoDeFila | DisenoDeFila[] | null | undefined) {
   const v = Array.isArray(d) ? d[0] : d;
-  return v ? { disenoId: v.diseno_id, version: v.version } : null;
+  return v ? { disenoId: v.diseno_id, version: v.version, miniatura: urlMiniatura(v.miniatura_path) } : null;
 }
 
 export function deFila(f: Fila): Cotizacion {
