@@ -57,6 +57,7 @@ export function PantallaAlmacen({
   porRecibir = [],
   permisos,
   odooConectado,
+  transferirAlAbrir,
 }: {
   vista: Vista;
   inventario: Inventario;
@@ -76,15 +77,19 @@ export function PantallaAlmacen({
   porRecibir?: CompraDetalle[];
   permisos: PermisosAlmacen & { cerrarCasos: boolean };
   odooConectado: boolean;
+  /** Llega de un enlace (`?transferir=1&…`, la guía de remisión de un pedido): abre la transferencia ya llena. */
+  transferirAlAbrir?: TransferenciaInicial;
 }) {
   const router = useRouter();
   const ruta = usePathname();
   const [vista, setVista] = useState<Vista>(inicial);
   const [almacenStockId, setAlmacenStockId] = useState("todos");
-  const [dialogo, setDialogo] = useState<"ingreso" | "recibir" | "producto" | "almacenes" | "transferencia" | "baja" | "lista" | null>(null);
+  const [dialogo, setDialogo] = useState<"ingreso" | "recibir" | "producto" | "almacenes" | "transferencia" | "baja" | "lista" | null>(
+    transferirAlAbrir && permisos.gestionarStock ? "transferencia" : null,
+  );
   const [baja, setBaja] = useState<BajaInicial | undefined>(undefined);
   const [kardex, setKardex] = useState<PedidoKardex | null>(null);
-  const [transferencia, setTransferencia] = useState<TransferenciaInicial | undefined>(undefined);
+  const [transferencia, setTransferencia] = useState<TransferenciaInicial | undefined>(transferirAlAbrir);
   const { almacenes, planchas, accesorios, categorias, errorOdoo, hayFuera } = inventario;
   const activos = almacenes.filter((a) => a.activo);
   const almacenStock = activos.find((a) => a.id === almacenStockId) ?? null;

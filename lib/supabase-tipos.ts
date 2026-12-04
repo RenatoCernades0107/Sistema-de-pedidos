@@ -2369,6 +2369,62 @@ export type Database = {
         }
         Relationships: []
       }
+      guias_remision: {
+        Row: {
+          actualizado_en: string
+          creado_en: string
+          emitida_por: string | null
+          entrega: string | null
+          error: string | null
+          estado: string
+          estado_texto: string | null
+          fecha_traslado: string | null
+          numero: string | null
+          odoo_picking_id: number | null
+          pedido_id: string
+          peso_bruto: number | null
+          respuesta: string | null
+        }
+        Insert: {
+          actualizado_en?: string
+          creado_en?: string
+          emitida_por?: string | null
+          entrega?: string | null
+          error?: string | null
+          estado?: string
+          estado_texto?: string | null
+          fecha_traslado?: string | null
+          numero?: string | null
+          odoo_picking_id?: number | null
+          pedido_id: string
+          peso_bruto?: number | null
+          respuesta?: string | null
+        }
+        Update: {
+          actualizado_en?: string
+          creado_en?: string
+          emitida_por?: string | null
+          entrega?: string | null
+          error?: string | null
+          estado?: string
+          estado_texto?: string | null
+          fecha_traslado?: string | null
+          numero?: string | null
+          odoo_picking_id?: number | null
+          pedido_id?: string
+          peso_bruto?: number | null
+          respuesta?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "guias_remision_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: true
+            referencedRelation: "pedidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       historial_estados: {
         Row: {
           creado_en: string

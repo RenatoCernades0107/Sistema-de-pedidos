@@ -1,3 +1,4 @@
+import type { TransferenciaInicial } from "@/components/almacen/dialogo-transferencia";
 import { exigirAlmacen } from "@/lib/sesion";
 import { medir } from "@/lib/tiempos";
 import { ROLES } from "@/lib/dominio";
@@ -30,6 +31,7 @@ export default async function Page({ searchParams }: PageProps<"/almacen">) {
   const params = await searchParams;
   const pedida = params.vista;
   const codigoConteo = typeof params.conteo === "string" ? params.conteo : null;
+  const transferirAlAbrir = transferenciaDeUrl(params);
   // "ingresos" era la pestaña de antes: ahora está en Movimientos.
   const vista = pedida === "ingresos" ? "movimientos" : (VISTAS.find((v) => v === pedida) ?? "planchas");
 
@@ -72,6 +74,32 @@ export default async function Page({ searchParams }: PageProps<"/almacen">) {
         recibirTransferencias: permisos.recibirTransferencias,
       }}
       odooConectado={odooConfigurado()}
+      transferirAlAbrir={transferirAlAbrir}
     />
   );
+}
+
+/**
+ * `?transferir=1&desde=<almacén>&hacia=<almacén>&lineas=<producto>:<cantidad>,…&pedido=<id>&motivo=…`:
+ * la transferencia que propone la guía de remisión de un pedido cuando a su
+ * entrega le falta stock. Solo llena el diálogo; quien la envía decide.
+ */
+function transferenciaDeUrl(params: Record<string, string | string[] | undefined>): TransferenciaInicial | undefined {
+  const uno = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : null);
+  if (uno("transferir") !== "1") return undefined;
+  const lineas = (uno("lineas") ?? "")
+    .split(",")
+    .map((par) => par.split(":").map(Number))
+    .filter(([id, q]) => Number.isInteger(id) && id > 0 && Number.isFinite(q) && q > 0)
+    .map(([productoId, cantidad]) => ({ productoId, cantidad: Math.ceil(cantidad) }));
+  const uuid = /^[0-9a-f-]{36}$/i;
+  const pedido = uno("pedido");
+  return {
+    desdeId: uno("desde"),
+    haciaId: uno("hacia"),
+    lineas,
+    faltanteIds: [],
+    pedidoId: pedido && uuid.test(pedido) ? pedido : null,
+    motivo: uno("motivo")?.slice(0, 200) ?? undefined,
+  };
 }
