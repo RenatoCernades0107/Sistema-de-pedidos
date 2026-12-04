@@ -71,6 +71,8 @@ import type { Sobrante } from "@/lib/sobrantes";
 import type { Almacen } from "@/lib/almacenes";
 import type { FaltanteGuardado } from "@/lib/faltantes";
 import { AvisoFaltantes } from "@/components/almacen/aviso-faltantes";
+import { PanelGuia, llevaGuia } from "@/components/guia-remision";
+import type { GuiaGuardada } from "@/lib/guias-servidor";
 import type { GrupoPlancha } from "@/lib/cortes/catalogo";
 
 /** Lo que se ve en el centro: un ítem, los archivos del pedido o su actividad. */
@@ -112,8 +114,11 @@ export function DetallePedido({
   chat = null,
   documentoCliente = null,
   cuentasCobro = [],
+  guia = null,
 }: {
   codigo: string;
+  /** La guía de remisión de un pedido a provincia: lo último que se supo de ella. */
+  guia?: GuiaGuardada | null;
   /** Dónde puede entrar un abono (Administración y Ventas). */
   cuentasCobro?: CuentaCobro[];
   /** El RUC o DNI del cliente. Solo llega a Administración y Logística. */
@@ -349,6 +354,7 @@ export function DetallePedido({
           </div>
           <div className="flex flex-col gap-3 max-lg:order-4">
             <PanelEntrega pedido={p} cerrado={esTerminal(p.estado)} />
+            {llevaGuia(p) && permisos.verEnvioCompleto && <PanelGuia pedido={p} guia={guia} />}
             {permisos.verMontos && <PanelPago pedido={p} odoo={odoo} documentoCliente={documentoCliente} cuentas={cuentasCobro} />}
           </div>
         </aside>
@@ -736,6 +742,7 @@ function PanelEntrega({ pedido: p, cerrado }: { pedido: Pedido; cerrado: boolean
             <>
               {envio.departamento}
               {envio.provincia && `, ${envio.provincia}`}
+              {envio.distrito && `, ${envio.distrito}`}
             </>
           ) : (
             "Lima"

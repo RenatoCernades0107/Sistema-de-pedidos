@@ -295,7 +295,7 @@ export interface PdfFactura {
   pdf: Uint8Array;
 }
 
-const esPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-";
+export const esPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-";
 
 /** El PDF de un adjunto de Odoo, o `null` si no es un PDF o está vacío. */
 async function leerAdjuntoPdf(adjuntoId: number): Promise<Uint8Array | null> {
@@ -328,7 +328,7 @@ const esCampoPdf = (nombre: string, c: MetaCampo) =>
   c.type === "binary" && /pdf/i.test(`${nombre} ${c.string ?? ""}`) && !/xml|cdr|zip/i.test(`${nombre} ${c.string ?? ""}`);
 
 /** El PDF de un registro: de sus campos binarios de PDF y, si no, de sus adjuntos. */
-async function pdfDeRegistro(modelo: string, id: number, excluir: string[] = []): Promise<Uint8Array | null> {
+export async function pdfDeRegistro(modelo: string, id: number, excluir: string[] = []): Promise<Uint8Array | null> {
   const campos = Object.entries(await metaDe(modelo))
     .filter(([nombre, c]) => esCampoPdf(nombre, c) && !excluir.includes(nombre))
     .map(([nombre]) => nombre);

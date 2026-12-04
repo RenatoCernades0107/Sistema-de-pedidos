@@ -58,9 +58,11 @@ function envioDeFila(f: Fila): NonNullable<Pedido["envio"]> {
   return {
     departamento: texto(f.departamento),
     provincia: textoONulo(f.provincia),
+    distrito: textoONulo(f.distrito),
     // Operaciones ve el nombre del destino pero no los ids: no escribe envíos.
     departamentoId: (f.departamento_id as number | null) ?? null,
     provinciaId: (f.provincia_id as number | null) ?? null,
+    distritoId: (f.distrito_id as number | null) ?? null,
     agencia: textoONulo(f.nombre_agencia),
     personaQueRecoge: textoONulo(f.nombre_persona_recoge),
     tipoDocumento: (f.tipo_documento as "DNI" | "CE") ?? "DNI",

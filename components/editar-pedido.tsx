@@ -327,6 +327,8 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
   const departamentoId = Number(form.watch("departamentoId")) || null;
   const provinciaId = Number(form.watch("provinciaId")) || null;
   const provincias = ubigeo.find((d) => d.id === departamentoId)?.provincias ?? [];
+  const distritoId = Number(form.watch("distritoId")) || null;
+  const distritos = provincias.find((x) => x.id === provinciaId)?.distritos ?? [];
 
   const cargar = () => {
     form.reset(envioDe(p));
@@ -342,6 +344,7 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
     const resultado = await editarEnvio(p.codigo, {
       departamentoId: Number(v.departamentoId),
       provinciaId: Number(v.provinciaId) || null,
+      distritoId: (Number(v.provinciaId) && Number(v.distritoId)) || null,
       agencia: v.agencia || null,
       personaQueRecoge: v.personaQueRecoge || null,
       tipoDocumento: v.tipoDocumento,
@@ -373,7 +376,7 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
         </DialogHeader>
 
         <form onSubmit={guardar} noValidate className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <Campo
               label="Departamento"
               requerido
@@ -384,8 +387,9 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
                 onValueChange={(v) => {
                   if (!v) return;
                   form.setValue("departamentoId", Number(v), { shouldValidate: true });
-                  // Cambiar de departamento invalida la provincia anterior.
+                  // Cambiar de departamento invalida la provincia y el distrito anteriores.
                   form.setValue("provinciaId", undefined);
+                  form.setValue("distritoId", undefined);
                 }}
               >
                 <SelectTrigger className="w-full">
@@ -406,7 +410,11 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
               <Select
                 value={provinciaId ? String(provinciaId) : ""}
                 disabled={!departamentoId}
-                onValueChange={(v) => v && form.setValue("provinciaId", Number(v))}
+                onValueChange={(v) => {
+                  if (!v) return;
+                  form.setValue("provinciaId", Number(v));
+                  form.setValue("distritoId", undefined);
+                }}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue>
@@ -416,6 +424,27 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
                 </SelectTrigger>
                 <SelectContent>
                   {provincias.map((x) => (
+                    <SelectItem key={x.id} value={String(x.id)}>
+                      {x.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Campo>
+            <Campo label="Distrito (opcional)">
+              <Select
+                value={distritoId ? String(distritoId) : ""}
+                disabled={!provinciaId}
+                onValueChange={(v) => form.setValue("distritoId", v ? Number(v) : undefined)}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue>
+                    {distritos.find((x) => x.id === distritoId)?.nombre ??
+                      (provinciaId ? "Selecciona…" : "Elige la provincia")}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {distritos.map((x) => (
                     <SelectItem key={x.id} value={String(x.id)}>
                       {x.nombre}
                     </SelectItem>
@@ -523,6 +552,7 @@ export function EditarEnvio({ pedido: p }: { pedido: Pedido }) {
 const envioDe = (p: Pedido): CamposEnvio => ({
   departamentoId: p.envio?.departamentoId ?? undefined,
   provinciaId: p.envio?.provinciaId ?? undefined,
+  distritoId: p.envio?.distritoId ?? undefined,
   agencia: p.envio?.agencia ?? "",
   personaQueRecoge: p.envio?.personaQueRecoge ?? "",
   tipoDocumento: p.envio?.tipoDocumento ?? "DNI",

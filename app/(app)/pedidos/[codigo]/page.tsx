@@ -9,6 +9,7 @@ import { tokenSeguimiento } from "@/lib/compartir-servidor";
 import { perfilActual } from "@/lib/sesion";
 import { leerChatInicial } from "@/lib/chat/consultas";
 import { cargarCuentasCobro } from "@/lib/cuentas-bancarias-servidor";
+import { cargarGuia } from "@/lib/guias-servidor";
 
 /**
  * El pedido en sí sale del layout, que ya cargó la lista entera. Lo que se lee
@@ -22,7 +23,7 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
   const abrirChat = (await searchParams).chat === "1";
   const supabase = await clienteServidor();
 
-  const [lineas, odoo, sobrantes, retazo, token, chat, documento, almacenes, catalogo, faltantes, cuentasCobro] = await Promise.all([
+  const [lineas, odoo, sobrantes, retazo, token, chat, documento, almacenes, catalogo, faltantes, cuentasCobro, guia] = await Promise.all([
     cargarLineasDePedido(codigo).catch((e) => {
       console.error("[pedidos] líneas", e);
       return null;
@@ -65,6 +66,11 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
       console.error("[pedidos] cuentas", e);
       return [];
     }),
+    // La guía de remisión, si es a provincia (la RLS solo se la da a quien ve el envío).
+    cargarGuia(codigo).catch((e) => {
+      console.error("[pedidos] guía", e);
+      return null;
+    }),
   ]);
 
   return (
@@ -81,6 +87,7 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
       chat={chat && { ...chat, abrir: abrirChat }}
       documentoCliente={documento}
       cuentasCobro={cuentasCobro}
+      guia={guia}
     />
   );
 }

@@ -2013,9 +2013,36 @@ export type Database = {
         }
         Relationships: []
       }
+      distritos: {
+        Row: {
+          id: number
+          nombre: string
+          provincia_id: number
+        }
+        Insert: {
+          id?: never
+          nombre: string
+          provincia_id: number
+        }
+        Update: {
+          id?: never
+          nombre?: string
+          provincia_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "distritos_provincia_id_fkey"
+            columns: ["provincia_id"]
+            isOneToOne: false
+            referencedRelation: "provincias"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       envios_provincia: {
         Row: {
           departamento_id: number
+          distrito_id: number | null
           flete_pagado: boolean
           monto_flete: number
           nombre_agencia: string | null
@@ -2029,6 +2056,7 @@ export type Database = {
         }
         Insert: {
           departamento_id: number
+          distrito_id?: number | null
           flete_pagado?: boolean
           monto_flete?: number
           nombre_agencia?: string | null
@@ -2042,6 +2070,7 @@ export type Database = {
         }
         Update: {
           departamento_id?: number
+          distrito_id?: number | null
           flete_pagado?: boolean
           monto_flete?: number
           nombre_agencia?: string | null
@@ -2339,6 +2368,62 @@ export type Database = {
           variante?: string
         }
         Relationships: []
+      }
+      guias_remision: {
+        Row: {
+          actualizado_en: string
+          creado_en: string
+          emitida_por: string | null
+          entrega: string | null
+          error: string | null
+          estado: string
+          estado_texto: string | null
+          fecha_traslado: string | null
+          numero: string | null
+          odoo_picking_id: number | null
+          pedido_id: string
+          peso_bruto: number | null
+          respuesta: string | null
+        }
+        Insert: {
+          actualizado_en?: string
+          creado_en?: string
+          emitida_por?: string | null
+          entrega?: string | null
+          error?: string | null
+          estado?: string
+          estado_texto?: string | null
+          fecha_traslado?: string | null
+          numero?: string | null
+          odoo_picking_id?: number | null
+          pedido_id: string
+          peso_bruto?: number | null
+          respuesta?: string | null
+        }
+        Update: {
+          actualizado_en?: string
+          creado_en?: string
+          emitida_por?: string | null
+          entrega?: string | null
+          error?: string | null
+          estado?: string
+          estado_texto?: string | null
+          fecha_traslado?: string | null
+          numero?: string | null
+          odoo_picking_id?: number | null
+          pedido_id?: string
+          peso_bruto?: number | null
+          respuesta?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "guias_remision_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: true
+            referencedRelation: "pedidos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       historial_estados: {
         Row: {
@@ -4098,7 +4183,9 @@ export type Database = {
           creado_por: string | null
           departamento: string | null
           departamento_id: number | null
+          distrito_id: number | null
           detalle: string | null
+          distrito: string | null
           direccion_entrega: string | null
           es_provincia: boolean | null
           estado: Database["public"]["Enums"]["estado_pedido"] | null
@@ -4177,7 +4264,9 @@ export type Database = {
           creado_por: string | null
           departamento: string | null
           departamento_id: number | null
+          distrito_id: number | null
           detalle: string | null
+          distrito: string | null
           direccion_entrega: string | null
           es_provincia: boolean | null
           estado: Database["public"]["Enums"]["estado_pedido"] | null
@@ -4248,6 +4337,7 @@ export type Database = {
           codigo: string | null
           departamento: string | null
           detalle: string | null
+          distrito: string | null
           es_provincia: boolean | null
           estado: Database["public"]["Enums"]["estado_pedido"] | null
           fecha_anulacion: string | null
@@ -4287,7 +4377,9 @@ export type Database = {
           creado_por: string | null
           departamento: string | null
           departamento_id: number | null
+          distrito_id: number | null
           detalle: string | null
+          distrito: string | null
           direccion_entrega: string | null
           es_provincia: boolean | null
           estado: Database["public"]["Enums"]["estado_pedido"] | null
@@ -4645,6 +4737,7 @@ export type Database = {
           p_departamento_id?: number
           p_detalle?: string
           p_direccion_entrega?: string
+          p_distrito_id?: number
           p_es_provincia: boolean
           p_fecha_prometida: string
           p_flete_pagado?: boolean

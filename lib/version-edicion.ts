@@ -31,6 +31,8 @@ export const esquemaFotoDatos = z.object({
 export const esquemaFotoEnvio = z.object({
   departamentoId: numero,
   provinciaId: numero,
+  // Con `default`: un diálogo abierto antes de que existiera el distrito no lo manda.
+  distritoId: numero.default(null),
   agencia: texto,
   personaQueRecoge: texto,
   tipoDocumento: z.string(),
@@ -64,6 +66,7 @@ export function fotoDeEnvio(p: Pick<Pedido, "envio">): FotoEnvio {
   return {
     departamentoId: p.envio?.departamentoId ?? null,
     provinciaId: p.envio?.provinciaId ?? null,
+    distritoId: p.envio?.distritoId ?? null,
     agencia: p.envio?.agencia ?? null,
     personaQueRecoge: p.envio?.personaQueRecoge ?? null,
     tipoDocumento: p.envio?.tipoDocumento ?? "DNI",
@@ -89,6 +92,7 @@ const NOMBRES: Record<keyof FotoDatos | keyof FotoEnvio, string> = {
   plazoCredito: "Plazo del crédito",
   departamentoId: "Departamento",
   provinciaId: "Provincia",
+  distritoId: "Distrito",
   agencia: "Agencia",
   personaQueRecoge: "Persona que recoge",
   tipoDocumento: "Tipo de documento",
