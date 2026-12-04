@@ -55,6 +55,7 @@ export function camposBuscables(p: Pedido, permisos: Visibilidad = TODO) {
     p.numeroComprobante ?? "",
     p.envio?.departamento ?? "",
     p.envio?.provincia ?? "",
+    p.envio?.distrito ?? "",
     ...(permisos.verEnvioCompleto
       ? [p.envio?.agencia ?? "", p.envio?.personaQueRecoge ?? ""]
       : []),

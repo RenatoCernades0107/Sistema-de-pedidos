@@ -358,6 +358,7 @@ export function StoreProvider({
     (codigo: string, cambios: DatosEnvio, alAbrir: FotoEnvio) => {
       const departamento = ubigeo.find((d) => d.id === cambios.departamentoId);
       const provincia = departamento?.provincias.find((p) => p.id === cambios.provinciaId);
+      const distrito = provincia?.distritos.find((d) => d.id === cambios.distritoId);
       const previo = buscar(codigo)?.envio;
 
       return mutar(
@@ -371,6 +372,8 @@ export function StoreProvider({
               // base van los ids, que es lo que valida la FK compuesta.
               departamento: departamento?.nombre ?? previo?.departamento ?? "",
               provincia: provincia?.nombre ?? null,
+              distrito: distrito?.nombre ?? null,
+              distritoId: cambios.provinciaId ? (cambios.distritoId ?? null) : null,
             },
           },
         },

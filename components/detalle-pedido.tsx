@@ -736,6 +736,7 @@ function PanelEntrega({ pedido: p, cerrado }: { pedido: Pedido; cerrado: boolean
             <>
               {envio.departamento}
               {envio.provincia && `, ${envio.provincia}`}
+              {envio.distrito && `, ${envio.distrito}`}
             </>
           ) : (
             "Lima"

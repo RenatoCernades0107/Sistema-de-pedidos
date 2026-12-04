@@ -185,6 +185,7 @@ export const esquemaFormNuevoPedido = z
     direccion: z.string().trim().optional(),
     departamentoId: z.coerce.number().int().positive().optional(),
     provinciaId: z.coerce.number().int().positive().optional(),
+    distritoId: z.coerce.number().int().positive().optional(),
     agencia: z.string().trim().optional(),
     personaQueRecoge: z.string().trim().optional(),
     tipoDocumento,
@@ -256,6 +257,7 @@ export const esquemaFormEnvio = z
   .object({
     departamentoId: z.coerce.number().int().positive("Elige el departamento"),
     provinciaId: z.coerce.number().int().positive().optional(),
+    distritoId: z.coerce.number().int().positive().optional(),
     agencia: z.string().trim().optional(),
     personaQueRecoge: z.string().trim().optional(),
     tipoDocumento,
@@ -316,6 +318,8 @@ export const esquemaEnvio = z
   .object({
     departamentoId: z.number().int().positive(),
     provinciaId: z.number().int().positive().nullable(),
+    /** Opcional. Sin provincia no hay distrito: la FK compuesta cuelga de ella. */
+    distritoId: z.number().int().positive().nullable().optional(),
     agencia: z.string().trim().nullable(),
     personaQueRecoge: z.string().trim().nullable(),
     tipoDocumento,
@@ -325,7 +329,12 @@ export const esquemaEnvio = z
     fletePagado: z.boolean(),
     observacionesEnvio: z.string().trim().nullable(),
   })
-  .superRefine(reglaDelDocumento);
+  .superRefine((v, ctx) => {
+    reglaDelDocumento(v, ctx);
+    if (v.distritoId && !v.provinciaId) {
+      ctx.addIssue({ code: "custom", path: ["distritoId"], message: "Elige la provincia del distrito" });
+    }
+  });
 
 /* El alta de un pedido (`esquemaRegistroPedido`) está al final: depende de las
    líneas de la cotización, que se definen más abajo. */

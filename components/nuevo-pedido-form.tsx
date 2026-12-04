@@ -273,6 +273,8 @@ export function NuevoPedidoForm({
   const departamentoId = Number(form.watch("departamentoId")) || null;
   const provinciaId = Number(form.watch("provinciaId")) || null;
   const provincias = ubigeo.find((d) => d.id === departamentoId)?.provincias ?? [];
+  const distritoId = Number(form.watch("distritoId")) || null;
+  const distritos = provincias.find((p) => p.id === provinciaId)?.distritos ?? [];
   const plazoCredito = Number(form.watch("plazoCredito")) || null;
   /* Contado o a cuenta sin cobrar nada ahora: la empresa pide el comprobante
      primero y el pago se registra después. Al crédito no aplica. */
@@ -491,6 +493,7 @@ export function NuevoPedidoForm({
             ? {
                 departamentoId: Number(v.departamentoId),
                 provinciaId: Number(v.provinciaId) || null,
+                distritoId: (Number(v.provinciaId) && Number(v.distritoId)) || null,
                 agencia: v.agencia || null,
                 personaQueRecoge: v.personaQueRecoge || null,
                 tipoDocumento: v.tipoDocumento,
@@ -827,7 +830,7 @@ export function NuevoPedidoForm({
           <AnimatePresence initial={false}>
             {destino === "provincia" ? (
               <Condicional key="prov" titulo="Datos del envío a provincia">
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-3">
                   <div ref={bloqueDepartamento} className="scroll-mt-24">
                     <Campo
                       label="Departamento"
@@ -839,8 +842,9 @@ export function NuevoPedidoForm({
                         onValueChange={(v) => {
                           if (!v) return;
                           form.setValue("departamentoId", Number(v), { shouldValidate: true });
-                          // Cambiar de departamento invalida la provincia anterior.
+                          // Cambiar de departamento invalida la provincia y el distrito anteriores.
                           form.setValue("provinciaId", undefined);
+                          form.setValue("distritoId", undefined);
                         }}
                       >
                         <SelectTrigger className="w-full" aria-invalid={!!form.formState.errors.departamentoId}>
@@ -862,7 +866,11 @@ export function NuevoPedidoForm({
                     <Select
                       value={provinciaId ? String(provinciaId) : ""}
                       disabled={!departamentoId}
-                      onValueChange={(v) => v && form.setValue("provinciaId", Number(v))}
+                      onValueChange={(v) => {
+                        if (!v) return;
+                        form.setValue("provinciaId", Number(v));
+                        form.setValue("distritoId", undefined);
+                      }}
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue>
@@ -872,6 +880,27 @@ export function NuevoPedidoForm({
                       </SelectTrigger>
                       <SelectContent>
                         {provincias.map((x) => (
+                          <SelectItem key={x.id} value={String(x.id)}>
+                            {x.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Campo>
+                  <Campo label="Distrito (opcional)">
+                    <Select
+                      value={distritoId ? String(distritoId) : ""}
+                      disabled={!provinciaId}
+                      onValueChange={(v) => form.setValue("distritoId", v ? Number(v) : undefined)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue>
+                          {distritos.find((x) => x.id === distritoId)?.nombre ??
+                            (provinciaId ? "Selecciona…" : "Elige la provincia")}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {distritos.map((x) => (
                           <SelectItem key={x.id} value={String(x.id)}>
                             {x.nombre}
                           </SelectItem>

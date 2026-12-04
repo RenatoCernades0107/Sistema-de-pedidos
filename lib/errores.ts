@@ -56,6 +56,8 @@ const POR_CONSTRAINT: ReadonlyArray<readonly [RegExp, string]> = [
   [/pedidos_monto_total_check/, "El monto total no puede ser negativo."],
   [/pedidos_codigo_formato|pedidos_codigo_key/, "Problema con el código del pedido. Vuelve a intentarlo."],
   [/envios_provincia_pertenece_al_departamento/, "Esa provincia no pertenece al departamento elegido."],
+  [/envios_provincia_distrito_pertenece_a_la_provincia/, "Ese distrito no pertenece a la provincia elegida."],
+  [/envios_provincia_distrito_con_provincia/, "Para elegir el distrito, elige primero la provincia."],
   [/envios_provincia_numero_documento_check/, "El número de documento no tiene el formato del DNI o del CE."],
   [/envios_provincia_monto_flete_check/, "El flete no puede ser negativo."],
   [/pagos_monto_check/, "El abono tiene que ser mayor que cero."],

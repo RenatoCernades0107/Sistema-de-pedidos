@@ -45,10 +45,13 @@ export type PlazoCredito = 1 | 7 | 15 | 30 | 90;
 export interface EnvioProvincia {
   departamento: string;
   provincia: string | null;
+  /** Opcional: muchos envíos solo dicen la provincia. */
+  distrito: string | null;
   /** Los ids del ubigeo. Se pinta el nombre, pero se escribe el id: la FK compuesta
    *  de `envios_provincia` exige que la provincia cuelgue de su departamento. */
   departamentoId: number | null;
   provinciaId: number | null;
+  distritoId: number | null;
   agencia: string | null;
   /** Quien retira el pedido en la agencia de destino. */
   personaQueRecoge: string | null;
