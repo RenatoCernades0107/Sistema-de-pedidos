@@ -1,17 +1,17 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
+import logo from "@/public/logo-plexiacril.webp";
 import { ArrowLeft, Printer } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { LUGARES, UBICACIONES } from "@/lib/dominio";
 import { fechaCompleta } from "@/lib/formato";
 import { hoy } from "@/lib/fecha";
-import { MODALIDADES } from "@/lib/cortes/calcular";
 import { nombreForma } from "@/lib/cortes/figuras";
 import { DescargarArchivoCorte } from "@/components/cortes/descargar-archivo-corte";
-import { fraccionEnPalabras, materialDeCorte, planchasPorFormato, totalPiezas } from "@/lib/cortes/guardado";
-import { materialDeTerminado, tituloTerminado } from "@/lib/terminados/guardado";
-import { indicacionesDe, origenDePlancha, piezasDePlancha } from "@/lib/hoja-corte";
+import { fraccionEnPalabras, planchasPorFormato, totalPiezas } from "@/lib/cortes/guardado";
+import { indicacionesDe, origenDePlancha, piezasDePlancha, seCorta, vistaDeCorte } from "@/lib/hoja-corte";
 import { planchasCalculadas, type LineaDePedido } from "@/lib/pedido-lineas";
 import { LeyendaPlano, PlanoCorte } from "@/components/cortes/plano-corte";
 import { cortesParaPlano, resumenCortes } from "@/lib/cortes/metros";
@@ -69,7 +69,6 @@ export function HojaCorte({
   }
 
   // Un producto terminado con sus piezas calculadas también se corta aquí.
-  const seCorta = (l: LineaDePedido) => !!(l.corte || l.terminado?.corte);
   const cortes = lineas.filter(seCorta);
   const otros = lineas.filter((l) => !seCorta(l));
   const indicaciones = indicacionesDe(p.detalle, lineas);
@@ -94,11 +93,21 @@ export function HojaCorte({
       </div>
 
       <article className="bg-card rounded-xl border p-5 sm:p-6 print:rounded-none print:border-0 print:p-0">
-        <header className="flex flex-col gap-4 border-b pb-4">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <p className="eyebrow w-full">Hoja de corte</p>
-            <h1 className="text-primary text-2xl font-semibold tracking-tight tabular-nums">{p.codigo}</h1>
-            <p className="text-lg font-medium">{p.cliente}</p>
+        <header className="border-primary flex flex-col gap-4 border-b-2 pb-4">
+          {/* Como la cotización: el logo a la izquierda; el título y la referencia, a la derecha. */}
+          <div className="flex items-start justify-between gap-4">
+            <Image src={logo} alt="Plexiacril — Acrílicos de calidad" priority className="h-auto w-[130px]" />
+            <div className="text-right">
+              <p className="text-primary text-xl font-semibold tracking-tight">HOJA DE CORTE</p>
+              <h1 className="text-base font-semibold tabular-nums">{p.codigo}</h1>
+              <p className="text-muted-foreground text-xs">
+                Impresa el <span className="tnum">{fechaCompleta(hoy())}</span>
+              </p>
+            </div>
+          </div>
+          <div>
+            <p className="eyebrow">Cliente</p>
+            <p className="text-lg font-semibold">{p.cliente}</p>
           </div>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
             <Dato etiqueta="Fecha prometida">
@@ -172,47 +181,11 @@ export function HojaCorte({
         )}
 
         <footer className="text-muted-foreground mt-6 border-t pt-3 text-xs">
-          {p.codigo} · impresa el <span className="tnum">{fechaCompleta(hoy())}</span>
+          Plexiacril — Hoja de corte {p.codigo}
         </footer>
       </article>
     </div>
   );
-}
-
-/** Lo que la hoja necesita de un corte, venga de una línea de corte o de un producto terminado. */
-function vistaDe(l: LineaDePedido) {
-  if (l.corte) {
-    const c = l.corte;
-    return {
-      titulo: `${MODALIDADES[c.modalidad]} · ${materialDeCorte(c)}`,
-      nombreArchivo: [materialDeCorte(c)],
-      laser: c.modalidad === "laser",
-      manual: c.modalidad === "manual",
-      unidades: null as string | null,
-      piezas: c.piezas.map((p) => ({ ...p, nombre: null as string | null })),
-      formato: c.formato,
-      formatos: c.formatos,
-      planchas: c.planchas,
-      rotable: c.rotable,
-      esCorte: true,
-    };
-  }
-  const t = l.terminado!;
-  const c = t.corte!;
-  return {
-    titulo: `Producto terminado · ${tituloTerminado(t)}${t.material ? ` · ${materialDeTerminado(t.material)}` : ""}`,
-    nombreArchivo: [tituloTerminado(t)],
-    // Las piezas de un producto terminado se calculan siempre para láser.
-    laser: true,
-    manual: false,
-    unidades: `${n(l.cantidad)} ${l.cantidad === 1 ? "unidad" : "unidades"}`,
-    piezas: c.piezas.map((p) => ({ ...p, nombre: p.nombre as string | null })),
-    formato: c.formato,
-    formatos: undefined,
-    planchas: c.planchas,
-    rotable: c.rotable,
-    esCorte: false,
-  };
 }
 
 function Corte({
@@ -230,7 +203,7 @@ function Corte({
   kerfLaserCm: number;
   puedeCad: boolean;
 }) {
-  const c = vistaDe(l);
+  const c = vistaDeCorte(l);
   // Si la línea viene de un diseño CAD, el DXF bueno es el del motor (piezas reales), no el de rectángulos.
   const referencia = puedeCad ? l.diseno : null;
   const piezas = totalPiezas(c.piezas);

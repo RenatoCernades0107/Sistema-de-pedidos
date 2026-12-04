@@ -45,6 +45,7 @@ import { useCerrarConAviso } from "@/components/ui/confirmar-descarte";
 import { OpcionesPlancha, faltantesDeStock, useStock, type OpcionSobrante } from "./opciones-plancha";
 import { SelectorMaterialPasos } from "./selector-material-pasos";
 import { PlanosPaginados } from "./planos-paginados";
+import { DescargarDxf } from "./descargar-dxf";
 import { FilaPiezaCorte } from "./fila-pieza";
 import { CargarArchivoCorte } from "./cargar-archivo";
 import type { EdicionPlano, MedidaEditable } from "./plano-editable";
@@ -758,12 +759,25 @@ export function EditorCorte({
             </p>
           )}
           {elegido && (!elegido.problema || (fijas && elegido.planchas.length > 0)) ? (
-            <PlanosPaginados
-              planchas={elegido.planchas}
-              formas={formas}
-              edicion={edicion}
-              bloqueoEdicion={bloqueoEdicion}
-            />
+            <>
+              {/* El láser lee un DXF: todo el corte en uno o una plancha por archivo. */}
+              {modalidad === "laser" && !elegido.problema && (
+                <div className="mb-3 flex justify-end">
+                  <DescargarDxf
+                    planchas={elegido.planchas}
+                    kerfCm={config.corte.kerfLaser}
+                    formas={formas}
+                    nombre={["corte", grupo?.material, grupo ? colorDe(grupo) : null, grupo ? `${grupo.espesorMm}mm` : null]}
+                  />
+                </div>
+              )}
+              <PlanosPaginados
+                planchas={elegido.planchas}
+                formas={formas}
+                edicion={edicion}
+                bloqueoEdicion={bloqueoEdicion}
+              />
+            </>
           ) : (
             <p className="text-muted-foreground hidden min-h-48 items-center justify-center rounded-lg border border-dashed px-4 py-5 text-center text-sm lg:flex lg:h-full">
               El plano del corte aparecerá aquí cuando haya piezas y una plancha elegida.

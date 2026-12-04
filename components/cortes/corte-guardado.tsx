@@ -14,6 +14,7 @@ import { money } from "@/lib/formato";
 import { cortesParaPlano, resumenCortes } from "@/lib/cortes/metros";
 import { cn } from "@/lib/utils";
 import { PlanchasPaginadas } from "./planchas-paginadas";
+import { DescargarDxf } from "./descargar-dxf";
 import { LeyendaPlano, PlanoCorte } from "./plano-corte";
 
 const n = (x: number) => String(+x.toFixed(2));
@@ -29,10 +30,17 @@ export function CorteGuardadoVista({
   corte: c,
   conPrecios,
   className,
+  kerfLaserCm,
 }: {
   corte: CorteGuardado;
   conPrecios: boolean;
   className?: string;
+  /**
+   * El grosor del corte láser de la configuración, en cm. Con él, un corte láser
+   * ofrece el DXF (todo el corte o una plancha). Sin él, no se ofrece: un DXF
+   * sin la compensación del láser saldría con las piezas de menos.
+   */
+  kerfLaserCm?: number;
 }) {
   const piezas = totalPiezas(c.piezas);
   const hayFraccion = c.planchas.some((p) => p.cobro.factor < 1);
@@ -51,6 +59,15 @@ export function CorteGuardadoVista({
           {piezas} {piezas === 1 ? "pieza" : "piezas"} · {planchasTexto(c)}{" "}
           <span className="font-mono">{formatosDe(c).map((f) => f.codigo).join(" + ")}</span>
         </span>
+        {kerfLaserCm !== undefined && c.modalidad === "laser" && (
+          <DescargarDxf
+            planchas={c.planchas}
+            kerfCm={kerfLaserCm}
+            formas={formas}
+            nombre={["corte", materialDeCorte(c)]}
+            className="ml-auto"
+          />
+        )}
       </div>
 
       {/* El número de cada medida es el que lleva su pieza en el plano. */}

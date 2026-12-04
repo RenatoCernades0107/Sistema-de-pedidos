@@ -47,7 +47,17 @@ import { Vista3DLinea } from "@/components/cotizaciones/vista-3d-linea";
 import { CorteGuardadoVista } from "@/components/cortes/corte-guardado";
 import type { CuentaPublica } from "@/lib/cuentas-bancarias";
 import { CompartirMenu } from "@/components/compartir-menu";
-import { asuntoCotizacion, mensajeCotizacion, nombreArchivoCotizacion, textoCotizacion } from "@/lib/compartir";
+import {
+  asuntoCotizacion,
+  asuntoCotizacionConHoja,
+  asuntoHojaCorte,
+  mensajeCotizacion,
+  mensajeCotizacionConHoja,
+  mensajeHojaCorte,
+  nombreArchivoCotizacion,
+  textoCotizacion,
+} from "@/lib/compartir";
+import { seCorta } from "@/lib/hoja-corte";
 import { CodigoProducto } from "./buscador-producto";
 import { CanalBadge, EstadoDeCotizacion, EstadoSincronizacion } from "./estado-cotizacion";
 
@@ -63,8 +73,11 @@ export function DetalleCotizacion({
   faltantes = null,
   siguiente = null,
   anterior = null,
+  kerfLaserCm,
 }: {
   cotizacion: Cotizacion;
+  /** El grosor del corte láser (cm): para el DXF de los cortes. */
+  kerfLaserCm?: number;
   /** Calculado en el servidor: la URL de Odoo no viaja en el bundle. */
   enlaceOdoo: string | null;
   puedeAsistente: boolean;
@@ -224,8 +237,31 @@ export function DetalleCotizacion({
               esPdf
               cuentasPdf={cuentasPdf}
               texto={{ contenido: textoCotizacion(c, validezDias), nombre: nombreArchivoCotizacion(c, "txt") }}
+              hojaCorte={
+                c.lineas.some(seCorta)
+                  ? {
+                      ruta: `/c/${c.tokenPublico}/hoja-corte`,
+                      mensajeSola: (url) => mensajeHojaCorte(c, url),
+                      mensajeJunta: (url) => mensajeCotizacionConHoja(c, url),
+                      asuntoSola: asuntoHojaCorte(c),
+                      asuntoJunta: asuntoCotizacionConHoja(c),
+                    }
+                  : undefined
+              }
               alCompartir={editable ? alCompartir : undefined}
             />
+          )}
+          {c.tokenPublico && c.lineas.some(seCorta) && (
+            <Button
+              render={<a href={`/c/${c.tokenPublico}/hoja-corte?descargar=1`} download />}
+              nativeButton={false}
+              variant="outline"
+              className="gap-1.5"
+              title="Descarga el PDF de la hoja de corte: piezas y acomodo en cada plancha"
+            >
+              <Scissors />
+              Hoja de corte
+            </Button>
           )}
           {enlaceOdoo && c.odooOrderId && (
             <Button
@@ -532,7 +568,7 @@ export function DetalleCotizacion({
               l.corte ? (
                 // Un corte a medida: su cálculo entero, con el plano.
                 <li key={l.posicion} className="px-4 py-3" data-testid="linea-corte">
-                  <CorteGuardadoVista corte={l.corte} conPrecios />
+                  <CorteGuardadoVista corte={l.corte} conPrecios kerfLaserCm={kerfLaserCm} />
                 </li>
               ) : l.terminado ? (
                 <li key={l.posicion} className="px-4 py-3">
