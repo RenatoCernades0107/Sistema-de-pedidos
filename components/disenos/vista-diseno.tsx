@@ -14,6 +14,7 @@ import {
   Puzzle,
   SlidersHorizontal,
 } from "lucide-react";
+import { PLANTILLA_LIBRE } from "@/lib/cad/tipos";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDiseno } from "./diseno-contexto";
@@ -119,7 +120,7 @@ export function VistaDiseno({
 }) {
   // El nombre puede llegar por el chat (el automático del primer mensaje).
   const [nombre, setNombre] = useState(nombreDiseno ?? "");
-  const { plantillas, resultado, vistaPrevia, alAbrirHistorial } = useDiseno();
+  const { plantilla, plantillas, resultado, vistaPrevia, alAbrirHistorial } = useDiseno();
   const resumen = useResumenDiseno();
   const pideHistorial = conHistorial && (abrirHistorial || verVersion !== null);
   // Siempre se arranca conversando (o en el historial, si lo pide la URL): el agente elige el modelo.
@@ -325,6 +326,7 @@ export function VistaDiseno({
                 className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col data-[hidden]:hidden"
               >
                 {modo !== "plantilla" && <PanelChat
+                  personalizado={modo === "chat" || !plantilla || plantilla === PLANTILLA_LIBRE}
                   disenoId={disenoId}
                   onNombre={setNombre}
                   onAdjuntos={conArchivos ? actualizar : undefined}

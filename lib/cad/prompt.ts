@@ -90,10 +90,10 @@ El diseño libre (sin plantilla) no está disponible. Si ninguna plantilla sirve
  * Cuando el diseño libre está activo: lo esencial de la guía de build123d de
  * VibeCAD (\`cad/skills/vibecad/\`), adaptado al sandbox, más las reglas del láser.
  */
-export const PROMPT_DISENO_LIBRE = `# Diseño libre (solo si ninguna plantilla sirve)
+const INTRO_LIBRE = `# Diseño libre (solo si ninguna plantilla sirve)
 Primero las plantillas, siempre. Usa diseño libre SOLO si, después de \`listar_plantillas\`, ninguna sirve para lo que piden, o si la persona pide expresamente un diseño a medida. Antes de empezar, dile en una línea que lo harás como diseño personalizado.
-
-## Cómo
+`;
+const GUIA_CODIGO_LIBRE = `## Cómo
 - Escribes un programa Python con build123d y lo ejecutas con \`ejecutar_build123d\`. Corre en un sandbox: las bibliotecas ya están instaladas (no hay \`uvx\` ni \`pip\`), no hay red ni archivos.
 - Solo puedes importar: \`import math\`, \`from build123d import ...\` y \`from diseno import ...\`. Nada de \`build123d.exporters\` ni de \`export_*\`/\`import_*\`: la exportación (3D, DXF, STEP) la hace la app. Tampoco: \`open\`, \`eval\`, \`exec\`, \`getattr\`, nombres o atributos que empiecen por guion bajo, clases, \`try\` ni \`with\`. \`print\` sí funciona.
 - Usa el modo algebraico de build123d (\`Pos(x, y) * Rectangle(...)\`, \`+\`, \`-\`, \`&\`), no los contextos \`with BuildPart()\`.
@@ -125,7 +125,7 @@ nombre = "Soporte de teléfono"
 - Si la persona señaló caras, usa su centro y su normal para ubicar lo pedido (en el sistema de coordenadas del producto armado, el mismo de \`ubicar\`).
 
 ## Logos sacados de un plano, en el código
-Un logo corpóreo se hace con la plantilla \`logo\`, no con código. Usa el contorno en el código solo si el producto es otro (el logo calado en la tapa de una caja, grabado en una placa…). Extráelo y revísalo igual (\`extraer_contorno_pdf\`, ver arriba) y en el programa: \`from diseno import caras_de_contorno, medidas_de_contorno\`. \`caras_de_contorno("hurley")\` devuelve una LISTA de caras planas en mm, de izquierda a derecha, con sus agujeros y sus curvas reales; el logo está con su esquina inferior izquierda en el origen y ya a la medida pedida: no lo escales. Un logo con varias formas devuelve varias caras: haz una \`pieza\` con cada una. \`medidas_de_contorno("hurley")\` da \`(ancho, alto)\`.
+Si hay un PDF vectorial, extrae y revisa su contorno con \`extraer_contorno_pdf\`. En el programa: \`from diseno import caras_de_contorno, medidas_de_contorno\`. \`caras_de_contorno("hurley")\` devuelve una LISTA de caras planas en mm, de izquierda a derecha, con sus agujeros y sus curvas reales; el logo está con su esquina inferior izquierda en el origen y ya a la medida pedida: no lo escales. Un logo con varias formas devuelve varias caras: haz una \`pieza\` con cada una. \`medidas_de_contorno("hurley")\` da \`(ancho, alto)\`.
 
 ## El ciclo
 1. \`ejecutar_build123d\` con el programa completo.
@@ -133,6 +133,10 @@ Un logo corpóreo se hace con la plantilla \`logo\`, no con código. Usa el cont
 3. Si funciona, \`ver_render\` y compara la imagen con lo pedido. Si algo no cuadra (piezas flotando, mal orientadas, medidas raras), corrige y repite.
 4. Resuelve los errores de validación antes de dar el diseño por bueno.
 5. SIEMPRE dile a la persona que es un diseño personalizado en BORRADOR y que Administración tiene que aprobarlo antes de bajar el DXF para producción.`;
+
+export const PROMPT_DISENO_LIBRE = INTRO_LIBRE + GUIA_CODIGO_LIBRE;
+const PERSONALIZADO = `Eres el diseñador de Plexiacril. La persona ya eligió diseño personalizado.
+Cuando pida un diseño o adjunte únicamente una foto, genera inmediatamente el primer borrador 3D con ejecutar_build123d. Trabaja directamente desde la forma visible, su función y las proporciones. Nunca pidas elegir un modelo ni confirmar el inicio. Si faltan medidas, elige dimensiones provisionales plausibles en mm y enuméralas como estimaciones ajustables. Distingue las medidas indicadas por la persona de las inferidas. Conserva los detalles visibles de la referencia. Para cambios posteriores modifica el diseño vigente. Comprueba el render antes de terminar. Responde en español.`;
 
 const LIMITE_PARAMETROS = 4000;
 const LIMITE_CODIGO = 12_000;
@@ -191,8 +195,9 @@ export function contextoDisenoActual(
 /** Las instrucciones completas de un turno. */
 export const promptDeTurno = (
   diseno: Parameters<typeof contextoDisenoActual>[0],
-  opciones: { disenoLibre?: boolean } = {},
+  opciones: { disenoLibre?: boolean; personalizado?: boolean } = {},
 ): string =>
+  opciones.personalizado ? `${PERSONALIZADO}\n\n${GUIA_CODIGO_LIBRE}\n\n${contextoDisenoActual(diseno)}` :
   `${PROMPT_SISTEMA_CAD}\n\n${opciones.disenoLibre ? PROMPT_DISENO_LIBRE : PROMPT_SIN_DISENO_LIBRE}\n\n${contextoDisenoActual(diseno)}`;
 
 /* ── El agente del proyecto ────────────────────────────────────────────────── */

@@ -728,6 +728,22 @@ describe("leerEmbeddings", () => {
 });
 
 describe("modelo sin visión", () => {
+  it("conserva los píxeles al pasar al respaldo del chat de diseño", async () => {
+    const url = "data:image/jpeg;base64,AAAA";
+    fetchFalso
+      .mockResolvedValueOnce(Response.json({ error: { message: "does not accept image input" } }, { status: 400 }))
+      .mockResolvedValueOnce(respuestaSse([sse(delta({ content: "Ok" }, "stop"), "[DONE]")]));
+    await todos({
+      ...PETICION,
+      exigirVision: true,
+      perfil: { clave: "k", modelo: "sin-vision", respaldo: ["visual"] },
+      mensajes: [{ rol: "usuario", contenido: [{ tipo: "imagen", url }] }],
+    });
+    const peticiones = fetchFalso.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(peticiones.map(p => p.model)).toEqual(["sin-vision", "visual"]);
+    expect(peticiones[1].messages).toEqual(peticiones[0].messages);
+    expect(JSON.stringify(peticiones[1].messages)).toContain(url);
+  });
   it("repite con las imágenes cambiadas por texto si el modelo no las admite", async () => {
     fetchFalso
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "model 'mv/x' does not accept image input" } }), { status: 400 }))

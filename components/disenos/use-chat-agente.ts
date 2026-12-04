@@ -45,7 +45,7 @@ const deGuardado = (m: MensajeGuardado): MensajeChat => ({
   adjuntos: m.adjuntos,
 });
 
-export type Destino = { disenoId: string } | { proyectoId: string };
+export type Destino = { disenoId: string; personalizado?: boolean } | { proyectoId: string };
 
 export function useChatAgente(opciones: {
   destino: Destino;

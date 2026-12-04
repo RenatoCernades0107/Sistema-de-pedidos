@@ -116,6 +116,7 @@ const MAX_ADJUNTOS_REENVIADOS = 8;
 /* ── Lo que se guarda para retomar ─────────────────────────────────────────── */
 
 export type ContextoEjecucion = {
+  personalizado?: boolean;
   /** El mensaje de la persona (o el encargo del agente del proyecto). */
   mensaje: string;
   referencias: ReferenciaCara[];
@@ -143,6 +144,7 @@ export type ContextoEjecucion = {
 };
 
 export function contextoInicial(entrada: {
+  personalizado?: boolean;
   mensaje: string;
   referencias?: ReferenciaCara[];
   adjuntos?: AdjuntoCad[];
@@ -152,6 +154,7 @@ export function contextoInicial(entrada: {
   avisarProyecto?: string | null;
 }): ContextoEjecucion {
   return {
+    personalizado: entrada.personalizado ?? false,
     mensaje: entrada.mensaje,
     referencias: entrada.referencias ?? [],
     adjuntos: entrada.adjuntos ?? [],
@@ -514,12 +517,13 @@ async function prepararDiseno(
   const diseno = await obtenerDiseno(disenoId);
   if (!diseno) return { error: "El diseño ya no está disponible." };
   const libreActivo = disenoLibreActivo() && (await verificarSandbox()).ok;
+  if (c.personalizado && !libreActivo) return { error: "El motor de diseño personalizado no está disponible. Intenta de nuevo cuando esté conectado." };
   const [actual, historial] = await Promise.all([disenoActual(disenoId), listarMensajes(disenoId, MAX_HISTORIAL)]);
   const { mensajes, adjuntos } = await conversacion(historial, c, disenoId);
   const deps = dependenciasDiseno(disenoId, libreActivo, c.conPrecios, adjuntos);
   return {
-    sistema: promptDeTurno(actual, { disenoLibre: libreActivo }),
-    herramientas: herramientasDisponibles(libreActivo),
+    sistema: promptDeTurno(actual, { disenoLibre: libreActivo, personalizado: c.personalizado }),
+    herramientas: herramientasDisponibles(libreActivo, c.personalizado),
     mensajes,
     ejecutar: (nombre, argumentos) => ejecutarHerramienta(nombre, argumentos, deps),
     nombre: diseno.nombre,
@@ -647,6 +651,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
         sistema: base.sistema,
         mensajes,
         herramientas: base.herramientas,
+        exigirVision: true,
         razonamiento: true,
         senal: corte.signal,
       })) {
@@ -691,7 +696,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
       for (const llamada of orden) {
         if (perdida) break;
 
-        if (llamada.nombre === NOMBRE_PREGUNTAR && !pregunto) {
+        if (base.herramientas.some(h => h.nombre === NOMBRE_PREGUNTAR) && llamada.nombre === NOMBRE_PREGUNTAR && !pregunto) {
           const pregunta = leerPregunta(llamada.argumentos);
           if (pregunta) {
             pregunto = true;
@@ -702,7 +707,9 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
         }
 
         emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "inicio" });
-        const resultado: ResultadoHerramienta = llamada.argumentosInvalidos
+        const resultado: ResultadoHerramienta = !base.herramientas.some(h => h.nombre === llamada.nombre)
+          ? { ok: false, contenido: "Herramienta no disponible en este modo. Continúa con las herramientas indicadas.", resumen: "Herramienta no disponible" }
+          : llamada.argumentosInvalidos
           ? {
               ok: false,
               contenido: JSON.stringify({

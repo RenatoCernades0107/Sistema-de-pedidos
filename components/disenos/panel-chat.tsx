@@ -47,6 +47,7 @@ const SUGERENCIAS: { texto: string; icono: LucideIcon }[] = [
 ];
 
 export function PanelChat(props: {
+  personalizado?: boolean;
   disenoId: string;
   onAdjuntos?: (archivos: AdjuntoCad[]) => void;
   onAbrirAdjunto?: AbrirAdjunto;
@@ -176,7 +177,7 @@ export function PanelChat(props: {
   }, []);
 
   const chat = useChatAgente({
-    destino: { disenoId },
+    destino: { disenoId, personalizado: props.personalizado },
     cargarHistorial: useCallback(() => cargarMensajes(disenoId), [disenoId]),
     alEvento,
   });
@@ -232,7 +233,7 @@ export function PanelChat(props: {
           <p className="font-medium">El asistente no está disponible</p>
           <p className="text-muted-foreground max-w-sm text-sm">{sinConfigurar}</p>
           <p className="text-muted-foreground max-w-sm text-sm">
-            Mientras tanto puedes diseñar en las pestañas Modelo y Parámetros.
+            {props.personalizado ? "Vuelve a intentar cuando el asistente esté disponible." : "Mientras tanto puedes diseñar en las pestañas Modelo y Parámetros."}
           </p>
         </div>
       ) : fase === "cargando" && vacio ? (
@@ -247,8 +248,7 @@ export function PanelChat(props: {
             </span>
             <p className="text-base font-semibold">Asistente de diseños</p>
             <p className="text-muted-foreground max-w-sm text-sm">
-              Describe el producto con sus medidas y el material. El diseño aparece en el modelo 3D y lo
-              puedes seguir ajustando aquí o en Parámetros.
+              {props.personalizado ? "Adjunta una foto o describe tu idea. Verás un primer modelo 3D que podrás ajustar en el chat." : "Describe el producto con sus medidas y el material. Puedes ajustar el modelo aquí o en Parámetros."}
             </p>
             {fase === "sin_historial" && (
               <p className="text-muted-foreground max-w-sm text-xs">
@@ -299,6 +299,7 @@ export function PanelChat(props: {
         />
       ) : (
       <ChatCompositor
+        personalizado={props.personalizado}
         texto={texto}
         onTexto={alEscribir}
         onEnviar={() => void enviarTexto()}
