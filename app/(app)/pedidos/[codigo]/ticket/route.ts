@@ -17,6 +17,26 @@ import { bienvenidaPendiente, perfilActual } from "@/lib/sesion";
 import { momentoEnLima } from "@/lib/fecha";
 import { clienteServidor } from "@/lib/supabase-servidor";
 
+/**
+ * El pedido, de la vista que le toca al rol: `pedidos` no se lee directo. La de
+ * ventas no trae montos ni número de comprobante; ahí el total sale de las líneas.
+ */
+async function leerPedido(codigo: string) {
+  const supabase = await clienteServidor();
+  const { data: a } = await supabase
+    .from("pedidos_admin")
+    .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion")
+    .eq("codigo", codigo)
+    .maybeSingle();
+  if (a) return a;
+  const { data: v } = await supabase
+    .from("pedidos_ventas")
+    .select("codigo, nombre_cliente, fecha_creacion")
+    .eq("codigo", codigo)
+    .maybeSingle();
+  return v && { ...v, monto_total: null, monto_pagado: null, numero_comprobante: null };
+}
+
 const texto = { "Content-Type": "text/plain; charset=utf-8" };
 
 export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]/ticket">) {
@@ -32,12 +52,8 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
   const url = new URL(request.url);
   const supabase = await clienteServidor();
 
-  const [{ data: pedido }, { data: cliente }, lineas, odoo, empresa] = await Promise.all([
-    supabase
-      .from("pedidos")
-      .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion")
-      .eq("codigo", codigo)
-      .maybeSingle(),
+  const [pedido, { data: cliente }, lineas, odoo, empresa] = await Promise.all([
+    leerPedido(codigo),
     supabase.rpc("cliente_de_pedido", { p_codigo: codigo }),
     leerLineasDePedido(codigo).catch(() => []),
     leerOdooDePedido(codigo).catch(() => null),
@@ -70,8 +86,8 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
       cantidad: l.corte ? null : l.cantidad,
       importe: l.importe,
     })),
-    total: Number(pedido.monto_total),
-    pagado: Number(pedido.monto_pagado),
+    total: pedido.monto_total ?? lineas.reduce((s, l) => s + (l.importe ?? 0), 0),
+    pagado: pedido.monto_pagado ?? 0,
     empresa,
   });
 
