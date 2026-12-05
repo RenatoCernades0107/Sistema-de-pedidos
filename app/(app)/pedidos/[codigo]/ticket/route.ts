@@ -5,13 +5,17 @@
  * El tipo se elige al registrar el pedido. En pedidos anteriores, lo decide
  * el comprobante registrado y se puede pedir la nota con `?tipo=nota_venta`.
  * `?descargar` lo baja como archivo.
+ *
+ * Una boleta o factura emitida en Odoo sale con el ticket que imprime el propio
+ * Odoo (el angosto, con el QR de SUNAT): es el que la empresa ya usa. Si Odoo no
+ * lo da, o es una nota de venta, lo arma la app (`pdf-ticket`).
  */
 
 import { ROLES } from "@/lib/dominio";
 import { datosEmpresaParaPdf } from "@/lib/empresa-pdf-servidor";
 import { comprobanteDeOdoo } from "@/lib/odoo/facturas-texto";
 import { generarPdfTicket, type TipoTicket } from "@/lib/pdf-ticket";
-import { leerLineasDePedido, leerOdooDePedido } from "@/lib/pedido-odoo-servidor";
+import { leerLineasDePedido, leerOdooDePedido, pdfTicketDePedido } from "@/lib/pedido-odoo-servidor";
 import { bienvenidaPendiente, perfilActual } from "@/lib/sesion";
 import { momentoEnLima } from "@/lib/fecha";
 import { clienteServidor } from "@/lib/supabase-servidor";
@@ -78,6 +82,20 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
         ? pedido.numero_comprobante
         : (pedido.codigo ?? codigo);
 
+  const cabeceras = (nombre: string, pdf: Uint8Array) => ({
+    "Content-Type": "application/pdf",
+    "Content-Length": String(pdf.byteLength),
+    "Content-Disposition": `${url.searchParams.has("descargar") ? "attachment" : "inline"}; filename="ticket-${nombre}.pdf"`,
+    "Cache-Control": "private, no-store",
+    "X-Robots-Tag": "noindex",
+  });
+
+  // El de Odoo, solo para el comprobante que Odoo emitió: una nota de venta no es de Odoo.
+  if (tipo !== "nota_venta" && comprobanteDeOdoo(odoo?.facturaNombre)) {
+    const deOdoo = await pdfTicketDePedido(odoo?.facturaId);
+    if (deOdoo) return new Response(deOdoo.pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, deOdoo.pdf) });
+  }
+
   const pdf = await generarPdfTicket({
     tipo,
     numero,
@@ -97,14 +115,5 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     empresa,
   });
 
-  const disposicion = url.searchParams.has("descargar") ? "attachment" : "inline";
-  return new Response(pdf as Uint8Array<ArrayBuffer>, {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Length": String(pdf.byteLength),
-      "Content-Disposition": `${disposicion}; filename="ticket-${numero}.pdf"`,
-      "Cache-Control": "private, no-store",
-      "X-Robots-Tag": "noindex",
-    },
-  });
+  return new Response(pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, pdf) });
 }

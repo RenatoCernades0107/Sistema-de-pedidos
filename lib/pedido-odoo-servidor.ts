@@ -14,7 +14,7 @@ import { leerCorte } from "./cortes/guardado";
 import { confirmarEnOdoo } from "./cotizaciones-servidor";
 import { mensajeDeError } from "./errores";
 import { cancelarPedidoDeVenta, validarEntrega } from "./odoo/entregas";
-import { emitirFactura, pdfDeFactura, type PdfFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
+import { emitirFactura, pdfDeFactura, pdfTicketDeFactura, type PdfFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { cantidadesParaDescontar, type LineaDePedido, type OdooDePedido } from "./pedido-lineas";
 import {
@@ -283,5 +283,21 @@ export async function pdfComprobanteDePedido(
     return { ok: true, comprobante: await pdfDeFactura(odoo.facturaId) };
   } catch (e) {
     return { ok: false, error: mensaje(e, "pdf comprobante"), estado: 502 };
+  }
+}
+
+/**
+ * El ticket de 80 mm del comprobante emitido de un pedido, el que imprime Odoo.
+ * `null` si no hay (el pedido no tiene factura de Odoo, este Odoo no tiene ese
+ * reporte o no lo entrega): quien llama arma el ticket de la app, así que aquí
+ * un fallo se anota y no se propaga.
+ */
+export async function pdfTicketDePedido(facturaId: number | null | undefined): Promise<PdfFactura | null> {
+  if (!facturaId || !odooConfigurado()) return null;
+  try {
+    return await pdfTicketDeFactura(facturaId);
+  } catch (e) {
+    console.error("[odoo] ticket del comprobante", facturaId, mensaje(e, "ticket comprobante"));
+    return null;
   }
 }

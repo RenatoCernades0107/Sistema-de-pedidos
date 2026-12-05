@@ -11,7 +11,9 @@ import {
   DIRECCION_DE_RELLENO,
   actualizarObservacionesFactura,
   emitirFactura,
+  elegirReporteTicket,
   pdfDeFactura,
+  pdfTicketDeFactura,
   hoyEnLima,
   sumarDias,
 } from "./facturas";
@@ -288,5 +290,72 @@ describe("pdfDeFactura", () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toMatch(/contraseña del usuario de Odoo, no una API key/);
     expect((error as Error).message).toMatch(/no tiene el asistente/);
+  });
+});
+
+describe("elegirReporteTicket", () => {
+  it("toma el reporte que dice ticket y deja los demás", () => {
+    expect(
+      elegirReporteTicket([
+        { name: "Facturas", report_name: "account.report_invoice", report_type: "qweb-pdf" },
+        { name: "Ticket", report_name: "l10n_pe_ticket.report_ticket", report_type: "qweb-pdf" },
+      ]),
+    ).toEqual({ nombre: "Ticket", tecnico: "l10n_pe_ticket.report_ticket" });
+  });
+
+  it("no confunde el ticket de caja ni los que no son PDF", () => {
+    expect(
+      elegirReporteTicket([
+        { name: "Ticket de caja", report_name: "point_of_sale.ticket", report_type: "qweb-pdf" },
+        { name: "Ticket térmico", report_name: "x.ticket_html", report_type: "qweb-html" },
+        { name: "Facturas", report_name: "account.report_invoice", report_type: "qweb-pdf" },
+      ])?.tecnico,
+    ).toBe("point_of_sale.ticket");
+    expect(elegirReporteTicket([{ name: "Facturas", report_name: "account.report_invoice", report_type: "qweb-pdf" }])).toBeNull();
+  });
+});
+
+describe("pdfTicketDeFactura", () => {
+  const texto = (pdf: Uint8Array) => Buffer.from(pdf).toString();
+
+  it("pide el ticket que Odoo tiene en «Imprimir», no la factura A4", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos, tipo: "boleta" });
+    const r = await pdfTicketDeFactura(f.id);
+    expect(r?.nombre).toBe(f.nombre);
+    expect(texto(r!.pdf)).toBe(`%PDF-1.4 ticket ${f.nombre}`);
+  });
+
+  it("con ODOO_REPORTE_TICKET usa ese reporte sin buscar", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    vi.stubEnv("ODOO_REPORTE_TICKET", "account.report_invoice");
+    try {
+      expect(texto((await pdfTicketDeFactura(f.id))!.pdf)).toBe(`%PDF-1.4 impreso ${f.nombre}`);
+    } finally {
+      vi.stubEnv("ODOO_REPORTE_TICKET", "");
+    }
+  });
+
+  it("sin ese reporte en Odoo, null: la app arma el suyo", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    const reportes = odoo.estado().reportes;
+    reportes.splice(0, reportes.length, ...reportes.filter((r) => r.report_name === "account.report_invoice"));
+    expect(await pdfTicketDeFactura(f.id)).toBeNull();
+  });
+
+  it("con una API key no se puede entrar al reporte: null", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.fijarModo("solo-api-key");
+    expect(await pdfTicketDeFactura(f.id)).toBeNull();
+  });
+
+  it("de un comprobante sin publicar, null", async () => {
+    const orderId = await venta();
+    const f = await emitirFactura({ orderId, ...datos });
+    odoo.estado().facturas[0].state = "draft";
+    expect(await pdfTicketDeFactura(f.id)).toBeNull();
   });
 });

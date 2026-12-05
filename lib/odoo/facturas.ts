@@ -464,6 +464,76 @@ async function generarConAsistente(facturaId: number): Promise<boolean> {
   return false;
 }
 
+/* ── El ticket (80 mm) ───────────────────────────────────────────────────── */
+
+interface ReporteOdoo {
+  nombre: string;
+  /** El nombre técnico que va en `/report/pdf/<reporte>/<id>`. */
+  tecnico: string;
+}
+
+/**
+ * Cuál reporte de la factura es el ticket. La empresa lo tiene en el menú
+ * «Imprimir» de la factura (el angosto, con QR, de la localización). Su nombre
+ * técnico depende del módulo, así que:
+ *
+ *   - `ODOO_REPORTE_TICKET` lo fija a mano (`npm run odoo:ticket` lista los candidatos);
+ *   - si no, se busca entre los reportes de la factura el que diga «ticket».
+ */
+export function elegirReporteTicket(
+  reportes: { name?: unknown; report_name?: unknown; report_type?: unknown }[],
+): ReporteOdoo | null {
+  const candidatos = reportes
+    .map((r) => ({
+      nombre: String(r.name ?? ""),
+      tecnico: String(r.report_name ?? ""),
+      pdf: !r.report_type || r.report_type === "qweb-pdf",
+    }))
+    .filter((r) => r.pdf && r.tecnico && /ticket|tiquet/i.test(`${r.nombre} ${r.tecnico}`));
+  // El nombre que ve la persona pesa más que el técnico; y un ticket «de pago» o de caja no es este.
+  const puntos = (r: { nombre: string; tecnico: string }) =>
+    (/ticket|tiquet/i.test(r.nombre) ? 2 : 0) + (/ticket|tiquet/i.test(r.tecnico) ? 1 : 0) - (/pos|caja|pago|payment/i.test(`${r.nombre} ${r.tecnico}`) ? 3 : 0);
+  const [mejor] = candidatos.sort((a, b) => puntos(b) - puntos(a));
+  return mejor ? { nombre: mejor.nombre, tecnico: mejor.tecnico } : null;
+}
+
+let reporteTicket: Promise<ReporteOdoo | null> | null = null;
+registrarReinicio(() => (reporteTicket = null));
+
+async function buscarReporteTicket(): Promise<ReporteOdoo | null> {
+  const fijo = process.env.ODOO_REPORTE_TICKET?.trim();
+  if (fijo) return { nombre: fijo, tecnico: fijo };
+  const reportes = await ejecutar<Fila[]>("ir.actions.report", "search_read", [[["model", "=", "account.move"]]], {
+    fields: ["name", "report_name", "report_type"],
+  });
+  return elegirReporteTicket(reportes);
+}
+
+/**
+ * El ticket del comprobante tal como lo imprime Odoo (el angosto, con el QR de
+ * SUNAT): el mismo botón «Imprimir» → ticket de la factura. `null` si este Odoo
+ * no tiene ese reporte o no deja pedirlo (con una API key no se puede entrar al
+ * reporte); quien llama arma entonces el ticket de la app.
+ */
+export async function pdfTicketDeFactura(facturaId: number): Promise<PdfFactura | null> {
+  const [fila] = await leerFacturas([facturaId]);
+  if (!fila || fila.state !== "posted") return null;
+
+  reporteTicket ??= buscarReporteTicket();
+  let reporte: ReporteOdoo | null;
+  try {
+    reporte = await reporteTicket;
+  } catch (e) {
+    reporteTicket = null;
+    throw e;
+  }
+  if (!reporte) return null;
+
+  const pdf = await descargarReporte(reporte.tecnico, facturaId);
+  if (!pdf || !esPdf(pdf)) return null;
+  return { nombre: texto(fila.name) ?? `#${facturaId}`, pdf };
+}
+
 /** El reporte de la factura de Odoo: el de "Imprimir". La localización lo hereda, con su QR. */
 const REPORTE_FACTURA = "account.report_invoice";
 
