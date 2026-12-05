@@ -155,6 +155,12 @@ function sembrar() {
     "ir.attachment": [] as Registro[],
     "x.sunat.cpe": [] as Registro[],
     "account.move.send.wizard": [] as Registro[],
+    // Los reportes del menú «Imprimir» de la factura: el A4 y el ticket angosto de la localización.
+    "ir.actions.report": [
+      { id: 1, name: "Facturas", model: "account.move", report_name: "account.report_invoice", report_type: "qweb-pdf" },
+      { id: 2, name: "Ticket", model: "account.move", report_name: "l10n_pe_ticket.report_ticket", report_type: "qweb-pdf" },
+      { id: 3, name: "Ticket de caja", model: "pos.order", report_name: "point_of_sale.report_saledetails", report_type: "qweb-pdf" },
+    ] as Registro[],
     // Los diarios de cobro, como en el Odoo de la empresa: los bancos se llaman como su número de cuenta.
     "account.journal": [
       { id: 6, name: "1912401358040", type: "bank", code: "BNK1", bank_acc_number: false },
@@ -260,6 +266,7 @@ const CAMPOS: Record<string, string[]> = {
   "account.payment": ["name", "journal_id", "amount", "date", "memo", "state", "move_id"],
   "ir.attachment": ["name", "datas", "mimetype", "res_model", "res_id", "res_field"],
   "account.move.send.wizard": ["move_id", "sending_methods"],
+  "ir.actions.report": ["name", "model", "report_name", "report_type"],
   "account.payment.term": ["name", "line_ids"],
   "account.payment.term.line": ["nb_days"],
   "l10n_latam.document.type": ["code", "name"],
@@ -1510,6 +1517,7 @@ export async function crearOdooFalso(
     }),
     quants: datos["stock.quant"],
     modelos: datos["ir.model"],
+    reportes: datos["ir.actions.report"],
     compras: datos["purchase.order"].map((o): Registro & { lineas: Registro[] } => ({
       ...o,
       lineas: datos["purchase.order.line"]
@@ -1563,16 +1571,16 @@ export async function crearOdooFalso(
         res.setHeader("Set-Cookie", "session_id=sesion-falsa; Path=/; HttpOnly");
         return json(res, 200, { jsonrpc: "2.0", result: { uid: 2 } });
       }
-      const reporte = req.url?.match(/^\/report\/pdf\/account\.report_invoice\/(\d+)$/);
-      if (reporte && req.method === "GET") {
+      const reporte = req.url?.match(/^\/report\/pdf\/([\w.]+)\/(\d+)$/);
+      if (reporte && req.method === "GET" && datos["ir.actions.report"].some((r) => r.report_name === reporte[1])) {
         if (!String(req.headers.cookie ?? "").includes("session_id=sesion-falsa")) {
           res.writeHead(303, { Location: "/web/login" });
           return res.end();
         }
-        const factura = datos["account.move"].find((f) => f.id === Number(reporte[1]));
+        const factura = datos["account.move"].find((f) => f.id === Number(reporte[2]));
         if (!factura) return json(res, 404, { error: "No existe" });
         res.writeHead(200, { "Content-Type": "application/pdf" });
-        return res.end(`%PDF-1.4 impreso ${factura.name}`);
+        return res.end(`%PDF-1.4 ${/ticket/.test(reporte[1]) ? "ticket" : "impreso"} ${factura.name}`);
       }
       if (req.url === "/jsonrpc" && req.method === "POST") {
         const peticion = JSON.parse(cuerpo) as { id: number; params: Parameters<typeof rpc>[0] };
