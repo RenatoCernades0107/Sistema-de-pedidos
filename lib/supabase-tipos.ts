@@ -2685,6 +2685,192 @@ export type Database = {
           },
         ]
       }
+      marketing_campanas: {
+        Row: {
+          audiencia: string[]
+          creada_por: string | null
+          created_at: string
+          estado: string
+          id: string
+          nombre: string
+          plantilla_id: string
+        }
+        Insert: {
+          audiencia?: string[]
+          creada_por?: string | null
+          created_at?: string
+          estado?: string
+          id?: string
+          nombre: string
+          plantilla_id: string
+        }
+        Update: {
+          audiencia?: string[]
+          creada_por?: string | null
+          created_at?: string
+          estado?: string
+          id?: string
+          nombre?: string
+          plantilla_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_campanas_creada_por_fkey"
+            columns: ["creada_por"]
+            isOneToOne: false
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketing_campanas_plantilla_id_fkey"
+            columns: ["plantilla_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_plantillas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketing_contactos: {
+        Row: {
+          created_at: string
+          empresa: string | null
+          id: string
+          no_contactar: boolean
+          nombre: string
+          notas: string | null
+          odoo_partner_id: number | null
+          origen: string
+          telefono: string | null
+          tipo: string
+          ultima_compra_pc: string | null
+          unidades_pc: number | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          empresa?: string | null
+          id?: string
+          no_contactar?: boolean
+          nombre: string
+          notas?: string | null
+          odoo_partner_id?: number | null
+          origen?: string
+          telefono?: string | null
+          tipo: string
+          ultima_compra_pc?: string | null
+          unidades_pc?: number | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          empresa?: string | null
+          id?: string
+          no_contactar?: boolean
+          nombre?: string
+          notas?: string | null
+          odoo_partner_id?: number | null
+          origen?: string
+          telefono?: string | null
+          tipo?: string
+          ultima_compra_pc?: string | null
+          unidades_pc?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      marketing_envios: {
+        Row: {
+          actualizado_en: string
+          campana_id: string
+          contacto_id: string
+          created_at: string
+          error: string | null
+          estado: string
+          id: string
+          telefono: string
+          wamid: string | null
+        }
+        Insert: {
+          actualizado_en?: string
+          campana_id: string
+          contacto_id: string
+          created_at?: string
+          error?: string | null
+          estado?: string
+          id?: string
+          telefono: string
+          wamid?: string | null
+        }
+        Update: {
+          actualizado_en?: string
+          campana_id?: string
+          contacto_id?: string
+          created_at?: string
+          error?: string | null
+          estado?: string
+          id?: string
+          telefono?: string
+          wamid?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_envios_campana_id_fkey"
+            columns: ["campana_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_campanas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketing_envios_contacto_id_fkey"
+            columns: ["contacto_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_contactos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketing_plantillas: {
+        Row: {
+          created_at: string
+          cuerpo: string
+          estado: string
+          header_tipo: string
+          id: string
+          idioma: string
+          kapso_template_id: string | null
+          media_path: string | null
+          motivo_rechazo: string | null
+          nombre: string
+          pie: string | null
+        }
+        Insert: {
+          created_at?: string
+          cuerpo: string
+          estado?: string
+          header_tipo?: string
+          id?: string
+          idioma?: string
+          kapso_template_id?: string | null
+          media_path?: string | null
+          motivo_rechazo?: string | null
+          nombre: string
+          pie?: string | null
+        }
+        Update: {
+          created_at?: string
+          cuerpo?: string
+          estado?: string
+          header_tipo?: string
+          id?: string
+          idioma?: string
+          kapso_template_id?: string | null
+          media_path?: string | null
+          motivo_rechazo?: string | null
+          nombre?: string
+          pie?: string | null
+        }
+        Relationships: []
+      }
       mensaje_adjuntos: {
         Row: {
           alto: number | null
@@ -4561,6 +4747,14 @@ export type Database = {
           p_wamid: string | null
         }
         Returns: { anuncio: Json | null; conversacion_id: string; duplicado: boolean; estado: string }[]
+      }
+      marketing_registrar_estado: {
+        Args: { p_clave: string; p_error?: string | null; p_estado: string; p_wamid: string }
+        Returns: boolean
+      }
+      marketing_registrar_respuesta: {
+        Args: { p_baja?: boolean; p_clave: string; p_telefono: string }
+        Returns: boolean
       }
       atiende_conversaciones: { Args: never; Returns: boolean }
       abrir_diseno_whatsapp: { Args: { p_conversacion_id: string }; Returns: string }

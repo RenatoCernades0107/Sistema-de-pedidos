@@ -12,13 +12,16 @@
  *
  * En Kapso: el número → Webhooks → URL `https://<dominio>/api/whatsapp/webhook`,
  * eventos `whatsapp.message.received` y `whatsapp.message.sent` (para ver lo que el
- * equipo responde desde la app del celular). Ver lib/agente-whatsapp/webhook.ts.
+ * equipo responde desde la app del celular), y para las campañas de marketing
+ * `whatsapp.message.delivered`, `whatsapp.message.read` y `whatsapp.message.failed`.
+ * Ver lib/agente-whatsapp/webhook.ts.
  */
 
 import { after } from "next/server";
 import { verifyKapsoWebhookSignature } from "@kapso/whatsapp-cloud-api/server";
-import { leerEventos } from "@/lib/agente-whatsapp/webhook";
+import { leerEventos, leerEventosEstado } from "@/lib/agente-whatsapp/webhook";
 import { procesarEventos } from "@/lib/agente-whatsapp/whatsapp-servidor";
+import { registrarEstadosMarketing } from "@/lib/marketing/respuestas-servidor";
 
 export const maxDuration = 300;
 
@@ -44,7 +47,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Cuerpo inválido." }, { status: 400 });
   }
 
-  const eventos = leerEventos(cuerpo, request.headers.get("x-webhook-event"));
+  const tipoEvento = request.headers.get("x-webhook-event");
+  const eventos = leerEventos(cuerpo, tipoEvento);
   if (eventos.length) after(() => procesarEventos(eventos));
+  // Entregado / leído / falló de los mensajes de campañas de marketing.
+  const estados = leerEventosEstado(cuerpo, tipoEvento);
+  if (estados.length) after(() => registrarEstadosMarketing(estados));
   return Response.json({ ok: true, eventos: eventos.length });
 }

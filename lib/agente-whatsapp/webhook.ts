@@ -16,6 +16,7 @@
 
 import { anuncioDeReferral } from "./canal";
 import type { Anuncio } from "./tipos";
+import type { EventoEstadoMensaje } from "@/lib/marketing/tipos";
 
 /** Un archivo que mandó el cliente (o el asesor desde el celular), guardado en Kapso. */
 export interface AdjuntoWhatsapp {
@@ -170,4 +171,66 @@ export function leerAdjuntosWhatsapp(json: unknown): AdjuntoWhatsapp[] {
       },
     ];
   });
+}
+
+/* ── Estados de los mensajes salientes (marketing) ───────────────────────────── */
+
+const ESTADO_DE_EVENTO: Record<string, EventoEstadoMensaje["estado"]> = {
+  "whatsapp.message.sent": "enviado",
+  "whatsapp.message.delivered": "entregado",
+  "whatsapp.message.read": "leido",
+  "whatsapp.message.failed": "fallo",
+};
+const ESTADO_DE_STATUS: Record<string, EventoEstadoMensaje["estado"]> = {
+  sent: "enviado",
+  delivered: "entregado",
+  read: "leido",
+  failed: "fallo",
+};
+
+/** El error de un mensaje fallido, de donde venga (`message.errors`, `kapso.statuses`, `error`). */
+function errorDeEstado(p: Obj, m: Obj): string | null {
+  const kapso = obj(m.kapso);
+  const candidatos: unknown[] = [
+    ...(Array.isArray(m.errors) ? m.errors : []),
+    ...(Array.isArray(kapso.errors) ? kapso.errors : []),
+    ...(Array.isArray(kapso.statuses)
+      ? kapso.statuses.flatMap((s) => (Array.isArray(obj(s).errors) ? (obj(s).errors as unknown[]) : []))
+      : []),
+    ...(Array.isArray(p.errors) ? p.errors : []),
+    p.error,
+    kapso.error,
+  ];
+  for (const c of candidatos) {
+    if (typeof c === "string" && c.trim()) return c.trim();
+    const e = obj(c);
+    const detalle = cadena(obj(e.error_data).details) ?? cadena(e.message) ?? cadena(e.title);
+    if (detalle) return e.code !== undefined ? `(#${e.code}) ${detalle}` : detalle;
+  }
+  return null;
+}
+
+/** Un evento de estado (enviado / entregado / leído / falló) de un mensaje saliente, o `null`. */
+export function eventoEstadoDePayload(payload: unknown, tipoEvento: string | null): EventoEstadoMensaje | null {
+  const p = obj(payload);
+  const m = obj(p.message);
+  const kapso = obj(m.kapso);
+  const wamid = cadena(m.id) ?? cadena(p.message_id) ?? cadena(p.wamid);
+  if (!wamid) return null;
+  let estado = tipoEvento ? ESTADO_DE_EVENTO[tipoEvento] : undefined;
+  if (!estado && !tipoEvento) {
+    // Sin cabecera: solo si el payload dice claramente que es un saliente con estado.
+    if (cadena(kapso.direction) !== "outbound") return null;
+    estado = ESTADO_DE_STATUS[cadena(kapso.status) ?? cadena(m.status) ?? ""];
+  }
+  if (!estado) return null;
+  return { wamid, estado, error: estado === "fallo" ? errorDeEstado(p, m) ?? "Falló el envío" : null };
+}
+
+/** Los eventos de estado de un webhook (suelto o en lote). No cambia `leerEventos`. */
+export function leerEventosEstado(cuerpo: unknown, eventoHeader: string | null): EventoEstadoMensaje[] {
+  const c = obj(cuerpo);
+  const tipo = eventoHeader ?? cadena(c.type) ?? cadena(c.event) ?? null;
+  const payloads = c.batch === true && Array.isArray(c.data) ? c.data : [cuerpo];
+  return payloads.map((p) => eventoEstadoDePayload(p, tipo)).filter((e): e is EventoEstadoMensaje => e !== null);
 }

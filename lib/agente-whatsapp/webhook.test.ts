@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leerAdjuntosWhatsapp, leerEventos } from "./webhook";
+import { leerAdjuntosWhatsapp, leerEventos, leerEventosEstado } from "./webhook";
 
 /** Un `whatsapp.message.received` como los de la documentación de Kapso. */
 const recibido = (message: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -127,5 +127,54 @@ describe("leerAdjuntosWhatsapp", () => {
         { origen: "whatsapp" },
       ]),
     ).toEqual([{ origen: "whatsapp", url: "https://api.kapso.ai/media/1", nombre: "a.jpg", mime: "image/jpeg", tamano: 3 }]);
+  });
+});
+
+describe("leerEventosEstado", () => {
+  const saliente = (extra: Record<string, unknown> = {}) => ({
+    message: {
+      id: "wamid.mkt",
+      timestamp: "1730092800",
+      to: "51999000111",
+      type: "template",
+      kapso: { direction: "outbound", origin: "cloud_api", status: "delivered" },
+      ...extra,
+    },
+    conversation: { id: "conv_1", phone_number: "51999000111", phone_number_id: "PNID" },
+    phone_number_id: "PNID",
+  });
+
+  it("entregado, leído y enviado según la cabecera", () => {
+    expect(leerEventosEstado(saliente(), "whatsapp.message.delivered")).toEqual([
+      { wamid: "wamid.mkt", estado: "entregado", error: null },
+    ]);
+    expect(leerEventosEstado(saliente(), "whatsapp.message.read")[0].estado).toBe("leido");
+    expect(leerEventosEstado(saliente(), "whatsapp.message.sent")[0].estado).toBe("enviado");
+  });
+
+  it("un fallo trae el error de Meta", () => {
+    const [e] = leerEventosEstado(
+      saliente({ errors: [{ code: 131049, title: "Not delivered", error_data: { details: "Límite de marketing" } }] }),
+      "whatsapp.message.failed",
+    );
+    expect(e).toEqual({ wamid: "wamid.mkt", estado: "fallo", error: "(#131049) Límite de marketing" });
+    expect(leerEventosEstado(saliente(), "whatsapp.message.failed")[0].error).toBe("Falló el envío");
+  });
+
+  it("en lote", () => {
+    const lote = { batch: true, data: [saliente(), saliente({ id: "wamid.2" })] };
+    expect(leerEventosEstado(lote, "whatsapp.message.read").map((e) => e.wamid)).toEqual(["wamid.mkt", "wamid.2"]);
+  });
+
+  it("los mensajes recibidos no son estados, y leerEventos no ve los estados", () => {
+    expect(
+      leerEventosEstado(recibido({ type: "text", text: { body: "hola" } }), "whatsapp.message.received"),
+    ).toEqual([]);
+    expect(leerEventos(saliente(), "whatsapp.message.delivered")).toEqual([]);
+  });
+
+  it("sin cabecera, solo si el saliente trae su estado", () => {
+    expect(leerEventosEstado(saliente(), null)).toEqual([{ wamid: "wamid.mkt", estado: "entregado", error: null }]);
+    expect(leerEventosEstado(recibido({ type: "text", text: { body: "hola" } }), null)).toEqual([]);
   });
 });
