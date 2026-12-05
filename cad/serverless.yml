@@ -91,6 +91,9 @@ resources:
     SandboxRole:
       Type: AWS::IAM::Role
       Properties:
+        # Obligatorio para `deploy function` (npm run aws:deploy:sandbox): Serverless
+        # arma el ARN del rol a partir de este nombre. Los nombres IAM son globales.
+        RoleName: ${self:service}-${sls:stage}-${aws:region}-sandbox
         AssumeRolePolicyDocument:
           Version: "2012-10-17"
           Statement:
