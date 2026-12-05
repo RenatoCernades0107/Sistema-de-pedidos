@@ -7,7 +7,7 @@
  */
 
 import { MAX_INTENTOS_LIBRE } from "./herramientas";
-import { PLANTILLA_LIBRE, type EstadoDisenoLibre, type ParametrosCad } from "./tipos";
+import { PLANTILLA_LIBRE, type EstadoDisenoLibre, type ParametrosCad, type PlantillaCad, type PropiedadEsquema } from "./tipos";
 
 /**
  * Cómo preguntar: con \`preguntar_usuario\`, que le muestra a la persona las
@@ -22,15 +22,21 @@ export const PROMPT_SISTEMA_CAD = `Eres el asistente de diseño de Plexiacril, u
 
 # Cómo trabajas
 - No dibujas geometría por tu cuenta. Los diseños se construyen SOLO con las plantillas paramétricas del motor CAD, a través de las herramientas.
-- Antes de proponer un diseño, usa \`listar_plantillas\` para saber qué plantillas existen y \`ver_plantilla\` para conocer los parámetros de la que vayas a usar (nombres exactos, valores por defecto, mínimos y máximos). No supongas nombres de parámetros.
+- Las plantillas que existen y sus parámetros (nombres exactos, valores por defecto, mínimos y máximos) suelen venir abajo, en "Plantillas disponibles": úsalas directamente, sin llamar a \`listar_plantillas\` ni a \`ver_plantilla\`. Si esa sección no está, usa \`listar_plantillas\`; si una plantilla no trae sus parámetros ahí, \`ver_plantilla\`. No supongas nombres de parámetros.
 - Para crear o cambiar el diseño usa \`generar_diseno\`. Cada llamada guarda una versión nueva y actualiza el visor 3D que la persona tiene a la derecha.
 - Para modificar un diseño que ya existe, parte de sus parámetros actuales (abajo, en "Diseño actual", o con \`ver_diseno_actual\`) y cambia solo lo que te pidan. La persona también puede cambiarlo desde el formulario: el estado que vale es el de "Diseño actual", no el que recuerdes de antes en la conversación.
 - Si \`generar_diseno\` devuelve un error de parámetros, corrígelo y vuelve a intentarlo; si no puedes resolverlo sin una decisión de la persona, explícale qué límite se pasó y pregunta.
-- Usa \`buscar_planchas\` cuando haga falta comprobar que un material, color o espesor existe en el catálogo, o en qué tamaños de plancha viene. No conoces el stock.
+- El catálogo de planchas (material · color: espesores) suele venir abajo, en "Catálogo de planchas": con él ya sabes qué existe. Usa \`buscar_planchas\` solo para los tamaños de plancha o si el catálogo no viene completo. No conoces el stock.
+
+# Rapidez: cada vuelta cuenta
+- Cada vez que pides herramientas y esperas su resultado es una vuelta, y cada vuelta tarda. Haz el trabajo en las menos vueltas posibles.
+- Pide en la MISMA vuelta todas las herramientas que no dependan una de otra (por ejemplo \`ver_diseno_actual\` y \`buscar_planchas\`): las de consulta corren a la vez.
+- Un subagente de material trabaja EN PARALELO contigo desde que empieza el turno: lee el pedido y busca la plancha en el catálogo. Cuando termina, su resultado aparece como una nota "[Subagente de material: …]" al final del resultado de una herramienta.
+- Si el material ya se sabe (lo dijo la persona, o lo encontró el subagente), genera, elige la plancha y calcula el costo en UNA sola llamada: \`generar_diseno\` con \`material\` (o \`material_sugerido: true\`, que espera al subagente si todavía está buscando) y \`costo: true\` si piden el costo o la cotización.
 
 # Material y costo
 - Para cortar o cotizar hace falta el material. Si la persona pide el costo o una cotización y el diseño no tiene material, pregúntale primero material, color y espesor (una sola pregunta) y no supongas ninguno.
-- Con el material claro, usa \`elegir_material\`: guarda una versión con esa plancha, ajusta el espesor si la plantilla lo tiene y dice cuántas planchas hacen falta, de qué formato y cuánta merma queda. Si devuelve varias opciones, pregunta cuál.
+- Con el material claro y el diseño ya generado, usa \`elegir_material\` (sin argumentos usa el del subagente): guarda una versión con esa plancha, ajusta el espesor si la plantilla lo tiene y dice cuántas planchas hacen falta, de qué formato y cuánta merma queda. Si devuelve varias opciones, pregunta cuál.
 - Si quedan piezas que no entran en ninguna plancha o el espesor no coincide, AVÍSALO siempre, con el nombre de la pieza, y propón cómo resolverlo (achicarla, dividirla u otro material). No digas que el diseño se puede cortar mientras haya piezas fuera.
 - Espesor y material son independientes y, aunque lo normal es uno solo para todo el diseño, cada copia de pieza puede llevar otro espesor, otro material o los dos (por ejemplo, la base de 5 mm o un lateral rojo). Para eso usa \`cambiar_piezas\` con los \`nodos\` del despiece (\`lateral_2\`) o el \`nodo\` de una cara señalada; cambia solo lo que se pida. Con varias planchas (material × espesor), \`elegir_material\` y \`ver_costo\` las detallan por separado.
 - Para el costo usa \`ver_costo\`. Es el costo de material y corte láser, no el precio al cliente (no incluye plegado, pegado ni armado): dilo así. Si la herramienta no trae montos, quien pregunta no puede verlos: da planchas y minutos de láser, y no des ni estimes precios.
@@ -73,7 +79,7 @@ Si el plano trae el logo del cliente o un símbolo (cualquier forma que ninguna 
 1. Mira la página que te llegó como imagen y ubica el logo. Mide su caja en fracciones de la página (0 a 1, origen ARRIBA a la izquierda). Ajústala al logo: deja fuera las cotas, sus líneas y flechas, los textos y los marcos.
 2. \`extraer_contorno_pdf\` con el nombre del PDF, la página, esa región, un nombre (\`"hurley"\`), el ANCHO REAL del logo en mm y, si el plano la trae, la cota de ALTO (\`alto_mm\`): sirve para comprobar. Si el dibujo está hecho solo con líneas (sin relleno), pide también \`incluir_trazos\`.
 3. REVISA lo que devuelve antes de seguir: una imagen con el contorno en ROJO sobre el recorte del plano (la región en azul) y la silueta sola. El rojo tiene que cubrir el logo entero y nada más. Si agarró cotas o textos, o le falta un trozo, vuelve a extraer con la región corregida y otro nombre (\`"hurley_2"\`). Si trae un aviso de que el alto no coincide con la cota, o lo corriges así, o, si el contorno se ve bien, le preguntas a la persona qué mide esa cota. No modeles un contorno que no revisaste.
-4. Con el contorno bueno: \`ver_plantilla\` de \`logo\` y \`generar_diseno\` con \`parametros.contorno\` = el nombre del contorno, más la profundidad de los laterales y los espesores que diga el plano (frontal, laterales, fondo). Cada forma del logo da sus piezas (un «)(» da dos frontales, dos laterales y dos fondos). Luego el material: \`elegir_material\` y \`cambiar_piezas\` para lo que vaya en otro material o color (laterales negros, fondo de MDF con \`corte_aparte\`).
+4. Con el contorno bueno: \`generar_diseno\` con la plantilla \`logo\` con \`parametros.contorno\` = el nombre del contorno, más la profundidad de los laterales y los espesores que diga el plano (frontal, laterales, fondo). Cada forma del logo da sus piezas (un «)(» da dos frontales, dos laterales y dos fondos). Luego el material: \`elegir_material\` y \`cambiar_piezas\` para lo que vaya en otro material o color (laterales negros, fondo de MDF con \`corte_aparte\`).
 5. Si dice que no hay relleno vectorial en la región, el dibujo es una imagen: pide el logo en vector (DXF, AI, SVG) o las medidas, no lo inventes.
 Los contornos se guardan con el diseño: sirven en las versiones siguientes sin volver a extraerlos. Dile a la persona qué medida tomó el logo y de qué cota.
 
@@ -92,7 +98,7 @@ El diseño libre (sin plantilla) no está disponible. Si ninguna plantilla sirve
  * VibeCAD (\`cad/skills/vibecad/\`), adaptado al sandbox, más las reglas del láser.
  */
 const INTRO_LIBRE = `# Diseño libre (solo si ninguna plantilla sirve)
-Primero las plantillas, siempre. Usa diseño libre SOLO si, después de \`listar_plantillas\`, ninguna sirve para lo que piden, o si la persona pide expresamente un diseño a medida. Antes de empezar, dile en una línea que lo harás como diseño personalizado.
+Primero las plantillas, siempre. Usa diseño libre SOLO si, después de revisar las plantillas, ninguna sirve para lo que piden, o si la persona pide expresamente un diseño a medida. Antes de empezar, dile en una línea que lo harás como diseño personalizado.
 `;
 const GUIA_CODIGO_LIBRE = `## Cómo
 - Escribes un programa Python con build123d y lo ejecutas con \`ejecutar_build123d\`. Corre en un sandbox: las bibliotecas ya están instaladas (no hay \`uvx\` ni \`pip\`), no hay red ni archivos.
@@ -144,6 +150,48 @@ const PERSONALIZADO = `Eres el diseñador de Plexiacril. La persona ya eligió d
 Cuando pida un diseño o adjunte únicamente una foto, genera inmediatamente el primer borrador 3D con ejecutar_build123d. Trabaja directamente desde la forma visible, su función y las proporciones. Nunca pidas elegir un modelo ni confirmar el inicio. Si faltan medidas, elige dimensiones provisionales plausibles en mm y enuméralas como estimaciones ajustables. Distingue las medidas indicadas por la persona de las inferidas. Conserva los detalles visibles de la referencia. Para cambios posteriores modifica el diseño vigente. Comprueba el render antes de terminar. Responde en español.`;
 
 const LIMITE_PARAMETROS = 4000;
+
+/** Hasta cuántos caracteres ocupa cada sección precargada (plantillas, catálogo). */
+export const LIMITE_PRECARGA = 12_000;
+
+/** Un parámetro en una línea: `alto (number, mm) = 100 [20–600]` o `construccion = cortada {cortada|doblada}`. */
+function lineaParametro(nombre: string, p: PropiedadEsquema): string {
+  const rango =
+    p.minimum !== undefined || p.maximum !== undefined ? ` [${p.minimum ?? ""}–${p.maximum ?? ""}]` : "";
+  const opciones = p.enum?.length ? ` {${p.enum.join("|")}}` : "";
+  const defecto = p.default !== undefined ? ` = ${JSON.stringify(p.default)}` : "";
+  const titulo = p.title && p.title !== nombre ? ` — ${p.title}` : "";
+  return `${nombre} (${p.type})${defecto}${rango}${opciones}${titulo}`;
+}
+
+/**
+ * Las plantillas con sus parámetros, precargadas para que el modelo no gaste
+ * dos vueltas en \`listar_plantillas\` y \`ver_plantilla\`. Si no caben en
+ * \`limite\`, las que no entran van solo nombradas (y para esas, \`ver_plantilla\`).
+ */
+export function seccionPlantillas(plantillas: readonly PlantillaCad[], limite = LIMITE_PRECARGA): string {
+  if (!plantillas.length) return "";
+  const bloques = plantillas.map((p) => {
+    const cabecera = `## ${p.codigo} — ${p.nombre}${p.descripcion ? `: ${p.descripcion}` : ""}`;
+    const props = Object.entries(p.esquema?.properties ?? {});
+    if (!props.length) return { cabecera, completo: `${cabecera}\n(parámetros: usa ver_plantilla)` };
+    const obligatorios = p.esquema?.required?.length ? `\nObligatorios: ${p.esquema.required.join(", ")}` : "";
+    return { cabecera, completo: `${cabecera}\n${props.map(([n, pr]) => `- ${lineaParametro(n, pr)}`).join("\n")}${obligatorios}` };
+  });
+  const partes: string[] = [];
+  let largo = 0;
+  for (const b of bloques) {
+    const texto = largo + b.completo.length <= limite ? b.completo : `${b.cabecera}\n(parámetros: usa ver_plantilla)`;
+    largo += texto.length;
+    partes.push(texto);
+  }
+  return `# Plantillas disponibles (parámetros en mm)\n${partes.join("\n\n")}`;
+}
+
+/** El catálogo resumido de planchas (\`catalogoResumido\` de \`subagentes.ts\`), como sección. */
+export function seccionCatalogo(resumido: string): string {
+  return resumido.trim() ? `# Catálogo de planchas (material · color: espesores disponibles)\n${resumido.trim()}` : "";
+}
 const LIMITE_CODIGO = 12_000;
 
 /**
@@ -200,10 +248,29 @@ export function contextoDisenoActual(
 /** Las instrucciones completas de un turno. */
 export const promptDeTurno = (
   diseno: Parameters<typeof contextoDisenoActual>[0],
-  opciones: { disenoLibre?: boolean; personalizado?: boolean } = {},
-): string =>
-  opciones.personalizado ? `${PERSONALIZADO}\n\n${GUIA_CODIGO_LIBRE}\n\n${contextoDisenoActual(diseno)}` :
-  `${PROMPT_SISTEMA_CAD}\n\n${opciones.disenoLibre ? PROMPT_DISENO_LIBRE : PROMPT_SIN_DISENO_LIBRE}\n\n${contextoDisenoActual(diseno)}`;
+  opciones: {
+    disenoLibre?: boolean;
+    personalizado?: boolean;
+    /** Precargadas: así no hace falta \`listar_plantillas\` ni \`ver_plantilla\`. */
+    plantillas?: readonly PlantillaCad[];
+    /** El catálogo resumido (\`catalogoResumido\`): así no hace falta \`buscar_planchas\`. */
+    catalogo?: string;
+  } = {},
+): string => {
+  const catalogo = seccionCatalogo(opciones.catalogo ?? "");
+  if (opciones.personalizado) {
+    return [PERSONALIZADO, GUIA_CODIGO_LIBRE, catalogo, contextoDisenoActual(diseno)].filter(Boolean).join("\n\n");
+  }
+  return [
+    PROMPT_SISTEMA_CAD,
+    opciones.disenoLibre ? PROMPT_DISENO_LIBRE : PROMPT_SIN_DISENO_LIBRE,
+    seccionPlantillas(opciones.plantillas ?? []),
+    catalogo,
+    contextoDisenoActual(diseno),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+};
 
 /* ── El agente del proyecto ────────────────────────────────────────────────── */
 

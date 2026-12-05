@@ -80,9 +80,10 @@ export function FormModelos({ config }: { config: ConfigModelos }) {
   const router = useRouter();
   const [diseno, setDiseno] = useState(aBorrador(config.diseno));
   const [whatsapp, setWhatsapp] = useState(aBorrador(config.whatsapp));
+  const [rapido, setRapido] = useState(aBorrador(config.rapido));
   const [guardando, iniciar] = useTransition();
 
-  const nuevo: ConfigModelos = { diseno: aModelos(diseno), whatsapp: aModelos(whatsapp) };
+  const nuevo: ConfigModelos = { diseno: aModelos(diseno), whatsapp: aModelos(whatsapp), rapido: aModelos(rapido) };
   const sucio = JSON.stringify(nuevo) !== JSON.stringify(config);
 
   const guardar = () =>
@@ -110,6 +111,13 @@ export function FormModelos({ config }: { config: ConfigModelos }) {
         ejemplo="ag/claude-opus-4-6-thinking"
         valor={diseno}
         alCambiar={setDiseno}
+      />
+      <Asistente
+        titulo="Modelo rápido (subagentes)"
+        descripcion="Trabaja en paralelo con el asistente de diseños: busca la plancha mientras se diseña y pone el título. Conviene uno barato y veloz. Vacío: el del servidor o, sin él, el de diseños sin razonamiento."
+        ejemplo="ag/claude-haiku-5-5"
+        valor={rapido}
+        alCambiar={setRapido}
       />
       <Asistente
         titulo="Agente de WhatsApp"

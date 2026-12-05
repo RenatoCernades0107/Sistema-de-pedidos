@@ -5,12 +5,14 @@ import {
   MAX_INTENTOS_LIBRE,
   MAX_PLANCHAS,
   NOMBRES_HERRAMIENTA,
+  lotesDeLlamadas,
   NOMBRES_HERRAMIENTA_LIBRE,
   ejecutarHerramienta,
   herramientasDisponibles,
   type DependenciasCad,
   type DependenciasLibre,
   type DisenoActual,
+  type MaterialSugerido,
   type PlanchaCatalogo,
 } from "./herramientas";
 import { CONFIG_CORTES_DEFECTO } from "@/lib/cortes/config";
@@ -1243,5 +1245,112 @@ describe("crear_disenos_en_proyecto", () => {
   it("sin quien lo cree dice que no está disponible", async () => {
     const r = await ejecutarHerramienta("crear_disenos_en_proyecto", args, dependencias());
     expect(leer(r.contenido).error.codigo).toBe("no_disponible");
+  });
+});
+
+/* ── Rapidez: material sugerido, todo en una llamada, lotes ────────────────── */
+
+/** Dependencias que recuerdan lo que se guardó, como la base de verdad. */
+function conMemoria(parcial: Partial<DependenciasCad> = {}) {
+  let actual: DisenoActual | null = ACTUAL_CAJA;
+  let material: MaterialDiseno | null = null;
+  return dependencias({
+    obtenerPlantilla: vi.fn(async () => CAJA_CON_ESPESOR),
+    generarDiseno: motorConEspesor(),
+    obtenerDisenoActual: vi.fn(async () => actual),
+    obtenerMaterial: vi.fn(async () => material),
+    guardarVersion: vi.fn(async (e) => {
+      actual = { plantilla: e.plantilla, parametros: e.parametros, version: (actual?.version ?? 0) + 1, origen: "chat" };
+      if (e.material) material = e.material;
+      return { version: actual.version };
+    }),
+    ...parcial,
+  });
+}
+
+describe("elegir_material sin argumentos (el del subagente)", () => {
+  it("usa el material que resolvió el subagente, esperándolo si hace falta", async () => {
+    let soltar!: (m: MaterialSugerido) => void;
+    const pendiente = new Promise<MaterialSugerido>((r) => (soltar = r));
+    const deps = conMemoria({ materialSugerido: vi.fn(() => pendiente) });
+    const llamada = ejecutarHerramienta("elegir_material", {}, deps);
+    soltar({ material: "acrilico eco", color: "cristal", espesor_mm: 3 });
+    const r = await llamada;
+    expect(r.ok).toBe(true);
+    expect(vi.mocked(deps.guardarVersion).mock.calls[0][0].material).toEqual({ grupoPlanchaId: "eco-cristal-3", color: null });
+  });
+
+  it("si la persona no lo indicó, le pide que pregunte", async () => {
+    const deps = conMemoria({ materialSugerido: vi.fn(async () => ({ no_indicado: true as const, motivo: "falta el espesor" })) });
+    const r = await ejecutarHerramienta("elegir_material", {}, deps);
+    expect(r.ok).toBe(false);
+    const { error } = leer(r.contenido);
+    expect(error.codigo).toBe("material_no_indicado");
+    expect(error.mensaje).toContain("falta el espesor");
+    expect(deps.guardarVersion).not.toHaveBeenCalled();
+  });
+
+  it("sin subagente dice que no hay sugerencia", async () => {
+    const r = await ejecutarHerramienta("elegir_material", {}, conMemoria());
+    expect(leer(r.contenido).error.codigo).toBe("sin_material_sugerido");
+  });
+});
+
+describe("generar_diseno con material y costo (una sola vuelta)", () => {
+  it("genera una vez con el espesor de la plancha, guarda una sola versión con material y calcula el costo", async () => {
+    const cargarPrecios = vi.fn(async () => ({ F7E024: 300, F7E099: 90 }));
+    const deps = conMemoria({ cargarPrecios });
+    const r = await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "caja", parametros: { largo: 200 }, material: { material: "eco", color: "cristal", espesor_mm: 3 }, costo: true },
+      deps,
+    );
+    expect(r.ok).toBe(true);
+    expect(deps.generarDiseno).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deps.generarDiseno).mock.calls[0][1]).toMatchObject({ espesor: 3 });
+    expect(deps.guardarVersion).toHaveBeenCalledTimes(1);
+    const datos = leer(r.contenido);
+    expect(datos.dimensiones_mm).toBeDefined();
+    expect(datos.validaciones).toEqual([]);
+    expect(datos.material.material).toBe("Acrílico ECO · Cristal · 3 mm");
+    expect(datos.costo.total).toBeGreaterThan(0);
+    expect(r.diseno?.material).toEqual({ grupoPlanchaId: "eco-cristal-3", color: null });
+    expect(r.resumen).toContain("S/");
+  });
+
+  it("con material_sugerido usa el del subagente", async () => {
+    const deps = conMemoria({ materialSugerido: vi.fn(async () => ({ material: "mdf", espesor_mm: 3 })) });
+    const r = await ejecutarHerramienta("generar_diseno", { plantilla: "caja", parametros: {}, material_sugerido: true }, deps);
+    expect(r.ok).toBe(true);
+    expect(leer(r.contenido).material.material).toContain("MDF");
+    expect(leer(r.contenido)).not.toHaveProperty("costo");
+  });
+
+  it("si el material es ambiguo genera igual y deja el problema para preguntar", async () => {
+    const deps = conMemoria();
+    const r = await ejecutarHerramienta(
+      "generar_diseno",
+      { plantilla: "caja", parametros: {}, material: { material: "acrílico", espesor_mm: 3 }, costo: true },
+      deps,
+    );
+    expect(r.ok).toBe(true);
+    const datos = leer(r.contenido);
+    expect(datos.material_pendiente.codigo).toBe("material_ambiguo");
+    expect(datos.material_pendiente.opciones.length).toBeGreaterThan(1);
+    expect(datos).not.toHaveProperty("costo");
+    expect(vi.mocked(deps.guardarVersion).mock.calls[0][0].material).toBeUndefined();
+  });
+});
+
+describe("lotesDeLlamadas", () => {
+  it("junta las de solo lectura seguidas y deja las que cambian el diseño solas y en orden", () => {
+    const n = (...nombres: string[]) => nombres.map((nombre) => ({ nombre }));
+    const lotes = lotesDeLlamadas(n("ver_plantilla", "buscar_planchas", "generar_diseno", "elegir_material", "ver_costo", "ver_diseno_actual"));
+    expect(lotes.map((l) => l.map((x) => x.nombre))).toEqual([
+      ["ver_plantilla", "buscar_planchas"],
+      ["generar_diseno"],
+      ["elegir_material"],
+      ["ver_costo", "ver_diseno_actual"],
+    ]);
   });
 });

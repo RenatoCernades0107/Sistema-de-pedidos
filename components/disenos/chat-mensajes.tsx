@@ -54,6 +54,11 @@ const ETIQUETAS: Record<string, { enCurso: string; hecho: string }> = {
   ejecutar_build123d: { enCurso: "Modelando a medida…", hecho: "Modelo a medida" },
   ver_render: { enCurso: "Mirando el modelo…", hecho: "Modelo revisado" },
   leer_referencia_cad: { enCurso: "Consultando referencias…", hecho: "Referencias consultadas" },
+  elegir_material: { enCurso: "Eligiendo la plancha…", hecho: "Plancha elegida" },
+  cambiar_piezas: { enCurso: "Cambiando piezas…", hecho: "Piezas cambiadas" },
+  ver_costo: { enCurso: "Calculando el costo…", hecho: "Costo calculado" },
+  // Corre en paralelo con el asistente, desde que empieza el turno (`lib/cad/subagentes.ts`).
+  subagente_material: { enCurso: "Subagente: buscando la plancha en paralelo…", hecho: "Subagente de material" },
 };
 
 const OTRA = { enCurso: "Trabajando…", hecho: "Hecho" };

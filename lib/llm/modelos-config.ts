@@ -29,6 +29,12 @@ const esquemaAsistente = z.object({
 export const esquemaConfigModelos = z.object({
   diseno: esquemaAsistente,
   whatsapp: esquemaAsistente,
+  /**
+   * El modelo barato y veloz de los subagentes del chat de diseños (resolver la
+   * plancha en paralelo, el título). Vacío = `INFERHUB_MODELO_RAPIDO` o, sin
+   * ella, el del asistente de diseños sin razonamiento.
+   */
+  rapido: esquemaAsistente,
 });
 
 export type ModelosAsistente = z.infer<typeof esquemaAsistente>;
@@ -37,6 +43,7 @@ export type ConfigModelos = z.infer<typeof esquemaConfigModelos>;
 export const MODELOS_POR_DEFECTO: ConfigModelos = {
   diseno: { modelo: "", respaldo: [] },
   whatsapp: { modelo: "", respaldo: [] },
+  rapido: { modelo: "", respaldo: [] },
 };
 
 function leerAsistente(json: unknown): ModelosAsistente {
@@ -54,5 +61,5 @@ function leerAsistente(json: unknown): ModelosAsistente {
 /** Lo guardado, o vacío (= modelos del servidor) en lo que falte o no se entienda. */
 export function leerConfigModelos(json: unknown): ConfigModelos {
   const f = json && typeof json === "object" ? (json as Record<string, unknown>) : {};
-  return { diseno: leerAsistente(f.diseno), whatsapp: leerAsistente(f.whatsapp) };
+  return { diseno: leerAsistente(f.diseno), whatsapp: leerAsistente(f.whatsapp), rapido: leerAsistente(f.rapido) };
 }

@@ -26,7 +26,8 @@
 
 import { cargarCatalogoPlanchas, cargarConfigCortes } from "@/lib/cortes-servidor";
 import { productosPorCodigo } from "@/lib/odoo/catalogos";
-import { perfilDeDiseno } from "@/lib/llm/modelos-servidor";
+import { perfilDeDiseno, perfilRapido } from "@/lib/llm/modelos-servidor";
+import type { GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { Json } from "@/lib/supabase-tipos";
 import {
   agregarMensaje,
@@ -43,7 +44,9 @@ import {
 } from "./disenos-servidor";
 import {
   ejecutarHerramienta,
+  lotesDeLlamadas,
   herramientasDisponibles,
+  type MaterialSugerido,
   type DependenciasCad,
   type DependenciasLibre,
   type DisenoActual,
@@ -51,6 +54,14 @@ import {
 } from "./herramientas";
 import { ejecutarHerramientaProyecto, herramientasDeProyecto, type DependenciasProyecto, type DisenoDelProyecto } from "./herramientas-proyecto";
 import { generarDiseno, listarPlantillas, obtenerPlantilla } from "./motor";
+import {
+  catalogoResumido,
+  hablaDeMaterial,
+  notaDeMaterial,
+  resolverMaterial,
+  type ResultadoSubagenteMaterial,
+} from "./subagentes";
+import type { PlantillaCad } from "./tipos";
 import { contornosDeDiseno, guardarVersionLibre, listarContornos, obtenerVersionLibre } from "./libre-servidor";
 import { disenoLibreActivo, ejecutarCodigo, leerReferencia, listarReferencias, renderizar, verificarSandbox } from "./sandbox";
 import { PLANTILLA_LIBRE } from "./tipos";
@@ -75,7 +86,9 @@ import {
 } from "./ejecuciones-servidor";
 import {
   ErrorLlm,
+  leerEsfuerzo,
   transmitirChat,
+  type EsfuerzoRazonamiento,
   type BloqueRazonamiento,
   type HerramientaLlm,
   type LlamadaLlm,
@@ -113,6 +126,24 @@ const MAX_HISTORIAL = 40;
 /** Cuántos archivos (los más recientes) se reenvían enteros; los más viejos solo se nombran. */
 const MAX_ADJUNTOS_REENVIADOS = 8;
 
+/**
+ * Cuánto razona el modelo en las vueltas que solo siguen tras el resultado de
+ * una herramienta (la primera del turno, y la que sigue a una respuesta de la
+ * persona, razonan lo normal): `CAD_RAZONAMIENTO_SEGUIMIENTO` = `low` (por
+ * defecto), `medium` o `high`; otro valor = lo normal. Con
+ * `INFERHUB_RAZONAMIENTO=off` no se toca.
+ */
+const RAZONAMIENTO_SEGUIMIENTO: boolean | EsfuerzoRazonamiento =
+  process.env.INFERHUB_RAZONAMIENTO?.trim().toLowerCase() === "off"
+    ? true
+    : (leerEsfuerzo(process.env.CAD_RAZONAMIENTO_SEGUIMIENTO ?? "low") ?? true);
+
+/** Cuánto se espera a precargar las plantillas para el prompt (el motor a veces está frío). */
+const TOPE_PRECARGA_MS = 4_000;
+
+/** El nombre con que se ve el subagente de material en el chat. */
+export const SUBAGENTE_MATERIAL = "subagente_material";
+
 /* ── Lo que se guarda para retomar ─────────────────────────────────────────── */
 
 export type ContextoEjecucion = {
@@ -141,6 +172,16 @@ export type ContextoEjecucion = {
   preguntaPendiente?: { idLlamada: string; pregunta: string } | null;
   /** La respuesta, la escribe `cad_responder_ejecucion`. */
   respuesta?: string | null;
+  /** Lo que ya hicieron los subagentes de este turno (sobrevive entre tramos). */
+  subagentes?: {
+    /** Ya se lanzó el de material (no se relanza en otro tramo). */
+    materialLanzado?: boolean;
+    material?: ResultadoSubagenteMaterial;
+    /** El modelo principal ya se enteró del material (por la nota o por usarlo). */
+    materialAvisado?: boolean;
+    /** El título del diseño, generado en paralelo desde el inicio del turno. */
+    titulo?: string;
+  };
 };
 
 export function contextoInicial(entrada: {
@@ -321,8 +362,15 @@ async function preciosDePlanchas(codigos: string[]): Promise<Record<string, numb
   return Object.fromEntries([...productos].map(([codigo, p]) => [codigo, p.precio]));
 }
 
-function dependenciasDiseno(disenoId: string, libreActivo: boolean, conPrecios: boolean, adjuntos: readonly AdjuntoCad[]): DependenciasCad {
+function dependenciasDiseno(
+  disenoId: string,
+  libreActivo: boolean,
+  conPrecios: boolean,
+  adjuntos: readonly AdjuntoCad[],
+  materialSugerido?: () => Promise<MaterialSugerido | null>,
+): DependenciasCad {
   return {
+    ...(materialSugerido ? { materialSugerido } : {}),
     listarPlantillas,
     obtenerPlantilla,
     generarDiseno,
@@ -499,6 +547,152 @@ class Emisor {
   }
 }
 
+/* ── Los subagentes de un tramo ────────────────────────────────────────────── */
+
+const segundos = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/**
+ * Lo que corre en paralelo con el modelo principal durante un tramo
+ * (`lib/cad/subagentes.ts`). Lo que terminan queda en `c.subagentes`, que se
+ * guarda con el contexto.
+ */
+class SubagentesTramo {
+  private material: Promise<ResultadoSubagenteMaterial | null> | null = null;
+  private materialListo = false;
+  private titulo: Promise<void> | null = null;
+  private readonly corte = new AbortController();
+  private readonly senal: AbortSignal;
+  /** El turno ya cerró: lo que termine después no se anuncia. */
+  private cerrado = false;
+
+  constructor(
+    private readonly id: string,
+    private readonly c: ContextoEjecucion,
+    private readonly emisor: Emisor,
+    senal: AbortSignal,
+  ) {
+    this.senal = AbortSignal.any([senal, this.corte.signal]);
+  }
+
+  /**
+   * El turno terminó: el subagente de material que siga buscando ya no hace
+   * falta (el principal contestó sin él). Se corta y su ficha se cierra.
+   */
+  terminar() {
+    if (this.material && !this.materialListo && !this.cerrado) {
+      this.emisor.emitir({ tipo: "herramienta", nombre: SUBAGENTE_MATERIAL, estado: "fin", ok: true, resumen: "No hizo falta" });
+    }
+    this.cerrado = true;
+    this.corte.abort();
+  }
+
+  /** El subagente de material: lee el pedido y busca la plancha mientras el principal diseña. */
+  lanzarMaterial(anteriores: string, catalogo: Promise<GrupoPlancha[]>) {
+    const s = (this.c.subagentes ??= {});
+    if (s.materialLanzado || this.material) return;
+    s.materialLanzado = true;
+    this.emisor.emitir({ tipo: "herramienta", nombre: SUBAGENTE_MATERIAL, estado: "inicio" });
+    this.material = (async () => {
+      try {
+        const r = await resolverMaterial({
+          mensaje: this.c.mensaje,
+          anteriores,
+          catalogo: await catalogo,
+          perfil: await perfilRapido(),
+          senal: this.senal,
+        });
+        this.materialListo = true;
+        if (this.cerrado) return null;
+        s.material = r;
+        this.c.usadas.push({ nombre: SUBAGENTE_MATERIAL, ok: true, resumen: r.resumen });
+        this.emisor.emitir({ tipo: "herramienta", nombre: SUBAGENTE_MATERIAL, estado: "fin", ok: true, resumen: `${r.resumen} · ${segundos(r.duracionMs)}` });
+        console.info(`[cad] ejecución ${this.id}: subagente de material en ${r.duracionMs} ms → ${r.resumen}`);
+        return r;
+      } catch (e) {
+        // `resolverMaterial` no lanza: esto es el catálogo, que no se pudo leer.
+        this.materialListo = true;
+        if (this.cerrado) return null;
+        console.error(`[cad] ejecución ${this.id}: subagente de material`, e);
+        this.emisor.emitir({ tipo: "herramienta", nombre: SUBAGENTE_MATERIAL, estado: "fin", ok: false, resumen: "No se pudo leer el catálogo" });
+        return null;
+      }
+    })();
+  }
+
+  /** Para `elegir_material` sin argumentos y `material_sugerido`: si todavía busca, se espera. */
+  async materialSugerido(): Promise<MaterialSugerido | null> {
+    const r = this.c.subagentes?.material ?? (await this.material);
+    if (!r) return null;
+    this.c.subagentes!.materialAvisado = true;
+    return r.sugerido;
+  }
+
+  /** La nota para el principal, una sola vez, en cuanto el subagente terminó. */
+  notaPendiente(): string | null {
+    const s = this.c.subagentes;
+    if (!s?.material || s.materialAvisado) return null;
+    s.materialAvisado = true;
+    return notaDeMaterial(s.material);
+  }
+
+  /** El título del diseño, con el modelo rápido, desde el inicio del turno (antes se hacía al final). */
+  lanzarTitulo() {
+    const s = (this.c.subagentes ??= {});
+    if (!this.c.ponerTitulo || s.titulo || this.titulo) return;
+    const texto = this.c.mensaje || this.c.adjuntos.map((a) => a.nombre.replace(/\.[a-z0-9]+$/i, "")).join(", ");
+    this.titulo = (async () => {
+      const perfil = await perfilRapido();
+      s.titulo = await generarTitulo(texto, {
+        transmitir: (p) => transmitirChat({ ...p, perfil }),
+      });
+    })().catch(() => {});
+  }
+
+  /** El título ya generado (se espera si todavía corre), o `null` si no se lanzó. */
+  async tituloListo(): Promise<string | null> {
+    await this.titulo;
+    return this.c.subagentes?.titulo ?? null;
+  }
+}
+
+/** Le agrega una nota al último resultado de herramienta de la lista. */
+function agregarNota(lista: MensajeLlm[], nota: string) {
+  for (let i = lista.length - 1; i >= 0; i--) {
+    const m = lista[i];
+    if (m.rol === "herramienta") {
+      lista[i] = { ...m, contenido: `${m.contenido}\n\n${nota}` };
+      return;
+    }
+  }
+}
+
+/** Las últimas líneas de la conversación en texto, para el subagente de material. */
+function textoAnterior(historial: MensajeCad[]): string {
+  return historial
+    .slice(-6)
+    .filter((m) => m.contenido.trim())
+    .map((m) => `${m.rol === "usuario" ? "Persona" : "Asistente"}: ${m.contenido.trim().slice(0, 600)}`)
+    .join("\n");
+}
+
+/**
+ * Las plantillas con sus parámetros, para el prompt. Si la lista no trae los
+ * esquemas, se piden en paralelo. Nunca lanza y no espera más de
+ * `TOPE_PRECARGA_MS`: sin ellas, el modelo usa `listar_plantillas`.
+ */
+async function precargarPlantillas(): Promise<PlantillaCad[]> {
+  const carga = (async () => {
+    const lista = await listarPlantillas();
+    return Promise.all(
+      lista.map(async (p) =>
+        Object.keys(p.esquema?.properties ?? {}).length ? p : ((await obtenerPlantilla(p.codigo).catch(() => null)) ?? p),
+      ),
+    );
+  })().catch(() => [] as PlantillaCad[]);
+  const tope = new Promise<PlantillaCad[]>((r) => setTimeout(() => r([]), TOPE_PRECARGA_MS));
+  return Promise.race([carga, tope]);
+}
+
 /* ── Un tramo ──────────────────────────────────────────────────────────────── */
 
 type Base = {
@@ -513,16 +707,36 @@ type Base = {
 async function prepararDiseno(
   disenoId: string,
   c: ContextoEjecucion,
+  sub: SubagentesTramo,
 ): Promise<Base | { error: string }> {
-  const diseno = await obtenerDiseno(disenoId);
+  // Todo lo que no depende de otra cosa va a la vez; los subagentes arrancan en
+  // cuanto tienen lo suyo, antes de la primera vuelta del modelo principal.
+  const catalogo = cargarCatalogoPlanchas(true);
+  catalogo.catch(() => {});
+  const plantillas = c.personalizado ? Promise.resolve([]) : precargarPlantillas();
+  sub.lanzarTitulo();
+  const [diseno, libreActivo, actual, historial] = await Promise.all([
+    obtenerDiseno(disenoId),
+    disenoLibreActivo() ? verificarSandbox().then((v) => v.ok) : Promise.resolve(false),
+    disenoActual(disenoId),
+    listarMensajes(disenoId, MAX_HISTORIAL),
+  ]);
   if (!diseno) return { error: "El diseño ya no está disponible." };
-  const libreActivo = disenoLibreActivo() && (await verificarSandbox()).ok;
   if (c.personalizado && !libreActivo) return { error: "El motor de diseño personalizado no está disponible. Intenta de nuevo cuando esté conectado." };
-  const [actual, historial] = await Promise.all([disenoActual(disenoId), listarMensajes(disenoId, MAX_HISTORIAL)]);
-  const { mensajes, adjuntos } = await conversacion(historial, c, disenoId);
-  const deps = dependenciasDiseno(disenoId, libreActivo, c.conPrecios, adjuntos);
+  if (hablaDeMaterial(c.mensaje)) sub.lanzarMaterial(textoAnterior(historial), catalogo);
+  const [{ mensajes, adjuntos }, listaPlantillas, resumenCatalogo] = await Promise.all([
+    conversacion(historial, c, disenoId),
+    plantillas,
+    catalogo.then((g) => catalogoResumido(g)).catch(() => ""),
+  ]);
+  const deps = dependenciasDiseno(disenoId, libreActivo, c.conPrecios, adjuntos, () => sub.materialSugerido());
   return {
-    sistema: promptDeTurno(actual, { disenoLibre: libreActivo, personalizado: c.personalizado }),
+    sistema: promptDeTurno(actual, {
+      disenoLibre: libreActivo,
+      personalizado: c.personalizado,
+      plantillas: listaPlantillas,
+      catalogo: resumenCatalogo,
+    }),
     herramientas: herramientasDisponibles(libreActivo, c.personalizado),
     mensajes,
     ejecutar: (nombre, argumentos) => ejecutarHerramienta(nombre, argumentos, deps),
@@ -588,6 +802,9 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
   }
 
   let vueltas = fila.vueltas;
+  const sub = new SubagentesTramo(id, c, emisor, corte.signal);
+  /** La vuelta que sigue razona lo normal: la primera del turno, o tras la respuesta de la persona. */
+  let razonarCompleto = !c.turno.some((m) => m.rol === "asistente");
   const escribir = (delta: string) => {
     c.texto += delta;
     emisor.emitir({ tipo: "texto", delta });
@@ -611,6 +828,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
       });
       c.usadas.push({ nombre: NOMBRE_PREGUNTAR, ok: true, resumen: `${c.preguntaPendiente.pregunta} → ${respuesta}` });
       emisor.emitir({ tipo: "respuesta", texto: respuesta });
+      razonarCompleto = true;
       c.preguntaPendiente = null;
       c.respuesta = null;
       await guardar({ resumen: "Sigue con tu respuesta" });
@@ -618,7 +836,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
 
     let base: Base | { error: string };
     try {
-      base = fila.disenoId ? await prepararDiseno(fila.disenoId, c) : await prepararProyecto(fila.proyectoId!, c, { ejecucionId: id, sesion });
+      base = fila.disenoId ? await prepararDiseno(fila.disenoId, c, sub) : await prepararProyecto(fila.proyectoId!, c, { ejecucionId: id, sesion });
     } catch (e) {
       if (e instanceof AdjuntoNoDisponible) base = { error: `${e.message} Vuelve a adjuntarlo.` };
       else throw e;
@@ -645,6 +863,9 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
       let pensadoDeVuelta = "";
       let bloques: BloqueRazonamiento[] = [];
       const llamadas: (LlamadaLlm & { argumentosInvalidos?: string })[] = [];
+      const comienzoVuelta = Date.now();
+      const razonamiento = razonarCompleto ? true : RAZONAMIENTO_SEGUIMIENTO;
+      razonarCompleto = false;
 
       for await (const evento of transmitirChat({
         perfil: await perfilDeDiseno(),
@@ -652,7 +873,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
         mensajes,
         herramientas: base.herramientas,
         exigirVision: true,
-        razonamiento: true,
+        razonamiento,
         senal: corte.signal,
       })) {
         if (evento.tipo === "razonamiento") {
@@ -672,6 +893,10 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
       }
       if (perdida) break;
       vueltas++;
+      console.info(
+        `[cad] ejecución ${id}: vuelta ${vueltas} en ${Date.now() - comienzoVuelta} ms` +
+          ` (razonamiento ${razonamiento === true ? "normal" : razonamiento}, ${llamadas.length} herramientas: ${llamadas.map((l) => l.nombre).join(", ") || "ninguna"})`,
+      );
 
       if (llamadas.length === 0) break;
 
@@ -692,62 +917,90 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
 
       // La pregunta va al final: primero se resuelve lo demás que pidió en la misma vuelta.
       const orden = [...llamadas].sort((a, b) => Number(a.nombre === NOMBRE_PREGUNTAR) - Number(b.nombre === NOMBRE_PREGUNTAR));
+      const puedePreguntar = base.herramientas.some((h) => h.nombre === NOMBRE_PREGUNTAR);
       let pregunto = false;
-      for (const llamada of orden) {
+
+      const resolver = (llamada: (typeof orden)[number]): Promise<ResultadoHerramienta> | ResultadoHerramienta =>
+        !base.herramientas.some((h) => h.nombre === llamada.nombre)
+          ? { ok: false, contenido: "Herramienta no disponible en este modo. Continúa con las herramientas indicadas.", resumen: "Herramienta no disponible" }
+          : llamada.argumentosInvalidos
+            ? {
+                ok: false,
+                contenido: JSON.stringify({
+                  error: {
+                    codigo: "argumentos_invalidos",
+                    mensaje: "Los argumentos no eran un objeto JSON válido. Vuelve a llamar con JSON correcto.",
+                    recibido: llamada.argumentosInvalidos,
+                  },
+                }),
+                resumen: "Argumentos inválidos",
+              }
+            : llamada.nombre === NOMBRE_PREGUNTAR
+              ? {
+                  ok: false,
+                  contenido: JSON.stringify({
+                    error: { codigo: pregunto ? "una_pregunta_a_la_vez" : "pregunta_invalida", mensaje: "Haz una sola pregunta, con 2 a 4 opciones." },
+                  }),
+                  resumen: "Pregunta inválida",
+                }
+              : base.ejecutar(llamada.nombre, llamada.argumentos);
+
+      // Las de solo lectura seguidas corren a la vez; las que cambian el diseño, de a una y en orden.
+      for (const lote of lotesDeLlamadas(orden)) {
         if (perdida) break;
 
-        if (base.herramientas.some(h => h.nombre === NOMBRE_PREGUNTAR) && llamada.nombre === NOMBRE_PREGUNTAR && !pregunto) {
-          const pregunta = leerPregunta(llamada.argumentos);
+        const [primera] = lote;
+        if (lote.length === 1 && puedePreguntar && primera.nombre === NOMBRE_PREGUNTAR && !pregunto) {
+          const pregunta = leerPregunta(primera.argumentos);
           if (pregunta) {
             pregunto = true;
-            c.preguntaPendiente = { idLlamada: llamada.id, pregunta: pregunta.pregunta };
+            c.preguntaPendiente = { idLlamada: primera.id, pregunta: pregunta.pregunta };
             emisor.emitir({ tipo: "pregunta", pregunta });
             continue;
           }
         }
 
-        emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "inicio" });
-        const resultado: ResultadoHerramienta = !base.herramientas.some(h => h.nombre === llamada.nombre)
-          ? { ok: false, contenido: "Herramienta no disponible en este modo. Continúa con las herramientas indicadas.", resumen: "Herramienta no disponible" }
-          : llamada.argumentosInvalidos
-          ? {
-              ok: false,
-              contenido: JSON.stringify({
-                error: {
-                  codigo: "argumentos_invalidos",
-                  mensaje: "Los argumentos no eran un objeto JSON válido. Vuelve a llamar con JSON correcto.",
-                  recibido: llamada.argumentosInvalidos,
-                },
-              }),
-              resumen: "Argumentos inválidos",
-            }
-          : llamada.nombre === NOMBRE_PREGUNTAR
-            ? {
-                ok: false,
-                contenido: JSON.stringify({
-                  error: { codigo: pregunto ? "una_pregunta_a_la_vez" : "pregunta_invalida", mensaje: "Haz una sola pregunta, con 2 a 4 opciones." },
-                }),
-                resumen: "Pregunta inválida",
-              }
-            : await base.ejecutar(llamada.nombre, llamada.argumentos);
+        for (const llamada of lote) emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "inicio" });
+        const resultados = await Promise.all(
+          lote.map(async (llamada) => {
+            const t0 = Date.now();
+            const resultado = await resolver(llamada);
+            return { resultado, ms: Date.now() - t0 };
+          }),
+        );
+        if (lote.length > 1 || resultados[0].ms > 1000) {
+          console.info(
+            `[cad] ejecución ${id}: ${lote.map((l, i) => `${l.nombre} ${resultados[i].ms} ms`).join(", ")}${lote.length > 1 ? " (en paralelo)" : ""}`,
+          );
+        }
 
-        const deHerramienta: MensajeLlm = {
-          rol: "herramienta",
-          idLlamada: llamada.id,
-          contenido: resultado.contenido,
-          ...(resultado.imagenes?.length ? { imagenes: resultado.imagenes } : {}),
-        };
-        mensajes.push(deHerramienta);
-        c.turno = recortarImagenes([...c.turno, deHerramienta]);
-        const vista = {
-          ...(resultado.imagenChat ? { imagen: resultado.imagenChat } : {}),
-          ...(resultado.aviso ? { aviso: resultado.aviso } : {}),
-        };
-        c.usadas.push({ nombre: llamada.nombre, ok: resultado.ok, resumen: resultado.resumen, ...vista });
-        emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "fin", ok: resultado.ok, resumen: resultado.resumen, ...vista });
-        if (resultado.diseno) emisor.emitir({ tipo: "diseno", ...resultado.diseno });
+        lote.forEach((llamada, i) => {
+          const { resultado, ms } = resultados[i];
+          const deHerramienta: MensajeLlm = {
+            rol: "herramienta",
+            idLlamada: llamada.id,
+            contenido: resultado.contenido,
+            ...(resultado.imagenes?.length ? { imagenes: resultado.imagenes } : {}),
+          };
+          mensajes.push(deHerramienta);
+          c.turno = recortarImagenes([...c.turno, deHerramienta]);
+          const vista = {
+            ...(resultado.imagenChat ? { imagen: resultado.imagenChat } : {}),
+            ...(resultado.aviso ? { aviso: resultado.aviso } : {}),
+          };
+          c.usadas.push({ nombre: llamada.nombre, ok: resultado.ok, resumen: resultado.resumen, ...vista });
+          emisor.emitir({ tipo: "herramienta", nombre: llamada.nombre, estado: "fin", ok: resultado.ok, resumen: resultado.resumen, duracionMs: ms, ...vista });
+          if (resultado.diseno) emisor.emitir({ tipo: "diseno", ...resultado.diseno });
+        });
       }
       if (perdida) break;
+
+      // Lo que el subagente de material encontró mientras tanto, al final del último resultado.
+      const nota = pregunto ? null : sub.notaPendiente();
+      if (nota) {
+        agregarNota(mensajes, nota);
+        agregarNota(c.turno, nota);
+      }
 
       if (pregunto) {
         // Espera a la persona: no queda nada corriendo. Contestar la deja pausada y lanza un tramo.
@@ -771,7 +1024,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
       if (e instanceof ErrorLlm) console.error(`[cad] ejecución ${id}: modelo (${e.codigo}${e.estado ? ` ${e.estado}` : ""})`, e.message);
       else if (!(e instanceof ErrorTurno)) console.error(`[cad] ejecución ${id}`, e);
       emisor.emitir({ tipo: "error", mensaje });
-      await cerrar(id, tramo, c, fila, emisor, { estado: "error", error: mensaje, vueltas });
+      await cerrar(id, tramo, c, fila, emisor, sub, { estado: "error", error: mensaje, vueltas });
       clearInterval(latido);
       return;
     }
@@ -783,7 +1036,7 @@ export async function ejecutarTramo(id: string, tramo: number, sesion: SesionTra
     await emisor.vaciar();
     return;
   }
-  await cerrar(id, tramo, c, fila, emisor, { estado: perdida ? null : "completada", vueltas });
+  await cerrar(id, tramo, c, fila, emisor, sub, { estado: perdida ? null : "completada", vueltas });
 }
 
 class ErrorTurno extends Error {}
@@ -798,8 +1051,10 @@ async function cerrar(
   c: ContextoEjecucion,
   fila: NonNullable<Awaited<ReturnType<typeof leerEjecucion>>>,
   emisor: Emisor,
+  sub: SubagentesTramo,
   fin: { estado: "completada" | "error" | null; error?: string; vueltas: number },
 ) {
+  sub.terminar();
   // Detenida a media pregunta: la pregunta queda contada como sin respuesta.
   if (c.preguntaPendiente) c.usadas.push({ nombre: NOMBRE_PREGUNTAR, ok: false, resumen: `${c.preguntaPendiente.pregunta} → sin respuesta` });
   const texto = c.texto.trim();
@@ -834,7 +1089,10 @@ async function cerrar(
     try {
       const diseno = await obtenerDiseno(fila.disenoId);
       if (diseno?.nombre === NOMBRE_POR_DEFECTO) {
-        const nombre = await generarTitulo(c.mensaje || c.adjuntos.map((a) => a.nombre.replace(/\.[a-z0-9]+$/i, "")).join(", "));
+        // Casi siempre ya está: lo generó el modelo rápido en paralelo, desde el inicio del turno.
+        const nombre =
+          (await sub.tituloListo()) ??
+          (await generarTitulo(c.mensaje || c.adjuntos.map((a) => a.nombre.replace(/\.[a-z0-9]+$/i, "")).join(", ")));
         if (await renombrarSiPorDefecto(fila.disenoId, nombre)) emisor.emitir({ tipo: "nombre", nombre });
       }
     } catch (e) {
