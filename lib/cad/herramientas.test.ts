@@ -702,12 +702,13 @@ describe("ejecutarHerramienta", () => {
 /* ── Diseño libre ──────────────────────────────────────────────────────────── */
 
 const CODIGO = 'from diseno import pieza, rectangulo\npiezas = [pieza("a", "A", rectangulo(10, 10), 3)]\n';
+const ARGUMENTOS_CODIGO = { codigo: CODIGO, medidas_esperadas_mm: { x: 80, y: 100, z: 110 } };
 
 function libre(): ResultadoLibre {
   return {
     codigo: CODIGO,
     nombre: "Soporte",
-    dimensiones: { x: 80, y: 100, z: 110 },
+    dimensiones: ARGUMENTOS_CODIGO.medidas_esperadas_mm,
     glb_base64: GLB,
     piezas: [
       { id: "base", nombre: "Base", cantidad: 1, espesor_mm: 3, ancho_mm: 80, alto_mm: 100, area_mm2: 8000, perimetro_mm: 360 },
@@ -746,14 +747,18 @@ describe("diseño libre", () => {
       "preguntar_usuario",
     ]);
     expect(HERRAMIENTAS_LIBRE.map((h) => h.nombre).sort()).toEqual([...NOMBRES_HERRAMIENTA_LIBRE].sort());
-    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias());
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias());
     expect(r.ok).toBe(false);
     expect(leer(r.contenido).error.codigo).toBe("diseno_libre_no_disponible");
   });
 
-  it("ejecuta, guarda en borrador y le pide al visor el diseño libre", async () => {
+  it("guarda el borrador con avisos y medidas dentro de tolerancia", async () => {
     const l = depsLibre();
-    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias({ libre: l }));
+    const r = await ejecutarHerramienta(
+      "ejecutar_build123d",
+      { codigo: CODIGO, medidas_esperadas_mm: { x: 80, y: 100, z: 110.01 } },
+      dependencias({ libre: l }),
+    );
     expect(r.ok).toBe(true);
     expect(l.ejecutarCodigo).toHaveBeenCalledWith(CODIGO);
     expect(l.guardarVersionLibre).toHaveBeenCalledWith(CODIGO);
@@ -766,13 +771,81 @@ describe("diseño libre", () => {
     expect(r.resumen).toContain("borrador");
   });
 
+  it("rechaza errores del sandbox antes de guardar o cambiar el visor", async () => {
+    const interferencia = { nivel: "error", codigo: "interferencia", mensaje: "Frente y lateral se pisan." } as const;
+    const l = depsLibre({ ejecutarCodigo: vi.fn(async () => ({ ...libre(), validaciones: [interferencia] })) });
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias({ libre: l }));
+    expect(r.ok).toBe(false);
+    expect(r.diseno).toBeUndefined();
+    expect(l.guardarVersionLibre).not.toHaveBeenCalled();
+    expect(leer(r.contenido).error).toMatchObject({
+      codigo: "validacion_diseno",
+      dimensiones_mm: libre().dimensiones,
+      medidas_esperadas_mm: ARGUMENTOS_CODIGO.medidas_esperadas_mm,
+      validaciones: [interferencia],
+      intentos_restantes: MAX_INTENTOS_LIBRE - 1,
+    });
+  });
+
+  it.each([false, true])("rechaza el lateral invertido con o sin el error dimensional del sandbox (%s)", async (validaSandbox) => {
+    const esperadas = { x: 1230, y: 250, z: 350 };
+    const reales = { ...esperadas, z: 700 };
+    const errorMedidas = {
+      nivel: "error",
+      codigo: "dimensiones_no_coinciden",
+      mensaje: "El conjunto armado mide 1230 × 250 × 700 mm y se pidió 1230 × 250 × 350 mm.",
+    } as const;
+    const l = depsLibre({
+      ejecutarCodigo: vi.fn(async () => ({ ...libre(), dimensiones: reales, validaciones: validaSandbox ? [errorMedidas] : [] })),
+    });
+    const r = await ejecutarHerramienta(
+      "ejecutar_build123d",
+      { codigo: CODIGO, medidas_esperadas_mm: esperadas },
+      dependencias({ libre: l }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.diseno).toBeUndefined();
+    expect(l.guardarVersionLibre).not.toHaveBeenCalled();
+    expect(leer(r.contenido).error).toMatchObject({
+      codigo: "validacion_diseno",
+      dimensiones_mm: reales,
+      medidas_esperadas_mm: esperadas,
+      validaciones: [errorMedidas],
+      intentos_restantes: MAX_INTENTOS_LIBRE - 1,
+    });
+  });
+
+  it("exige medidas esperadas antes de ejecutar código", async () => {
+    const l = depsLibre();
+    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias({ libre: l }));
+    expect(r.ok).toBe(false);
+    expect(leer(r.contenido).error).toMatchObject({
+      codigo: "argumentos_invalidos",
+      errores: [{ campo: "medidas_esperadas_mm" }],
+    });
+    expect(l.ejecutarCodigo).not.toHaveBeenCalled();
+    expect(l.guardarVersionLibre).not.toHaveBeenCalled();
+  });
+
+  it.each([0, -1, Infinity])("rechaza una medida esperada inválida (%s) antes de ejecutar código", async (z) => {
+    const l = depsLibre();
+    const r = await ejecutarHerramienta(
+      "ejecutar_build123d",
+      { codigo: CODIGO, medidas_esperadas_mm: { x: 80, y: 100, z } },
+      dependencias({ libre: l }),
+    );
+    expect(r.ok).toBe(false);
+    expect(leer(r.contenido).error.codigo).toBe("argumentos_invalidos");
+    expect(l.ejecutarCodigo).not.toHaveBeenCalled();
+  });
+
   it("un error del código vuelve estructurado, con pista, y no se guarda", async () => {
     const l = depsLibre({
       ejecutarCodigo: vi.fn(async () => {
         throw new ErrorSandboxFalso({ tipo: "ejecucion", mensaje: "NameError: x", linea: 4, traza: "diseno_libre.py, línea 4" });
       }),
     });
-    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias({ libre: l }));
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias({ libre: l }));
     expect(r.ok).toBe(false);
     const { error } = leer(r.contenido);
     expect(error).toMatchObject({ codigo: "codigo_invalido", tipo: "ejecucion", linea: 4, mensaje: "NameError: x" });
@@ -793,7 +866,7 @@ describe("diseño libre", () => {
       }),
     });
     const deps = dependencias({ libre: l });
-    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, deps);
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, deps);
     expect(r.ok).toBe(false);
     const { error } = leer(r.contenido);
     expect(error).toMatchObject({ codigo: "sandbox_no_disponible", causa: "ruta_inexistente" });
@@ -802,7 +875,7 @@ describe("diseño libre", () => {
     expect(error.mensaje).toContain("«logo»");
     expect(r.resumen).toBe("Diseño libre no disponible · tiene mal configurada la dirección");
 
-    const otra = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, deps);
+    const otra = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, deps);
     expect(leer(otra.contenido).error.codigo).toBe("demasiados_intentos");
     expect(l.ejecutarCodigo).toHaveBeenCalledTimes(1);
   });
@@ -828,26 +901,28 @@ describe("diseño libre", () => {
         throw Object.assign(new Error("El pedido es demasiado grande para el sandbox."), { codigo: "muy_grande", estado: 413 });
       }),
     });
-    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias({ libre: l }));
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias({ libre: l }));
     expect(leer(r.contenido).error.codigo).toBe("muy_grande");
     expect(l.intentos.n).toBeLessThan(MAX_INTENTOS_LIBRE);
   });
 
   it("corta tras el máximo de intentos del turno", async () => {
     const l = depsLibre({ intentos: { n: MAX_INTENTOS_LIBRE } });
-    const r = await ejecutarHerramienta("ejecutar_build123d", { codigo: CODIGO }, dependencias({ libre: l }));
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias({ libre: l }));
     expect(leer(r.contenido).error.codigo).toBe("demasiados_intentos");
     expect(l.ejecutarCodigo).not.toHaveBeenCalled();
   });
 
   it("ver_render devuelve la imagen aparte del texto", async () => {
     const l = depsLibre();
+    const actual = { plantilla: "libre", parametros: {}, version: 7, origen: "chat" as const, codigo: CODIGO };
     const deps = dependencias({
       libre: l,
-      obtenerDisenoActual: vi.fn(async () => ({ plantilla: "libre", parametros: {}, version: 7, origen: "chat" as const, codigo: CODIGO })),
+      obtenerDisenoActual: vi.fn(async () => actual),
     });
     const r = await ejecutarHerramienta("ver_render", {}, deps);
     expect(r.ok).toBe(true);
+    expect(l.renderizarActual).toHaveBeenCalledWith(actual);
     expect(r.imagenes).toEqual(["data:image/png;base64,iVBOR"]);
     expect(r.contenido).not.toContain("iVBOR");
   });

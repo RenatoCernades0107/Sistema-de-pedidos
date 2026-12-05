@@ -47,6 +47,13 @@ describe("prompt del diseño libre", () => {
     expect(p).not.toMatch(/\$\{/);
   });
 
+  it("el modo personalizado incluye el ejemplo de esquinas y las cotas para el primer intento", () => {
+    const p = promptDeTurno(null, { personalizado: true });
+    for (const clave of ["rectangulo_redondeado", "ubicar_vertical", "superior_derecha", "medidas_esperadas_mm"]) {
+      expect(p).toContain(clave);
+    }
+  });
+
   it("el diseño actual libre lleva su código y su estado", () => {
     const c = contextoDisenoActual({
       plantilla: "libre",

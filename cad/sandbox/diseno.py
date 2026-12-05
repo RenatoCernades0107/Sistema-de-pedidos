@@ -21,7 +21,7 @@ Contrato:
 
 Todo en mm. El contorno vive en XY (z = 0) y se extruye hacia +Z local por el
 espesor; `ubicar(origen, dir_u, dir_normal)` lo coloca en el conjunto armado
-(Z hacia arriba).
+(Z hacia arriba). `ubicar_vertical(origen, dir_u)` orienta la altura hacia +Z.
 """
 
 from __future__ import annotations
@@ -39,11 +39,13 @@ from motor.plantillas.base import (
     orientar as _orientar,
     ubicar as _ubicar,
 )
+from motor.plantillas.formas import cara_poligono_boleada as _cara_poligono_boleada
 
 __all__ = [
     "Pieza",
     "pieza",
     "rectangulo",
+    "rectangulo_redondeado",
     "poligono",
     "circulo",
     "ranura",
@@ -51,6 +53,7 @@ __all__ = [
     "agujero_rectangular",
     "con_agujeros",
     "ubicar",
+    "ubicar_vertical",
     "linea",
     "caras_de_contorno",
     "medidas_de_contorno",
@@ -104,6 +107,41 @@ def rectangulo(ancho: float, alto: float, x: float = 0, y: float = 0) -> _Face:
     return _cara_poligono([(x, y), (x + ancho, y), (x + ancho, y + alto), (x, y + alto)])
 
 
+_ESQUINAS_RECTANGULO = (
+    "inferior_izquierda",
+    "inferior_derecha",
+    "superior_derecha",
+    "superior_izquierda",
+)
+
+
+def rectangulo_redondeado(
+    ancho: float,
+    alto: float,
+    radio: float,
+    esquinas: _Sequence[str],
+    x: float = 0,
+    y: float = 0,
+) -> _Face:
+    """Rectángulo con origen inferior izquierdo y arcos convexos en las esquinas elegidas del XY local.
+
+    El radio puede llegar hasta la mitad del lado menor. Las esquinas se nombran
+    `inferior_izquierda`, `inferior_derecha`, `superior_derecha` y `superior_izquierda`.
+    """
+    if not all(_math.isfinite(v) for v in (ancho, alto, radio, x, y)) or min(ancho, alto) <= 0:
+        raise ValueError("El ancho y el alto deben ser positivos y todas las medidas deben ser finitas.")
+    if not 0 <= radio <= min(ancho, alto) / 2:
+        raise ValueError("El radio debe estar entre cero y la mitad del lado menor.")
+
+    elegidas = set(esquinas)
+    if elegidas.difference(_ESQUINAS_RECTANGULO):
+        raise ValueError(f"Las esquinas deben elegirse entre {', '.join(_ESQUINAS_RECTANGULO)}.")
+
+    vertices = [(x, y), (x + ancho, y), (x + ancho, y + alto), (x, y + alto)]
+    radios = [radio if esquina in elegidas else 0.0 for esquina in _ESQUINAS_RECTANGULO]
+    return _cara_poligono_boleada(vertices, radios)
+
+
 def poligono(puntos: _Sequence[tuple[float, float]]) -> _Face:
     """Cara a partir de los vértices de un polígono cerrado."""
     return _cara_poligono(puntos)
@@ -143,6 +181,16 @@ def ubicar(origen: _Sequence[float], dir_u: _Sequence[float], dir_normal: _Seque
     `dir_normal × dir_u`.
     """
     return _ubicar(origen, dir_u, dir_normal)
+
+
+def ubicar_vertical(origen: _Sequence[float], dir_u: _Sequence[float]) -> _Location:
+    """Coloca el ancho local en una dirección horizontal y la altura local hacia +Z."""
+    x, y, z = dir_u
+    longitud = _math.hypot(x, y)
+    if z != 0 or longitud == 0 or not _math.isfinite(longitud):
+        raise ValueError("La dirección del ancho debe ser un vector horizontal no nulo (x, y, 0).")
+    ux, uy = x / longitud, y / longitud
+    return _ubicar(origen, (ux, uy, 0), (uy, -ux, 0))
 
 
 def linea(x0: float, y0: float, x1: float, y1: float) -> _Edge:

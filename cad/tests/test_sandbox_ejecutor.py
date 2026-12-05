@@ -13,10 +13,13 @@ import subprocess
 import sys
 import textwrap
 from functools import lru_cache
+from math import pi
 
 import pytest
+from build123d import GeomType, Plane
 
 from motor.exportar import leer_json_glb
+from sandbox.diseno import rectangulo_redondeado, ubicar_vertical
 from sandbox.ejecutor import Limites, ejecutar
 
 from conftest import leer_dxf
@@ -266,3 +269,65 @@ def test_vitrina_con_pieza_separada_da_error():
     r = _ejecutar(_vitrina(separar=40))
     assert r.ok, r.datos
     assert "piezas_sueltas" in _codigos(r)
+
+
+def test_rectangulo_redondeado_arcos_convexos_solo_arriba():
+    cara = rectangulo_redondeado(80, 50, 10, ("superior_izquierda", "superior_derecha"), x=7, y=11)
+    arcos = [arista for arista in cara.edges() if arista.geom_type == GeomType.CIRCLE]
+    centros = sorted((round(arco.arc_center.X, 6), round(arco.arc_center.Y, 6)) for arco in arcos)
+    assert centros == [(17, 51), (77, 51)]
+    assert [arco.radius for arco in arcos] == pytest.approx([10, 10])
+    # Cada esquina pierde el cuadrado de 10 × 10 menos un cuarto de círculo.
+    assert cara.area == pytest.approx(80 * 50 - 2 * 10**2 * (1 - pi / 4))
+
+
+def test_rectangulo_redondeado_rechaza_un_radio_que_no_cabe():
+    with pytest.raises(ValueError, match="mitad del lado menor"):
+        rectangulo_redondeado(80, 50, 26, ("superior_izquierda", "superior_derecha"))
+
+
+@pytest.mark.parametrize(
+    "direccion, punto_armado",
+    [((0, 2, 0), (12, 24, 35)), ((0, -3, 0), (8, 16, 35))],
+)
+def test_ubicar_vertical_conserva_el_alto_en_direcciones_opuestas(direccion, punto_armado):
+    plano = Plane(ubicar_vertical((10, 20, 30), direccion))
+    assert tuple(plano.from_local_coords((4, 5, 2))) == pytest.approx(punto_armado)
+
+
+def test_sandbox_arma_tres_paneles_verticales_con_esquinas_seleccionadas():
+    codigo = textwrap.dedent(
+        """
+        from build123d import GeomType
+        from diseno import pieza, rectangulo_redondeado, ubicar_vertical
+
+        largo, fondo, alto, espesor = 1230, 250, 350, 9.8
+        frente = rectangulo_redondeado(largo, alto, 10, ("superior_izquierda", "superior_derecha"))
+        lateral = rectangulo_redondeado(fondo - espesor, alto, 10, ("superior_derecha",))
+        ubicaciones_laterales = [
+            ubicar_vertical((0, espesor, 0), (0, 1, 0)),
+            ubicar_vertical((largo - espesor, espesor, 0), (0, 1, 0)),
+        ]
+        piezas = [
+            pieza("frente", "Frente", frente, espesor, [ubicar_vertical((0, espesor, 0), (1, 0, 0))]),
+            pieza("lateral", "Lateral", lateral, espesor, ubicaciones_laterales),
+        ]
+        medidas = (largo, fondo, alto)
+
+        for ubicacion in ubicaciones_laterales:
+            arcos = [arista for arista in lateral.moved(ubicacion).edges() if arista.geom_type == GeomType.CIRCLE]
+            assert len(arcos) == 1
+            caja = arcos[0].bounding_box()
+            print(round(caja.min.X, 3), round(caja.min.Y, 3), round(caja.max.Y, 3),
+                  round(caja.min.Z, 3), round(caja.max.Z, 3))
+        """
+    )
+    r = _ejecutar(codigo)
+    assert r.ok, r.datos
+    assert r.datos["dimensiones"] == {"x": 1230, "y": 250, "z": 350}
+    assert _codigos(r) == set()
+    assert [pieza["cantidad"] for pieza in r.datos["piezas"]] == [1, 2]
+    assert [tuple(map(float, linea.split())) for linea in r.datos["salida"].splitlines()] == [
+        (0, 240, 250, 340, 350),
+        (1220.2, 240, 250, 340, 350),
+    ]

@@ -198,7 +198,7 @@ export interface DependenciasLibre {
     materiales?: MaterialesPorCopia | null,
   ): Promise<{ version: number }>;
   /** El render 2×2 del diseño vigente (libre o de plantilla), como `data:` URL. */
-  renderizarActual(): Promise<string>;
+  renderizarActual(actual: DisenoActual): Promise<string>;
   listarReferencias(): Promise<{ nombre: string; bytes: number }[]>;
   leerReferencia(nombre: string): Promise<string | null>;
   /** Cuántas veces se ejecutó código en este turno; lo lleva quien arma las dependencias. */
@@ -506,7 +506,7 @@ export const HERRAMIENTAS_LIBRE: HerramientaLlm[] = [
     nombre: "leer_referencia_cad",
     descripcion:
       "Lee un archivo de referencia de build123d (guías y ejemplos). Sin nombre, o con un nombre que no existe, devuelve la lista. " +
-      'Útiles: "quick-reference.md", "advanced-patterns.md", "SKILL.md". Úsala solo para diseño libre, cuando dudes de la API.',
+      'Útiles: "quick-reference.md" y "advanced-patterns.md". Úsala solo para diseño libre, cuando dudes de la API.',
     parametros: {
       type: "object",
       properties: { nombre: { type: "string", description: 'Ruta o nombre del archivo, p. ej. "quick-reference.md".' } },
@@ -516,13 +516,27 @@ export const HERRAMIENTAS_LIBRE: HerramientaLlm[] = [
   {
     nombre: "ejecutar_build123d",
     descripcion:
-      "Diseño libre (solo si ninguna plantilla sirve): ejecuta código Python build123d en el sandbox. El código DEBE asignar " +
-      "`piezas = [pieza(...), ...]` con las ayudas de `from diseno import ...`. Si funciona, lo guarda como versión nueva EN BORRADOR, " +
-      "lo muestra en el visor y devuelve medidas, despiece y validaciones. Si falla, devuelve el error (tipo, línea, traza) para corregirlo.",
+      "En modo personalizado, o si ninguna plantilla sirve, ejecuta código Python build123d para un diseño libre. " +
+      "El código DEBE asignar `piezas = [pieza(...), ...]` " +
+      "con las ayudas de `from diseno import ...`. Devuelve medidas, despiece y validaciones. Solo guarda y muestra " +
+      "un nuevo BORRADOR si la geometría pasa la validación y cumple las medidas exteriores esperadas.",
     parametros: {
       type: "object",
-      properties: { codigo: { type: "string", description: "El programa completo, en Python." } },
-      required: ["codigo"],
+      properties: {
+        codigo: { type: "string", description: "El programa completo, en Python." },
+        medidas_esperadas_mm: {
+          type: "object",
+          description: "Medidas exteriores que debe tener el conjunto armado, según las cotas pedidas o las que estimaste para el borrador.",
+          properties: {
+            x: { type: "number", exclusiveMinimum: 0, description: "Largo exterior (X), en mm." },
+            y: { type: "number", exclusiveMinimum: 0, description: "Fondo exterior (Y), en mm." },
+            z: { type: "number", exclusiveMinimum: 0, description: "Alto exterior (Z), en mm." },
+          },
+          required: ["x", "y", "z"],
+          additionalProperties: false,
+        },
+      },
+      required: ["codigo", "medidas_esperadas_mm"],
       additionalProperties: false,
     },
   },
@@ -594,7 +608,11 @@ const esquemaGenerar = z.object({
 
 const esquemaReferencia = z.object({ nombre: z.string().trim().max(300).optional() });
 
-const esquemaCodigo = z.object({ codigo: z.string().min(1).max(60_000) });
+const medidaPositiva = z.number().finite().positive();
+const esquemaCodigo = z.object({
+  codigo: z.string().min(1).max(60_000),
+  medidas_esperadas_mm: z.object({ x: medidaPositiva, y: medidaPositiva, z: medidaPositiva }),
+});
 
 const esquemaCrearDisenos = z.object({
   proyecto: z.string().trim().max(120).optional(),
@@ -1813,10 +1831,14 @@ function resumenDeLibre(r: ResultadoLibre) {
   };
 }
 
+/** La tolerancia del motor (`cad/motor/validacion.py`), en mm. */
+const TOLERANCIA_MEDIDA_MM = 0.01;
+
 async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
   if (!deps.libre) return sinLibre("ejecutar_build123d");
   const a = esquemaCodigo.safeParse(args);
   if (!a.success) return argumentosInvalidos(a.error);
+  const { codigo, medidas_esperadas_mm: esperadas } = a.data;
 
   if (deps.libre.intentos.n >= MAX_INTENTOS_LIBRE) {
     return fallo(
@@ -1831,7 +1853,7 @@ async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<
 
   let generado: ResultadoLibre;
   try {
-    generado = await deps.libre.ejecutarCodigo(a.data.codigo);
+    generado = await deps.libre.ejecutarCodigo(codigo);
   } catch (e) {
     const error = errorDeCodigo(e);
     if (!error) throw e;
@@ -1851,9 +1873,37 @@ async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<
     );
   }
 
+  const resumen = resumenDeLibre(generado);
+  if (
+    (["x", "y", "z"] as const).some((eje) => {
+      const real = generado.dimensiones[eje];
+      const esperado = esperadas[eje];
+      return Math.abs(real - esperado) > TOLERANCIA_MEDIDA_MM + Number.EPSILON * Math.max(real, esperado);
+    }) &&
+    !resumen.validaciones.some((v) => v.codigo === "dimensiones_no_coinciden" && v.nivel === "error")
+  ) {
+    resumen.validaciones.unshift({
+      nivel: "error",
+      codigo: "dimensiones_no_coinciden",
+      mensaje: `El conjunto armado mide ${medidas(generado.dimensiones)} y se pidió ${medidas(esperadas)}.`,
+    });
+  }
+  if (resumen.validaciones.some((v) => v.nivel === "error")) {
+    return fallo(
+      {
+        codigo: "validacion_diseno",
+        mensaje: "El armado tiene errores de validación. Corrige el código y vuelve a ejecutar con las medidas exteriores pedidas.",
+        ...resumen,
+        medidas_esperadas_mm: esperadas,
+        intentos_restantes: MAX_INTENTOS_LIBRE - deps.libre.intentos.n,
+      },
+      `Corrige el armado · ${medidas(generado.dimensiones)}`,
+    );
+  }
+
   let version: number;
   try {
-    ({ version } = await deps.libre.guardarVersionLibre(a.data.codigo));
+    ({ version } = await deps.libre.guardarVersionLibre(codigo));
   } catch (e) {
     console.error("[cad] guardar versión libre", e);
     return fallo(
@@ -1865,8 +1915,6 @@ async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<
     );
   }
 
-  const resumen = resumenDeLibre(generado);
-  const errores = resumen.validaciones.filter((v) => v.nivel === "error").length;
   return exito(
     {
       ...resumen,
@@ -1876,8 +1924,7 @@ async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<
         "Es un diseño personalizado en BORRADOR: Administración tiene que aprobarlo antes de bajar el DXF para producción. Díselo a la persona.",
       siguiente_paso: "Usa ver_render para comprobar que se ve como se pidió.",
     },
-    `Personalizado · ${medidas(generado.dimensiones)} · versión ${version} · borrador` +
-      (errores > 0 ? ` · ${errores} ${errores === 1 ? "error" : "errores"}` : ""),
+    `Personalizado · ${medidas(generado.dimensiones)} · versión ${version} · borrador`,
     { diseno: { plantilla: PLANTILLA_LIBRE, parametros: {} } },
   );
 }
@@ -1949,7 +1996,7 @@ async function verRender(deps: DependenciasCad): Promise<ResultadoHerramienta> {
   if (!actual) {
     return fallo({ codigo: "sin_diseno", mensaje: "Todavía no hay un diseño que mirar." }, "Diseño vacío");
   }
-  const imagen = await deps.libre.renderizarActual();
+  const imagen = await deps.libre.renderizarActual(actual);
   return exito(
     {
       version: actual.version,
