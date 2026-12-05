@@ -180,6 +180,20 @@ def main() -> int:
         nombre = globales.get("nombre")
         nombre = str(nombre)[:120] if isinstance(nombre, str) else "Diseño libre"
 
+        # Medidas exteriores que DEBE tener el conjunto armado (largo X, fondo Y, alto Z), en mm.
+        # Si el código las declara, la validación `dimensiones_no_coinciden` las comprueba.
+        medidas = globales.get("medidas")
+        esperadas = None
+        if medidas is not None:
+            try:
+                m = tuple(float(v) for v in medidas)
+                if len(m) != 3 or min(m) <= 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                _fallo("contrato", "`medidas` debe ser `(largo, fondo, alto)` en mm: tres números positivos.")
+                return None
+            esperadas = lambda _p, m=m: m  # noqa: E731
+
         class ParametrosLibre(Parametros):
             pass
 
@@ -191,6 +205,7 @@ def main() -> int:
             descripcion="Diseño libre generado con código build123d.",
             modelo=ParametrosLibre,
             construir=lambda _p: list(piezas),
+            dimensiones_esperadas=esperadas,
         )
         diseno = Diseno(plantilla=plantilla, parametros=ParametrosLibre(), piezas=list(piezas))
         return diseno, nombre, "".join(salida_impresa)

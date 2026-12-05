@@ -215,3 +215,54 @@ def test_entorno_hijo_con_carpeta_de_usuario(tmp_path):
         check=True,
     )
     assert salida.stdout.strip() == str(tmp_path)
+
+
+# --------------------------------------------------------------------------
+# Vitrina tipo C sin base (caso real): Sketch como contorno, medidas y piezas sueltas
+# --------------------------------------------------------------------------
+
+def _vitrina(separar: float = 0, medidas: str = "(1230, 130, 350)") -> str:
+    return textwrap.dedent(
+        f"""
+        from build123d import RectangleRounded
+        from diseno import pieza, rectangulo, ubicar
+
+        e = 9.8
+        L, P, A = 1230, 130, 350
+        h = A - e
+        tapa = RectangleRounded(L, P, 10)  # Sketch centrado: pieza() lo acepta igual
+        piezas = [
+            pieza("tapa", "Tapa", tapa, e, [ubicar((L / 2, P / 2, h), (1, 0, 0), (0, 0, 1))]),
+            pieza("frente", "Frente", rectangulo(L, h), e, [ubicar((0, e - {separar}, 0), (1, 0, 0), (0, -1, 0))]),
+            pieza("trasera", "Trasera", rectangulo(L, h), e, [ubicar((0, P, 0), (1, 0, 0), (0, -1, 0))]),
+            pieza("lateral", "Lateral", rectangulo(P - 2 * e, h), e, [  # entre frente y trasera
+                ubicar((0, e, 0), (0, 1, 0), (1, 0, 0)),
+                ubicar((L - e, e, 0), (0, 1, 0), (1, 0, 0)),
+            ]),
+        ]
+        medidas = {medidas}
+        """
+    )
+
+
+def _codigos(r) -> set[str]:
+    return {v["codigo"] for v in r.datos.get("validaciones", []) if v["nivel"] == "error"}
+
+
+def test_vitrina_armada_sin_errores():
+    r = _ejecutar(_vitrina())
+    assert r.ok, r.datos
+    assert r.datos["dimensiones"] == {"x": 1230.0, "y": 130.0, "z": 350.0}
+    assert _codigos(r) == set()
+
+
+def test_vitrina_con_medidas_mal_leidas_da_error():
+    r = _ejecutar(_vitrina(medidas="(230, 130, 350)"))
+    assert r.ok, r.datos
+    assert "dimensiones_no_coinciden" in _codigos(r)
+
+
+def test_vitrina_con_pieza_separada_da_error():
+    r = _ejecutar(_vitrina(separar=40))
+    assert r.ok, r.datos
+    assert "piezas_sueltas" in _codigos(r)
