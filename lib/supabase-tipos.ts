@@ -4213,6 +4213,30 @@ export type Database = {
           },
         ]
       }
+      transportistas: {
+        Row: {
+          actualizado_en: string
+          actualizado_por: string | null
+          razon_social: string
+          registro_mtc: string | null
+          ruc: string
+        }
+        Insert: {
+          actualizado_en?: string
+          actualizado_por?: string | null
+          razon_social: string
+          registro_mtc?: string | null
+          ruc: string
+        }
+        Update: {
+          actualizado_en?: string
+          actualizado_por?: string | null
+          razon_social?: string
+          registro_mtc?: string | null
+          ruc?: string
+        }
+        Relationships: []
+      }
       usuarios: {
         Row: {
           activo: boolean
