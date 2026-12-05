@@ -51,7 +51,7 @@ describe("gruposDe", () => {
     expect(resumen("administracion")).toEqual([
       ["principal", ["Cotizaciones", "Chat", "Conversaciones", "Procesos"]],
       ["taller", ["Diseños", "Almacén"]],
-      ["gestion", ["Compras", "Costos y precios", "Métricas", "Agente de WhatsApp", "Configuración"]],
+      ["gestion", ["Compras", "Costos y precios", "Métricas", "Agente de WhatsApp", "Marketing WhatsApp", "Configuración"]],
     ]);
   });
 

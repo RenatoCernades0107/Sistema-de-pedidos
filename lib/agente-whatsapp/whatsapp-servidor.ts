@@ -44,6 +44,7 @@ import { leerAnuncio, leerAdjuntos, leerRol } from "./pruebas";
 import { AGENTE_SIN_SECRETO, claveDelAgente } from "./secreto";
 import { BUCKET_CONOCIMIENTO, esMimeDocumento, esTipoDocumento, type AdjuntoCliente, type TurnoHistorial } from "./tipos";
 import { leerAdjuntosWhatsapp, type AdjuntoWhatsapp, type EventoWhatsapp } from "./webhook";
+import { MOTIVO_RESPUESTA_CAMPANA, registrarRespuestasMarketing } from "@/lib/marketing/respuestas-servidor";
 
 type Supabase = Awaited<ReturnType<typeof clienteServidor>>;
 
@@ -505,6 +506,7 @@ export async function procesarEventos(eventos: EventoWhatsapp[]): Promise<void> 
       try {
         let ultimo: { conversacion: string; estado: string; anuncio: unknown } | null = null;
         let nuevoDelCliente: EventoWhatsapp | null = null;
+        const nuevosDelCliente: EventoWhatsapp[] = [];
         for (const e of lote) {
           const { data, error } = await supabase.rpc("wa_recibir_mensaje", {
             p_clave: clave,
@@ -524,9 +526,18 @@ export async function procesarEventos(eventos: EventoWhatsapp[]): Promise<void> 
             continue;
           }
           ultimo = { conversacion: r.conversacion_id, estado: r.estado, anuncio: r.anuncio };
-          if (!r.duplicado && e.rol === "cliente") nuevoDelCliente = e;
+          if (!r.duplicado && e.rol === "cliente") {
+            nuevoDelCliente = e;
+            nuevosDelCliente.push(e);
+          }
           // Si el equipo respondió desde el celular, lo que vino antes ya lo atendió una persona.
           if (!r.duplicado && e.rol === "asesor") nuevoDelCliente = null;
+        }
+        // Si respondió a una campaña de marketing, la atiende una persona: el agente no cotiza la liquidación.
+        const deCampana = await registrarRespuestasMarketing(nuevosDelCliente);
+        if (ultimo && nuevoDelCliente && ultimo.estado === "agente" && deCampana) {
+          await pedirAtencion(supabase, clave, ultimo.conversacion, MOTIVO_RESPUESTA_CAMPANA);
+          return;
         }
         if (ultimo && nuevoDelCliente && ultimo.estado === "agente") {
           await esperarYResponder(supabase, clave, {

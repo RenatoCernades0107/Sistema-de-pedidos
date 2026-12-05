@@ -213,6 +213,22 @@ export async function perfilConAgenteWhatsapp(): Promise<Perfil | null> {
   return ROLES[perfil.rol].usarAgenteWhatsapp ? perfil : null;
 }
 
+/** Las campañas de marketing por WhatsApp (`/marketing`). Solo Administración. */
+export async function exigirMarketing(): Promise<Perfil> {
+  const perfil = await exigirSesion();
+  if (!ROLES[perfil.rol].usarMarketing) {
+    redirect(RUTA_PEDIDOS);
+  }
+  return perfil;
+}
+
+/** Lo mismo para route handlers y acciones en segundo plano. `null` si no puede. */
+export async function perfilConMarketing(): Promise<Perfil | null> {
+  const perfil = await perfilActual();
+  if (!perfil || bienvenidaPendiente(perfil)) return null;
+  return ROLES[perfil.rol].usarMarketing ? perfil : null;
+}
+
 /** Las compras (`/compras`): pre-compras, órdenes de compra, gastos y liquidación. */
 export async function exigirCompras(): Promise<Perfil> {
   const perfil = await exigirSesion();

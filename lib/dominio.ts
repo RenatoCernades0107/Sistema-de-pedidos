@@ -369,6 +369,11 @@ export interface PermisosRol {
    */
   usarAgenteWhatsapp: boolean;
   /**
+   * Campañas de marketing por WhatsApp en `/marketing`: contactos, plantillas
+   * aprobadas por Meta y envíos masivos. Solo Administración.
+   */
+  usarMarketing: boolean;
+  /**
    * Atender las conversaciones del agente de WhatsApp en `/conversaciones`: ver las
    * que necesitan a un humano, responder como asesor, devolverlas al agente o
    * cerrarlas. Como `atiende_conversaciones()` en la base.
@@ -414,6 +419,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarChat: true,
     usarCad: true,
     usarAgenteWhatsapp: true,
+    usarMarketing: true,
     atenderConversaciones: true,
     verProcesos: true,
   },
@@ -449,6 +455,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarChat: true,
     usarCad: true,
     usarAgenteWhatsapp: false,
+    usarMarketing: false,
     atenderConversaciones: false,
     verProcesos: true,
   },
@@ -484,6 +491,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarChat: true,
     usarCad: true,
     usarAgenteWhatsapp: false,
+    usarMarketing: false,
     atenderConversaciones: false,
     verProcesos: true,
   },
@@ -520,6 +528,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     usarChat: true,
     usarCad: true,
     usarAgenteWhatsapp: false,
+    usarMarketing: false,
     atenderConversaciones: true,
     verProcesos: true,
   },
@@ -779,6 +788,12 @@ export const HERRAMIENTAS: ConfigHerramienta[] = [
     titulo: "Agente de WhatsApp",
     href: "/agente-whatsapp",
     permiso: "usarAgenteWhatsapp",
+    grupo: "gestion",
+  },
+  {
+    titulo: "Marketing WhatsApp",
+    href: "/marketing",
+    permiso: "usarMarketing",
     grupo: "gestion",
   },
   {
