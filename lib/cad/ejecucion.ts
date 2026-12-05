@@ -62,7 +62,7 @@ import {
   type ResultadoSubagenteMaterial,
 } from "./subagentes";
 import type { PlantillaCad } from "./tipos";
-import { contornosDeDiseno, guardarVersionLibre, listarContornos, obtenerVersionLibre } from "./libre-servidor";
+import { contornosDeDiseno, guardarVersionLibre, listarContornos, obtenerVersionLibreNumero } from "./libre-servidor";
 import { disenoLibreActivo, ejecutarCodigo, leerReferencia, listarReferencias, renderizar, verificarSandbox } from "./sandbox";
 import { PLANTILLA_LIBRE } from "./tipos";
 import { promptDeProyecto, promptDeTurno } from "./prompt";
@@ -326,28 +326,26 @@ async function disenoActual(disenoId: string): Promise<DisenoActual | null> {
   if (!v) return null;
   const base: DisenoActual = { plantilla: v.plantilla, parametros: v.parametros, version: v.version, origen: v.origen };
   if (v.plantilla !== PLANTILLA_LIBRE) return base;
-  const libre = await obtenerVersionLibre(disenoId);
+  const libre = await obtenerVersionLibreNumero(disenoId, v.version);
   return libre ? { ...base, codigo: libre.codigo, estado: libre.estado } : base;
 }
 
 function dependenciasLibre(disenoId: string): DependenciasLibre {
-  let ultimoGlb: string | null = null;
+  let ultimoModelo: { codigo: string; glb_base64: string } | null = null;
   return {
     ejecutarCodigo: async (codigo) => {
       const r = await ejecutarCodigo(codigo, await contornosDeDiseno(disenoId));
-      ultimoGlb = r.glb_base64;
+      ultimoModelo = { codigo, glb_base64: r.glb_base64 };
       return r;
     },
     guardarVersionLibre: (codigo) => guardarVersionLibre({ disenoId, codigo, origen: "chat" }),
     guardarVersionLibreConMaterial: (codigo, material, acomodo, materiales) =>
       guardarVersionLibre({ disenoId, codigo, origen: "chat", material, acomodo: acomodo as unknown as Json, materiales }),
-    renderizarActual: async () => {
-      const actual = await disenoActual(disenoId);
-      if (actual?.plantilla === PLANTILLA_LIBRE && actual.codigo) {
-        if (ultimoGlb) return renderizar({ glb_base64: ultimoGlb });
+    renderizarActual: async (actual) => {
+      if (actual.plantilla === PLANTILLA_LIBRE && actual.codigo) {
+        if (ultimoModelo?.codigo === actual.codigo) return renderizar({ glb_base64: ultimoModelo.glb_base64 });
         return renderizar({ codigo: actual.codigo, contornos: await contornosDeDiseno(disenoId) });
       }
-      if (!actual) throw new Error("Sin diseño");
       const generado = await generarDiseno(actual.plantilla, actual.parametros);
       return renderizar({ glb_base64: generado.glb_base64 });
     },
