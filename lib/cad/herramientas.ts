@@ -28,6 +28,7 @@ import {
   NOMBRE_CONTORNO,
   PARAMETRO_CONTORNO,
   PLANTILLA_LOGO,
+  usaContorno,
   esIdContorno,
   type ContornoGuardado,
 } from "./contornos";
@@ -739,12 +740,13 @@ async function contornoDelLogo(
   parametros: ParametrosCad,
   actual: DisenoActual | null,
   deps: DependenciasCad,
+  plantilla: string = PLANTILLA_LOGO,
 ): Promise<{ parametros: ParametrosCad } | { error: ResultadoHerramienta }> {
   if (!deps.contornos) {
-    return { error: fallo({ codigo: "no_disponible", mensaje: "La plantilla «logo» no está disponible en este momento." }) };
+    return { error: fallo({ codigo: "no_disponible", mensaje: `La plantilla «${plantilla}» no está disponible en este momento.` }) };
   }
   let pedido = parametros[PARAMETRO_CONTORNO];
-  if (pedido === undefined && actual?.plantilla === PLANTILLA_LOGO) pedido = actual.parametros[PARAMETRO_CONTORNO];
+  if ((pedido === undefined || pedido === "") && actual?.plantilla === plantilla) pedido = actual.parametros[PARAMETRO_CONTORNO];
   const guardados = await deps.contornos();
   const disponibles = guardados.length
     ? `Contornos de este diseño: ${guardados.map((c) => `«${c.nombre}» (${c.ancho_mm} × ${c.alto_mm} mm)`).join(", ")}.`
@@ -752,7 +754,7 @@ async function contornoDelLogo(
   if (typeof pedido !== "string" || !pedido.trim()) {
     return {
       error: fallo(
-        { codigo: "falta_contorno", mensaje: `La plantilla «logo» necesita parametros.contorno con el nombre del contorno. ${disponibles}` },
+        { codigo: "falta_contorno", mensaje: `La plantilla «${plantilla}» necesita parametros.contorno con el nombre del contorno. ${disponibles}` },
         "Falta el contorno del logo",
       ),
     };
@@ -785,9 +787,9 @@ async function generarDiseno(args: unknown, deps: DependenciasCad): Promise<Resu
       ? conservarEspesores(a.data.parametros, actual.parametros)
       : a.data.parametros;
 
-  // La plantilla «logo» guarda el id del contorno; el modelo lo pide por su nombre.
-  if (a.data.plantilla === PLANTILLA_LOGO) {
-    const resuelto = await contornoDelLogo(parametros, actual, deps);
+  // La figura con logo y el letrero con logo guardan el id del contorno; el modelo lo pide por su nombre.
+  if (usaContorno(a.data.plantilla, parametros)) {
+    const resuelto = await contornoDelLogo(parametros, actual, deps, a.data.plantilla);
     if ("error" in resuelto) return resuelto.error;
     parametros = resuelto.parametros;
   }

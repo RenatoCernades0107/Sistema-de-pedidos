@@ -12,7 +12,7 @@
  */
 
 import { medir } from "../tiempos";
-import { PARAMETRO_CONTORNO, PARAMETRO_DATOS_CONTORNO, PLANTILLA_LOGO, esIdContorno } from "./contornos";
+import { PARAMETRO_CONTORNO, PARAMETRO_DATOS_CONTORNO, PLANTILLA_LETRERO, PLANTILLA_LOGO, esIdContorno } from "./contornos";
 import type {
   CopiasSolo,
   OpcionesDxf,
@@ -159,13 +159,13 @@ async function json<T>(res: Response): Promise<T> {
 const post = (cuerpo: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(cuerpo) });
 
 /**
- * Los parámetros tal como los necesita el motor. La plantilla «logo» guarda solo
+ * Los parámetros tal como los necesita el motor. La plantilla «logo» (y el letrero con logo) guarda solo
  * el id de su contorno: aquí se le añaden los trazos (`contorno_datos`), que el
  * motor no puede leer de la base. Lo que mande el navegador en `contorno_datos`
  * se descarta siempre.
  */
 async function paraMotor(plantilla: string, parametros: ParametrosCad): Promise<ParametrosCad> {
-  if (plantilla !== PLANTILLA_LOGO) return parametros;
+  if (plantilla !== PLANTILLA_LOGO && plantilla !== PLANTILLA_LETRERO) return parametros;
   const resto = { ...parametros };
   delete resto[PARAMETRO_DATOS_CONTORNO];
   const id = resto[PARAMETRO_CONTORNO];
