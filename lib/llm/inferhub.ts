@@ -113,9 +113,11 @@ export type PeticionChat = {
   herramientas?: HerramientaLlm[];
   /**
    * Pedirle que razone antes de contestar y transmitir ese razonamiento. Lo
-   * activa quien lo va a mostrar (el chat); un título no lo necesita.
+   * activa quien lo va a mostrar (el chat); un título no lo necesita. Con un
+   * esfuerzo (`"low"`…) se pide ese en vez del de `INFERHUB_RAZONAMIENTO`: el
+   * chat de diseños razona menos en las vueltas que solo siguen tras una herramienta.
    */
-  razonamiento?: boolean;
+  razonamiento?: boolean | EsfuerzoRazonamiento;
   /** Para cortar la respuesta a medias: quien escucha se fue o pulsó "detener". */
   senal?: AbortSignal;
   /**
@@ -263,7 +265,15 @@ function mensajesDeCable(mensajes: MensajeLlm[]): Record<string, unknown>[] {
   return salida;
 }
 
+export type EsfuerzoRazonamiento = "low" | "medium" | "high";
+
 const ESFUERZOS = new Set(["low", "medium", "high"]);
+
+/** Un esfuerzo válido de un texto (una variable de entorno), o `null`. */
+export function leerEsfuerzo(valor: string | undefined): EsfuerzoRazonamiento | null {
+  const v = valor?.trim().toLowerCase();
+  return v && ESFUERZOS.has(v) ? (v as EsfuerzoRazonamiento) : null;
+}
 
 /**
  * Cuánto razona el modelo cuando se le pide: `INFERHUB_RAZONAMIENTO` = `low`,
@@ -283,7 +293,8 @@ export function cuerpoDePeticion(peticion: PeticionChat, modelo: string): Record
     stream: true,
     messages: [{ role: "system", content: peticion.sistema }, ...mensajesDeCable(peticion.mensajes)],
   };
-  const esfuerzo = peticion.razonamiento ? esfuerzoDeRazonamiento() : null;
+  const esfuerzo =
+    typeof peticion.razonamiento === "string" ? peticion.razonamiento : peticion.razonamiento ? esfuerzoDeRazonamiento() : null;
   if (esfuerzo) cuerpo.reasoning_effort = esfuerzo;
   if (peticion.herramientas?.length) {
     cuerpo.tools = peticion.herramientas.map((h) => ({

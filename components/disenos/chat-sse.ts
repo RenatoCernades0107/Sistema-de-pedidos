@@ -33,6 +33,8 @@ export type EventoChat =
       imagen?: string;
       /** Algo que mirar aunque saliera bien: la ficha va en ámbar. */
       aviso?: string;
+      /** Cuánto tardó (para medir; la pantalla no lo muestra). */
+      duracionMs?: number;
     }
   /** `generar_diseno` salió bien y ya está guardado: el visor tiene que mostrarlo. */
   | {

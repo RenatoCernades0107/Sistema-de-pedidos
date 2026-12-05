@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_DISENO_LIBRE, PROMPT_SIN_DISENO_LIBRE, contextoDisenoActual, promptDeTurno } from "./prompt";
+import { PROMPT_DISENO_LIBRE, PROMPT_SIN_DISENO_LIBRE, contextoDisenoActual, promptDeTurno, seccionPlantillas } from "./prompt";
+import type { PlantillaCad } from "./tipos";
 
 describe("materiales fuera del catálogo", () => {
   it("el prompt explica el corte aparte", () => {
@@ -80,5 +81,52 @@ describe("caras señaladas", () => {
       expect(p).toContain("frente = −Y");
     }
     expect(promptDeTurno(null, { disenoLibre: true })).toContain("usa su centro y su normal");
+  });
+});
+
+describe("precarga de plantillas y catálogo", () => {
+  const caja: PlantillaCad = {
+    codigo: "caja",
+    nombre: "Caja",
+    familia: "cajas",
+    version: 1,
+    descripcion: "Caja de piezas pegadas",
+    esquema: {
+      type: "object",
+      properties: {
+        alto: { type: "number", default: 100, minimum: 20, maximum: 600 },
+        construccion: { type: "string", default: "cortada", enum: ["cortada", "doblada"] },
+      },
+      required: ["alto"],
+    },
+  };
+
+  it("pone cada plantilla con sus parámetros en una línea", () => {
+    const s = seccionPlantillas([caja]);
+    expect(s).toContain("## caja — Caja: Caja de piezas pegadas");
+    expect(s).toContain("- alto (number) = 100 [20–600]");
+    expect(s).toContain('- construccion (string) = "cortada" {cortada|doblada}');
+    expect(s).toContain("Obligatorios: alto");
+  });
+
+  it("si no caben, las que sobran van solo nombradas (con ver_plantilla)", () => {
+    const s = seccionPlantillas([caja, { ...caja, codigo: "atril", nombre: "Atril" }], 200);
+    expect(s).toContain("## atril — Atril");
+    expect(s).toContain("(parámetros: usa ver_plantilla)");
+  });
+
+  it("el prompt lleva las secciones precargadas y las reglas de rapidez", () => {
+    const p = promptDeTurno(null, { plantillas: [caja], catalogo: "- Acrílico ECO · Cristal: 2, 3 mm" });
+    expect(p).toContain("# Plantillas disponibles");
+    expect(p).toContain("# Catálogo de planchas");
+    expect(p).toContain("Acrílico ECO · Cristal: 2, 3 mm");
+    expect(p).toContain("material_sugerido");
+    expect(p).toContain("Subagente de material");
+  });
+
+  it("sin precarga no aparecen las secciones", () => {
+    const p = promptDeTurno(null);
+    expect(p).not.toContain("# Plantillas disponibles");
+    expect(p).not.toContain("# Catálogo de planchas");
   });
 });

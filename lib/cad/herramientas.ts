@@ -133,7 +133,18 @@ export interface DependenciasCad {
   contornos?(): Promise<ContornoGuardado[]>;
   /** Solo si el diseño libre está activo (`CAD_DISENO_LIBRE=1` y sandbox configurado). */
   libre?: DependenciasLibre;
+  /**
+   * El material que resolvió el subagente de material (`lib/cad/subagentes.ts`),
+   * que corre en paralelo desde que empezó el turno: si todavía no terminó, se
+   * espera. Sin ella (o con `null`), no hay sugerencia.
+   */
+  materialSugerido?(): Promise<MaterialSugerido | null>;
 }
+
+/** Lo que el subagente de material entendió del pedido. */
+export type MaterialSugerido =
+  | { material: string; color?: string; espesor_mm: number }
+  | { no_indicado: true; motivo?: string };
 
 /** Lo que devuelve crear diseños en un proyecto. */
 export type ResultadoCrearDisenos = {
@@ -270,7 +281,9 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
       "Genera el diseño con una plantilla y sus parámetros, lo guarda como versión nueva y lo muestra en el visor 3D. " +
       "Devuelve los parámetros ya normalizados, las dimensiones totales, el despiece y las validaciones. " +
       "Los parámetros que no envíes toman su valor por defecto. Medidas SIEMPRE en milímetros. " +
-      "Si devuelve errores de parámetros, corrígelos y vuelve a llamar.",
+      "Si devuelve errores de parámetros, corrígelos y vuelve a llamar. " +
+      "Si ya se sabe el material, pásalo en `material` (o `material_sugerido: true` para el que entendió el subagente de material) y, si piden el costo, " +
+      "`costo: true`: en UNA llamada genera, elige la plancha (con su espesor), acomoda las piezas y calcula el costo, como generar_diseno + elegir_material + ver_costo.",
     parametros: {
       type: "object",
       properties: {
@@ -278,9 +291,25 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
         parametros: {
           type: "object",
           description:
-            "Los parámetros de la plantilla, con los nombres exactos que devuelve ver_plantilla. Valores planos: número, booleano o texto.",
+            "Los parámetros de la plantilla, con los nombres exactos de la plantilla. Valores planos: número, booleano o texto.",
           additionalProperties: { type: ["number", "boolean", "string"] },
         },
+        material: {
+          type: "object",
+          description: "Opcional. La plancha, como en elegir_material.",
+          properties: {
+            material: { type: "string", description: 'El material: "acrílico eco".' },
+            color: { type: "string", description: 'El color o acabado: "cristal".' },
+            espesor_mm: { type: "number", description: "El espesor de la plancha, en mm." },
+          },
+          required: ["material", "espesor_mm"],
+          additionalProperties: false,
+        },
+        material_sugerido: {
+          type: "boolean",
+          description: "Opcional, en vez de `material`: true para usar la plancha que entendió el subagente de material.",
+        },
+        costo: { type: "boolean", description: "Opcional, con `material`: calcular también el costo (como ver_costo)." },
       },
       required: ["plantilla", "parametros"],
       additionalProperties: false,
@@ -313,15 +342,15 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
     descripcion:
       "Elige la plancha del catálogo con la que se cortará el diseño actual. Si la plantilla tiene parámetro de espesor, lo pone al de la plancha y regenera. " +
       "Guarda una versión nueva con el material y devuelve cómo se acomodan las piezas: cuántas planchas y de qué formato, la merma, " +
-      "las piezas que no entran y los problemas de espesor. Si el material es ambiguo o no existe, devuelve las opciones.",
+      "las piezas que no entran y los problemas de espesor. Si el material es ambiguo o no existe, devuelve las opciones. " +
+      "Sin argumentos usa el material que entendió el subagente de material (lo espera si todavía está buscando).",
     parametros: {
       type: "object",
       properties: {
-        material: { type: "string", description: 'El material: "acrílico eco", "mdf".' },
+        material: { type: "string", description: 'El material: "acrílico eco", "mdf". Omítelo (con espesor_mm) para usar el sugerido.' },
         color: { type: "string", description: 'El color o acabado: "cristal", "blanco lechoso". Omítelo si el material no tiene colores.' },
         espesor_mm: { type: "number", description: "El espesor de la plancha, en milímetros." },
       },
-      required: ["material", "espesor_mm"],
       additionalProperties: false,
     },
   },
@@ -505,6 +534,37 @@ export const HERRAMIENTAS_LIBRE: HerramientaLlm[] = [
   },
 ];
 
+/**
+ * Las herramientas que solo leen: si el modelo pide varias en la misma vuelta,
+ * corren a la vez (`lib/cad/ejecucion.ts`). Las demás cambian el diseño y van
+ * de a una, en el orden en que se pidieron.
+ */
+export const HERRAMIENTAS_SOLO_LECTURA: ReadonlySet<string> = new Set([
+  "listar_plantillas",
+  "ver_plantilla",
+  "ver_diseno_actual",
+  "buscar_planchas",
+  "ver_costo",
+  "leer_referencia_cad",
+  // Las del agente del proyecto.
+  "listar_disenos_proyecto",
+  "ver_resultado_diseno",
+]);
+
+/**
+ * Parte las llamadas de una vuelta en lotes: las de solo lectura seguidas van
+ * juntas (corren a la vez); cada una de las demás, sola y en su orden.
+ */
+export function lotesDeLlamadas<T extends { nombre: string }>(llamadas: readonly T[]): T[][] {
+  const lotes: T[][] = [];
+  for (const l of llamadas) {
+    const ultimo = lotes[lotes.length - 1];
+    if (ultimo && HERRAMIENTAS_SOLO_LECTURA.has(l.nombre) && HERRAMIENTAS_SOLO_LECTURA.has(ultimo[0].nombre)) ultimo.push(l);
+    else lotes.push([l]);
+  }
+  return lotes;
+}
+
 /** Las herramientas que se le ofrecen al modelo en este turno. */
 export const herramientasDisponibles = (libreActivo: boolean, personalizado = false): HerramientaLlm[] =>
   personalizado ? [
@@ -516,11 +576,20 @@ export const herramientasDisponibles = (libreActivo: boolean, personalizado = fa
 
 const esquemaVerPlantilla = z.object({ codigo: z.string().trim().min(1).max(80) });
 
+const esquemaPedidoMaterial = z.object({
+  material: z.string().trim().min(1).max(80),
+  color: z.string().trim().max(80).optional(),
+  espesor_mm: z.number().positive(),
+});
+
 const esquemaGenerar = z.object({
   plantilla: z.string().trim().min(1).max(80),
   parametros: z
     .record(z.string().min(1).max(80), z.union([z.number(), z.boolean(), z.string().max(500)]))
     .default({}),
+  material: esquemaPedidoMaterial.optional(),
+  material_sugerido: z.boolean().optional(),
+  costo: z.boolean().optional(),
 });
 
 const esquemaReferencia = z.object({ nombre: z.string().trim().max(300).optional() });
@@ -560,11 +629,11 @@ const esquemaBuscarPlanchas = z.object({
   color: z.string().trim().max(80).optional(),
 });
 
-const esquemaElegirMaterial = z.object({
-  material: z.string().trim().min(1).max(80),
-  color: z.string().trim().max(80).optional(),
-  espesor_mm: z.number().positive(),
-});
+/** Sin `material` ni `espesor_mm`: el material sugerido por el subagente. */
+const esquemaElegirMaterial = z.union([
+  esquemaPedidoMaterial,
+  z.object({}).strict(),
+]);
 
 const esquemaCambiarPiezas = z.object({
   nodos: z.array(z.string().trim().regex(/^[a-z0-9_]{1,56}$/)).min(1).max(200),
@@ -794,6 +863,11 @@ async function generarDiseno(args: unknown, deps: DependenciasCad): Promise<Resu
     parametros = resuelto.parametros;
   }
 
+  if (a.data.material || a.data.material_sugerido) {
+    const conMaterial = await generarConMaterial(a.data.plantilla, parametros, a.data.material, a.data.costo ?? false, deps);
+    if (conMaterial) return conMaterial;
+  }
+
   // Si el motor rechaza los parámetros (422) no se guarda nada: el error sale
   // por `falloDe` con el detalle por campo.
   const generado = await deps.generarDiseno(a.data.plantilla, parametros);
@@ -827,6 +901,54 @@ async function generarDiseno(args: unknown, deps: DependenciasCad): Promise<Resu
       (errores > 0 ? ` · ${errores} ${errores === 1 ? "error" : "errores"}` : ""),
     { diseno: { plantilla: generado.plantilla, parametros: generado.parametros } },
   );
+}
+
+/**
+ * Generar con el material ya decidido: se genera UNA vez, con el espesor de la
+ * plancha, se acomoda y se guarda una sola versión con el material; con `costo`,
+ * además el costo. Es generar_diseno + elegir_material + ver_costo en una vuelta.
+ *
+ * Si el material no se puede resolver (ambiguo, no existe, no se indicó),
+ * devuelve `null` con el problema guardado en `pendiente`: se genera sin
+ * material y el problema va junto al diseño, para que el modelo pregunte.
+ */
+async function generarConMaterial(
+  plantilla: string,
+  parametros: ParametrosCad,
+  pedidoExplicito: PedidoMaterial | undefined,
+  costo: boolean,
+  deps: DependenciasCad,
+): Promise<ResultadoHerramienta | null> {
+  const pedido = await pedidoDeMaterial(pedidoExplicito, deps);
+  const [catalogo, config] = await Promise.all([deps.cargarPlanchas(), deps.cargarConfigCortes()]);
+  const elegido = esResultado(pedido) ? pedido : resolverOFallo(catalogo, pedido);
+  if (esResultado(elegido)) {
+    const solo = await generarDiseno({ plantilla, parametros }, deps);
+    if (!solo.ok) return solo;
+    return {
+      ...solo,
+      contenido: JSON.stringify({ ...JSON.parse(solo.contenido), material_pendiente: JSON.parse(elegido.contenido).error }),
+      resumen: `${solo.resumen} · ${elegido.resumen}`,
+    };
+  }
+
+  const material: MaterialDiseno = { grupoPlanchaId: elegido.grupo.id, color: elegido.color };
+  const r = await materialSobre({ plantilla, parametros }, elegido.grupo, material, catalogo, corteDe(config), deps);
+  if (!r.ok) return r.fallo;
+  const deMaterial = resultadoDeMaterial(r, elegido.grupo, material);
+  const generacion = resumenDeGeneracion(r.generado);
+  const datos: Record<string, unknown> = { ...generacion, version_guardada: r.version, material: JSON.parse(deMaterial.contenido) };
+  const resumenes = [`${medidas(r.generado.dimensiones)}`, deMaterial.resumen];
+  let aviso = deMaterial.aviso;
+  if (costo) {
+    const c = await verCosto(deps, r.generado);
+    datos.costo = JSON.parse(c.contenido);
+    resumenes.push(c.resumen);
+    aviso ??= c.aviso;
+  }
+  const errores = generacion.validaciones.filter((v) => v.nivel === "error").length;
+  if (errores > 0) resumenes.push(`${errores} ${errores === 1 ? "error" : "errores"}`);
+  return { ok: true, contenido: JSON.stringify(datos), resumen: resumenes.join(" · "), diseno: deMaterial.diseno, ...(aviso ? { aviso } : {}) };
 }
 
 async function verDisenoActual(deps: DependenciasCad): Promise<ResultadoHerramienta> {
@@ -922,7 +1044,7 @@ function exactos<T>(candidatos: T[], texto: (c: T) => string, buscado: string | 
  * código en Odoo): un color que no es el de ningún grupo no existe, y se le
  * ofrecen los que hay.
  */
-function resolverGrupo(
+export function resolverGrupo(
   catalogo: PlanchaCatalogo[],
   pedido: { material: string; color?: string; espesor_mm?: number },
 ): { grupo: PlanchaCatalogo; color: string | null } | { candidatos: PlanchaCatalogo[] } {
@@ -1034,63 +1156,113 @@ function sinDiseno(): ResultadoHerramienta {
   );
 }
 
-async function elegirMaterial(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
-  const a = esquemaElegirMaterial.safeParse(args);
-  if (!a.success) return argumentosInvalidos(a.error);
+type PedidoMaterial = { material: string; color?: string; espesor_mm: number };
 
-  const actual = await deps.obtenerDisenoActual();
-  if (!actual) return sinDiseno();
+const esResultado = (x: object): x is ResultadoHerramienta => "contenido" in x && "resumen" in x;
 
-  const elegido = resolverGrupo(await deps.cargarPlanchas(), a.data);
-  if ("candidatos" in elegido) {
-    const { candidatos } = elegido;
+/** El material pedido o, sin él, el que entendió el subagente de material (si hace falta, lo espera). */
+async function pedidoDeMaterial(pedido: PedidoMaterial | undefined, deps: DependenciasCad): Promise<PedidoMaterial | ResultadoHerramienta> {
+  if (pedido) return pedido;
+  const sugerido = deps.materialSugerido ? await deps.materialSugerido().catch(() => null) : null;
+  if (!sugerido) {
     return fallo(
       {
-        codigo: candidatos.length === 0 ? "material_no_encontrado" : "material_ambiguo",
-        mensaje:
-          candidatos.length === 0
-            ? "Ninguna plancha del catálogo coincide con ese material y espesor. Busca con buscar_planchas y pregunta a la persona."
-            : "Hay varias planchas que coinciden: pregunta a la persona cuál, o vuelve a llamar con el color exacto.",
-        opciones: candidatos.slice(0, MAX_OPCIONES_MATERIAL).map(opcionDeGrupo),
+        codigo: "sin_material_sugerido",
+        mensaje: "No hay material sugerido. Pásalo tú (material, color y espesor) o pregúntaselo a la persona.",
       },
-      candidatos.length === 0 ? "Material no encontrado" : `${candidatos.length} materiales posibles`,
+      "Sin material sugerido",
     );
   }
-  const { grupo, color } = elegido;
-  const material: MaterialDiseno = { grupoPlanchaId: grupo.id, color };
-  const corte = corteDe(await deps.cargarConfigCortes());
-  const catalogo = await deps.cargarPlanchas();
+  if ("no_indicado" in sugerido) {
+    return fallo(
+      {
+        codigo: "material_no_indicado",
+        mensaje: `La persona no indicó el material${sugerido.motivo ? ` (${sugerido.motivo})` : ""}. Pregúntale material, color y espesor en una sola pregunta.`,
+      },
+      "Material no indicado",
+    );
+  }
+  return sugerido;
+}
 
-  if (actual.plantilla === PLANTILLA_LIBRE) return elegirMaterialLibre(actual, catalogo, material, corte, deps);
+/** El grupo del catálogo, o el fallo con las opciones para preguntar. */
+function resolverOFallo(
+  catalogo: PlanchaCatalogo[],
+  pedido: PedidoMaterial,
+): { grupo: PlanchaCatalogo; color: string | null } | ResultadoHerramienta {
+  const elegido = resolverGrupo(catalogo, pedido);
+  if (!("candidatos" in elegido)) return elegido;
+  const { candidatos } = elegido;
+  return fallo(
+    {
+      codigo: candidatos.length === 0 ? "material_no_encontrado" : "material_ambiguo",
+      mensaje:
+        candidatos.length === 0
+          ? "Ninguna plancha del catálogo coincide con ese material y espesor. Busca con buscar_planchas y pregunta a la persona."
+          : "Hay varias planchas que coinciden: pregunta a la persona cuál, o vuelve a llamar con el color exacto.",
+      opciones: candidatos.slice(0, MAX_OPCIONES_MATERIAL).map(opcionDeGrupo),
+    },
+    candidatos.length === 0 ? "Material no encontrado" : `${candidatos.length} materiales posibles`,
+  );
+}
 
+type MaterialAplicado =
+  | {
+      ok: true;
+      generado: ResultadoGeneracion;
+      planchas: PlanchasDelDiseno;
+      piezas: PiezaCad[];
+      version: number;
+      conEspesor: boolean;
+    }
+  | { ok: false; fallo: ResultadoHerramienta };
+
+/**
+ * Aplica la plancha a un diseño de plantilla: pone su espesor (si la plantilla
+ * lo tiene), genera, acomoda y guarda la versión con el material.
+ */
+async function materialSobre(
+  base: { plantilla: string; parametros: ParametrosCad },
+  grupo: PlanchaCatalogo,
+  material: MaterialDiseno,
+  catalogo: PlanchaCatalogo[],
+  corte: ReturnType<typeof corteDe>,
+  deps: DependenciasCad,
+): Promise<MaterialAplicado> {
   // Elegir la plancha es también elegir el espesor, si la plantilla lo tiene.
-  const plantilla = await deps.obtenerPlantilla(actual.plantilla);
+  const plantilla = await deps.obtenerPlantilla(base.plantilla);
   const conEspesor = plantilla?.esquema?.properties?.[PARAMETRO_ESPESOR]?.type === "number";
   const generado = await deps.generarDiseno(
-    actual.plantilla,
-    conEspesor ? { ...actual.parametros, [PARAMETRO_ESPESOR]: grupo.espesorMm } : actual.parametros,
+    base.plantilla,
+    conEspesor ? { ...base.parametros, [PARAMETRO_ESPESOR]: grupo.espesorMm } : base.parametros,
   );
   const piezas = generado.piezas ?? [];
   const { planchas, materiales } = await planchasDe(deps, catalogo, material, generado.parametros, piezas, corte);
 
-  let version: number;
   try {
-    ({ version } = await deps.guardarVersion({
+    const { version } = await deps.guardarVersion({
       plantilla: generado.plantilla,
       parametros: generado.parametros,
       versionPlantilla: generado.version_plantilla,
       material,
       acomodo: acomodoParaGuardar(planchas.grupos, corte.kerfMm),
       materiales,
-    }));
+    });
+    return { ok: true, generado, planchas, piezas, version, conEspesor };
   } catch (e) {
     console.error("[cad] guardar material del chat", e);
-    return fallo(
-      { codigo: "no_guardado", mensaje: "No se pudo guardar el material. Dile a la persona que lo intente de nuevo." },
-      "No se pudo guardar el material",
-    );
+    return {
+      ok: false,
+      fallo: fallo(
+        { codigo: "no_guardado", mensaje: "No se pudo guardar el material. Dile a la persona que lo intente de nuevo." },
+        "No se pudo guardar el material",
+      ),
+    };
   }
+}
 
+function resultadoDeMaterial(r: Extract<MaterialAplicado, { ok: true }>, grupo: PlanchaCatalogo, material: MaterialDiseno): ResultadoHerramienta {
+  const { generado, planchas, piezas, version, conEspesor } = r;
   const { datos, resumen } = resumenDeAcomodo(planchas, piezas);
   return exito(
     {
@@ -1102,6 +1274,29 @@ async function elegirMaterial(args: unknown, deps: DependenciasCad): Promise<Res
     `${resumen} · versión ${version}`,
     { diseno: { plantilla: generado.plantilla, parametros: generado.parametros, material } },
   );
+}
+
+async function elegirMaterial(args: unknown, deps: DependenciasCad): Promise<ResultadoHerramienta> {
+  const a = esquemaElegirMaterial.safeParse(args ?? {});
+  if (!a.success) return argumentosInvalidos(a.error);
+
+  const actual = await deps.obtenerDisenoActual();
+  if (!actual) return sinDiseno();
+
+  const explicito = a.data.material !== undefined ? (a.data as PedidoMaterial) : undefined;
+  const pedido = await pedidoDeMaterial(explicito, deps);
+  if (esResultado(pedido)) return pedido;
+  const [catalogo, config] = await Promise.all([deps.cargarPlanchas(), deps.cargarConfigCortes()]);
+  const elegido = resolverOFallo(catalogo, pedido);
+  if (esResultado(elegido)) return elegido;
+  const { grupo, color } = elegido;
+  const material: MaterialDiseno = { grupoPlanchaId: grupo.id, color };
+  const corte = corteDe(config);
+
+  if (actual.plantilla === PLANTILLA_LIBRE) return elegirMaterialLibre(actual, catalogo, material, corte, deps);
+
+  const r = await materialSobre({ plantilla: actual.plantilla, parametros: actual.parametros }, grupo, material, catalogo, corte, deps);
+  return r.ok ? resultadoDeMaterial(r, grupo, material) : r.fallo;
 }
 
 async function elegirMaterialLibre(
@@ -1352,7 +1547,8 @@ export async function crearDisenosEnProyectoHerramienta(args: unknown, deps: Dep
   );
 }
 
-async function verCosto(deps: DependenciasCad): Promise<ResultadoHerramienta> {
+/** Con `yaGenerado` (lo que se acaba de generar con este material) no se vuelve a llamar al motor. */
+async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion): Promise<ResultadoHerramienta> {
   const actual = await deps.obtenerDisenoActual();
   if (!actual) return sinDiseno();
 
@@ -1394,7 +1590,7 @@ async function verCosto(deps: DependenciasCad): Promise<ResultadoHerramienta> {
       avisos.push("Es un diseño personalizado en borrador: Administración tiene que aprobarlo antes de cotizarlo.");
     }
   } else {
-    const r = await deps.generarDiseno(actual.plantilla, actual.parametros);
+    const r = yaGenerado ?? (await deps.generarDiseno(actual.plantilla, actual.parametros));
     piezas = r.piezas ?? [];
     parametros = r.parametros;
     validaciones = r.validaciones ?? [];

@@ -3,6 +3,7 @@ import {
   ErrorLlm,
   crearEmbeddings,
   cuerpoDePeticion,
+  leerEsfuerzo,
   leerEmbeddings,
   leerSse,
   llmConfigurado,
@@ -479,6 +480,14 @@ describe("razonamiento", () => {
     expect(cuerpoDePeticion({ ...PETICION, razonamiento: true }, "m").reasoning_effort).toBe("high");
     vi.stubEnv("INFERHUB_RAZONAMIENTO", "off");
     expect(cuerpoDePeticion({ ...PETICION, razonamiento: true }, "m").reasoning_effort).toBeUndefined();
+  });
+
+  it("un esfuerzo en la petición gana al del entorno", () => {
+    vi.stubEnv("INFERHUB_RAZONAMIENTO", "high");
+    expect(cuerpoDePeticion({ ...PETICION, razonamiento: "low" }, "m").reasoning_effort).toBe("low");
+    expect(leerEsfuerzo(" Medium ")).toBe("medium");
+    expect(leerEsfuerzo("off")).toBeNull();
+    expect(leerEsfuerzo(undefined)).toBeNull();
   });
 
   it("transmite el razonamiento según llega, con cualquiera de sus nombres", async () => {
