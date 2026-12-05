@@ -133,6 +133,17 @@ export async function buscarClientesEnOdoo(q: string, limite = 20): Promise<Clie
   return filas.map(deCliente);
 }
 
+/** El contacto genérico que ya existe en Odoo para las notas de venta. */
+export async function buscarClienteVarios(): Promise<ClienteOdoo | null> {
+  const filas = await ejecutar<Fila[]>(
+    MODELO,
+    "search_read",
+    [["|", ["name", "=ilike", "Cliente Varios"], ["name", "=ilike", "Clientes Varios"], ["parent_id", "=", false]]],
+    { fields: await campos(), limit: 2 },
+  );
+  return filas.length === 1 ? deCliente(filas[0]) : null;
+}
+
 export async function leerCliente(id: number): Promise<ClienteOdoo | null> {
   const filas = await ejecutar<Fila[]>(MODELO, "read", [[id]], { fields: await campos() });
   return filas[0] ? deCliente(filas[0]) : null;

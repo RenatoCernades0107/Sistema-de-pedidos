@@ -2,10 +2,9 @@
  * El ticket de 80 mm de un pedido (boleta, factura o nota de venta), listo para
  * la impresora térmica. Con sesión, y solo para quien ve los montos.
  *
- * El tipo sale del comprobante que el pedido tiene en Odoo: una B es boleta, una
- * F factura. Sin comprobante es una nota de venta, y sin cliente va a nombre de
- * "CLIENTES VARIOS". `?tipo=nota_venta` fuerza la nota de venta aunque haya
- * comprobante. `?descargar` lo baja como archivo.
+ * El tipo se elige al registrar el pedido. En pedidos anteriores, lo decide
+ * el comprobante registrado y se puede pedir la nota con `?tipo=nota_venta`.
+ * `?descargar` lo baja como archivo.
  */
 
 import { ROLES } from "@/lib/dominio";
@@ -25,13 +24,13 @@ async function leerPedido(codigo: string) {
   const supabase = await clienteServidor();
   const { data: a } = await supabase
     .from("pedidos_admin")
-    .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra")
+    .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra, tipo_documento_venta")
     .eq("codigo", codigo)
     .maybeSingle();
   if (a) return a;
   const { data: v } = await supabase
     .from("pedidos_ventas")
-    .select("codigo, nombre_cliente, fecha_creacion, orden_compra")
+    .select("codigo, nombre_cliente, fecha_creacion, orden_compra, tipo_documento_venta")
     .eq("codigo", codigo)
     .maybeSingle();
   return v && { ...v, monto_total: null, monto_pagado: null, numero_comprobante: null };
@@ -65,7 +64,13 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
   const registrado = /^[FB]\d{3}-\d+$/.test(pedido.numero_comprobante ?? "") ? pedido.numero_comprobante : null;
   const emitido = comprobanteDeOdoo(odoo?.facturaNombre) ?? registrado;
   const forzarNota = url.searchParams.get("tipo") === "nota_venta";
-  const tipo: TipoTicket = forzarNota || !emitido ? "nota_venta" : emitido.startsWith("B") ? "boleta" : "factura";
+  if (pedido.tipo_documento_venta === "boleta_factura" && (forzarNota || !emitido)) {
+    const mensaje = forzarNota ? "Este pedido requiere boleta o factura." : "El comprobante todavía no se ha emitido.";
+    return new Response(mensaje, { status: 409, headers: texto });
+  }
+  const tipo: TipoTicket = pedido.tipo_documento_venta === "nota_venta" || forzarNota || !emitido
+    ? "nota_venta"
+    : emitido.startsWith("B") ? "boleta" : "factura";
   const numero =
     tipo !== "nota_venta"
       ? emitido!

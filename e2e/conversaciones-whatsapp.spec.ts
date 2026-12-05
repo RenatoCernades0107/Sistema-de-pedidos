@@ -83,6 +83,7 @@ test("recupera formularios y encadena cliente, cotización y plancha con stock p
     await expect(panel.getByText("Borrador guardado")).toBeVisible();
     await panel.getByRole("button", { name: "Volver a las acciones" }).click();
     await panel.getByRole("button", { name: "Crear pedido" }).click();
+    await panel.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
     await expect(panel.getByTestId("cliente-elegido")).toContainText("E2E José Pérez Quispe");
     await panel.getByLabel("Buscar producto").fill("AC-003");
     await panel.getByRole("option", { name: /ACRILICO F8 CRISTAL 3MM/ }).click();

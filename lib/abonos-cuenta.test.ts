@@ -65,6 +65,7 @@ describe("cuenta del abono", () => {
 
 describe("pedido que se cobra después", () => {
   const base = {
+    tipoDocumentoVenta: "boleta_factura",
     cotizacionId: "33333333-3333-4333-8333-333333333333",
     clienteId: null,
     lineas: null,
@@ -93,6 +94,36 @@ describe("pedido que se cobra después", () => {
     const aCuenta = { ...base, tipoPago: "a_cuenta", cobrarDespues: true };
     expect(esquemaRegistroPedido.safeParse(aCuenta).success).toBe(true);
     expect(esquemaRegistroPedido.safeParse({ ...aCuenta, abonoInicial: 50 }).success).toBe(false);
+  });
+
+  it("la nota de venta se cobra en Caja, Zarela o Clever según el método", () => {
+    const nota = { ...base, tipoDocumentoVenta: "nota_venta" };
+    const efectivo = { ...nota, metodoPago: "efectivo" };
+    const yape = { ...nota, metodoPago: "yape_plin" };
+    expect(esquemaRegistroPedido.safeParse(efectivo).success).toBe(true);
+    expect(esquemaRegistroPedido.safeParse({ ...efectivo, destinoCobroNota: "clever" }).success).toBe(false);
+    expect(esquemaRegistroPedido.safeParse(yape).success).toBe(false);
+    expect(esquemaRegistroPedido.safeParse({ ...yape, destinoCobroNota: "caja" }).success).toBe(false);
+    expect(esquemaRegistroPedido.safeParse({ ...yape, destinoCobroNota: "clever" }).success).toBe(true);
+    expect(esquemaRegistroPedido.safeParse({ ...yape, destinoCobroNota: "zarela" }).success).toBe(true);
+    expect(esquemaRegistroPedido.safeParse({ ...nota, cuentaAbono: cuentas[0].id }).success).toBe(false);
+  });
+
+  it("la nota de venta admite entrega local y exige cobrar al registrar", () => {
+    const nota = { ...base, tipoDocumentoVenta: "nota_venta", metodoPago: "efectivo" };
+    for (const invalido of [
+      { tipoPago: "credito", plazoCredito: 30 },
+      { tipoPago: "a_cuenta" },
+      { cobrarDespues: true },
+      { ordenCompra: "OC-123" },
+    ]) {
+      expect(esquemaRegistroPedido.safeParse({ ...nota, ...invalido }).success).toBe(false);
+    }
+    const resultado = esquemaRegistroPedido.safeParse({ ...nota, esProvincia: true, entrega: "agencia" });
+    expect(resultado.error?.issues).toContainEqual(expect.objectContaining({
+      path: ["entrega"],
+      message: "La nota de venta solo admite entregas en Lima.",
+    }));
   });
 
   it("al crédito no aplica", () => {

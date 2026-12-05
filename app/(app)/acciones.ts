@@ -36,6 +36,8 @@ import {
   sincronizarConOdoo,
 } from "@/lib/cotizaciones-servidor";
 import { mensajeOdoo, registrarCotizacion } from "@/lib/cotizaciones-registro";
+import { buscarClienteVarios } from "@/lib/odoo/clientes";
+import { ERROR_LIMITE_NOTA_VENTA, LIMITE_NOTA_VENTA } from "@/lib/nota-venta";
 import { productosPorId } from "@/lib/odoo/catalogos";
 import {
   cancelarVentaDePedido,
@@ -135,6 +137,18 @@ const SIN_FOTO = "Esta pantalla está desactualizada. Recarga la página y vuelv
 
 /* ── Registrar un pedido ────────────────────────────────────────────────────── */
 
+export async function clientePorDefectoNotaVenta() {
+  const perfil = await exigirCrearPedido();
+  if (!ROLES[perfil.rol].gestionarCotizaciones || !odooConfigurado()) return null;
+
+  try {
+    return await buscarClienteVarios();
+  } catch (error) {
+    console.error("[pedidos] Cliente Varios", error);
+    return null;
+  }
+}
+
 const redondear2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /**
@@ -161,6 +175,7 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
   if (!datos.success) return falloDeEsquema(datos.error);
   const v = datos.data;
 
+  const esNota = v.tipoDocumentoVenta === "nota_venta";
   let cotizacionId = v.cotizacionId;
   let aviso: string | undefined;
   let enOdoo = true;
@@ -204,6 +219,14 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
 
   // Lo que el pedido dice de sí mismo sale de las líneas, no del formulario.
   const total = c.montoTotal ?? sumaLineas(c.lineas);
+  if (esNota) {
+    if (!enOdoo || c.montoTotal === null || c.sincronizacion !== "sincronizada") {
+      return fallo(`Confirma el total en Odoo antes de registrar la nota de venta. La cotización quedó guardada como ${referenciaDe(c)}.`);
+    }
+    if (total > LIMITE_NOTA_VENTA) {
+      return fallo(`${ERROR_LIMITE_NOTA_VENTA} La cotización quedó guardada como ${referenciaDe(c)}.`);
+    }
+  }
   const unidades = c.lineas.reduce((s, l) => s + (l.corte ? totalPiezas(l.corte.piezas) : l.cantidad), 0);
   /* El tipo del pedido lo dicen las líneas. Su producto terminado es el de la
      línea ("otro" si hay de varios o es un personalizado sin tipo). */
@@ -234,6 +257,8 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
 
   const supabase = await clienteServidor();
   const { data, error } = await supabase.rpc("crear_pedido", {
+    p_tipo_documento_venta: v.tipoDocumentoVenta,
+    p_destino_cobro_nota: esNota ? (v.metodoPago === "efectivo" ? "caja" : v.destinoCobroNota ?? undefined) : undefined,
     p_es_provincia: v.esProvincia,
     p_nombre_cliente: c.cliente.nombre,
     p_telefono_cliente: sinValor(c.cliente.telefono),
@@ -269,7 +294,7 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     p_indicaciones_lineas: indicacionesLineas,
     p_notas_entrega: sinValor(v.notasEntrega),
     p_orden_compra: sinValor(v.ordenCompra || null),
-    p_cuenta_bancaria_id: sinValor(v.metodoPago === "efectivo" ? null : v.cuentaAbono),
+    p_cuenta_bancaria_id: sinValor(esNota || v.metodoPago === "efectivo" ? null : v.cuentaAbono),
     p_operacion_abono: sinValor(v.metodoPago === "transferencia" ? v.operacionAbono : null),
   });
 
@@ -546,6 +571,9 @@ export async function editarDatos(
   if (!foto.success) return fallo(SIN_FOTO);
   const vigente = await leerParaEditar(codigo, "pedidos_admin");
   if (!vigente) return fallo(ERROR_SIN_FILAS);
+  if (vigente.tipoDocumentoVenta === "nota_venta" && v.ordenCompra) {
+    return fallo("La nota de venta no admite orden de compra.");
+  }
   const ajenos = camposCambiados(foto.data, vigente.datos);
   if (ajenos.length > 0) return rechazarPorCambioAjeno(ajenos);
 
@@ -591,6 +619,7 @@ export async function editarEnvio(
   if (!foto.success) return fallo(SIN_FOTO);
   const vigente = await leerParaEditar(codigo, "pedidos_logistica");
   if (!vigente) return fallo(ERROR_SIN_FILAS);
+  if (vigente.tipoDocumentoVenta === "nota_venta") return fallo("La nota de venta solo admite entregas en Lima.");
   const ajenos = camposCambiados(foto.data, vigente.envio);
   if (ajenos.length > 0) return rechazarPorCambioAjeno(ajenos);
   const pedidoId = vigente.id;
@@ -688,11 +717,12 @@ export async function emitirComprobante(
   const supabase = await clienteServidor();
   const { data } = await supabase
     .from("pedidos")
-    .select("estado, orden_compra")
+    .select("estado, orden_compra, tipo_documento_venta")
     .eq("codigo", datos.data.codigo)
     .maybeSingle();
   if (!data) return fallo(ERROR_SIN_FILAS);
   if (data.estado === "anulado") return fallo("Un pedido anulado no se factura.");
+  if (data.tipo_documento_venta === "nota_venta") return fallo("Este pedido se registró como nota de venta.");
 
   const r = await facturarPedido({ ...datos.data, ordenCompra: data.orden_compra });
   if (!r.ok) {

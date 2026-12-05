@@ -8,6 +8,7 @@
  * raro visible se arregla; uno escondido, no.
  */
 
+import { ERROR_LIMITE_NOTA_VENTA } from "./nota-venta";
 import type { PostgrestError } from "@supabase/supabase-js";
 
 /**
@@ -34,6 +35,9 @@ const POR_CONSTRAINT: ReadonlyArray<readonly [RegExp, string]> = [
   [/cad_disenos_nombre_check/, "El nombre del diseño no puede quedar vacío."],
   [/cad_diseno_versiones_diseno_id_version_key/, "Alguien guardó el diseño a la vez. Vuelve a intentarlo."],
   // Mira dos columnas, así que Postgres no la nombró por ninguna: es `pedidos_check3`.
+  [/pedidos_limite_nota_venta/, ERROR_LIMITE_NOTA_VENTA],
+  [/pedidos_condiciones_nota_venta/, "La nota de venta solo admite pago al contado y entrega local, sin orden de compra ni comprobante fiscal."],
+  [/pedidos_comprobante_segun_tipo/, "Este pedido requiere boleta o factura."],
   [/pedidos_check3/, "El abono supera el total del pedido."],
   [
     /pedidos_comprobante_formato/,

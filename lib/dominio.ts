@@ -4,6 +4,8 @@
  * Cuando entre Supabase (Fase 1), estos tipos son el contrato del cliente.
  */
 
+import type { DestinoCobroNota, TipoDocumentoVenta } from "./nota-venta";
+
 export type Rol = "administracion" | "logistica" | "operaciones" | "ventas";
 export type TipoPedido = "CL" | "CM" | "SP" | "PT" | "AC";
 export type ProductoTerminado =
@@ -161,6 +163,8 @@ export interface Pedido {
   notasEntrega?: string | null;
   /** La orden de compra del cliente. Si está, sale en la factura. */
   ordenCompra?: string | null;
+  tipoDocumentoVenta?: TipoDocumentoVenta | null;
+  destinoCobroNota?: DestinoCobroNota | null;
   numeroComprobante: string | null;
   /** Si el pedido ya tiene comprobante. Lo ven los tres roles; el número, solo Admin:
    *  sin esto el taller no puede saber si le dejarán entregar hasta que falle. */

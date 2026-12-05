@@ -21,6 +21,7 @@ export async function registrarPedidoConCorte(page: Page, indicaciones?: string)
     await page.goto("/pedidos/nuevo");
   }
 
+  await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
   const cliente = page.getByLabel("Buscar cliente");
   await cliente.fill("jose");
   await expect(page.getByRole("option", { name: /E2E José Pérez Quispe/ })).toHaveAttribute("aria-selected", "true");

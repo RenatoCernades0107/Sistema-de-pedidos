@@ -84,6 +84,10 @@ function sembrar() {
       id: 4, name: "E2E Archivado", vat: "11111111", phone: false, email: false, city: false,
       is_company: false, parent_id: false, active: false, write_date: t,
     },
+    {
+      id: 5, name: "Cliente Varios", vat: "00000000", phone: false, email: false, city: "Lima",
+      is_company: false, parent_id: false, active: true, write_date: t,
+    },
   ];
 
   const producto = (

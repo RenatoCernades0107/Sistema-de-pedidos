@@ -35,6 +35,7 @@ import {
   venceCreditoEl,
   type Pedido,
 } from "@/lib/dominio";
+import { DESTINOS_COBRO_NOTA, TIPOS_DOCUMENTO_VENTA } from "@/lib/nota-venta";
 import { hoy } from "@/lib/fecha";
 import {
   creditoVencido,
@@ -1040,8 +1041,9 @@ function PanelPago({
   const { permisos } = useStore();
   /* La factura se emite en Odoo desde aquí: hace falta la venta allá, y un
      pedido anulado no se factura. */
+  const esNota = p.tipoDocumentoVenta === "nota_venta";
   const puedeFacturar =
-    permisos.editarTodo && !!odoo?.orderId && !odoo.facturaId && !odoo.anuladaEnOdoo && p.estado !== "anulado";
+    !esNota && permisos.editarTodo && !!odoo?.orderId && !odoo.facturaId && !odoo.anuladaEnOdoo && p.estado !== "anulado";
   const saldo = saldoDe(p);
   const pct = p.montoTotal
     ? Math.min(100, Math.round((p.montoPagado / p.montoTotal) * 100))
@@ -1096,12 +1098,16 @@ function PanelPago({
           />
         </div>
 
-        {permisos.editarTodo && <RegistrarAbono pedido={p} cuentas={cuentas} />}
+        {!esNota && permisos.editarTodo && <RegistrarAbono pedido={p} cuentas={cuentas} />}
         {puedeFacturar && (
           <EmitirComprobante pedido={p} documentoCliente={documentoCliente} reintento={!!odoo?.errorFactura} />
         )}
         {p.estado !== "anulado" && (
-          <ImprimirTicket codigo={p.codigo} comprobante={comprobanteDeOdoo(odoo?.facturaNombre) ?? (/^[FB]\d{3}-\d+$/.test(p.numeroComprobante ?? "") ? p.numeroComprobante : null)} />
+          <ImprimirTicket
+            codigo={p.codigo}
+            comprobante={esNota ? null : comprobanteDeOdoo(odoo?.facturaNombre) ?? (/^[FB]\d{3}-\d+$/.test(p.numeroComprobante ?? "") ? p.numeroComprobante : null)}
+            mostrarNota={p.tipoDocumentoVenta !== "boleta_factura"}
+          />
         )}
         {odoo?.errorFactura && !odoo.facturaId && (
           <p role="alert" className="text-destructive text-xs">
@@ -1113,9 +1119,16 @@ function PanelPago({
           <p>
             <span className="text-muted-foreground">Comprobante </span>
             <span className="font-mono tabular-nums">
-              {p.numeroComprobante ? etiquetaComprobante(p.numeroComprobante) : <Vacio>sin registrar</Vacio>}
+              {p.numeroComprobante
+                ? etiquetaComprobante(p.numeroComprobante)
+                : p.tipoDocumentoVenta
+                  ? TIPOS_DOCUMENTO_VENTA[p.tipoDocumentoVenta]
+                  : <Vacio>sin registrar</Vacio>}
             </span>
           </p>
+          {esNota && p.destinoCobroNota && (
+            <p><span className="text-muted-foreground">Cobrado en </span>{DESTINOS_COBRO_NOTA[p.destinoCobroNota]}</p>
+          )}
           {p.ordenCompra && (
             <p>
               <span className="text-muted-foreground">Orden de compra </span>

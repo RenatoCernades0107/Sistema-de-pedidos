@@ -141,6 +141,7 @@ test.describe("Los archivos al registrar el pedido", () => {
     await page.goto("/pedidos/nuevo");
 
     // Cliente y producto salen del Odoo falso de las pruebas.
+    await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
     const cliente = page.getByLabel("Buscar cliente");
     await cliente.fill("jose");
     await expect(page.getByRole("option", { name: /E2E José/ })).toHaveAttribute("aria-selected", "true");
