@@ -46,6 +46,7 @@ async function elegirCliente(page: Page, texto: string, nombre: RegExp) {
 test("Administración registra un pedido con un producto y un corte, y Odoo lo reserva", async ({ page }) => {
   await entrar(page, "administracion");
   await page.goto("/pedidos/nuevo");
+  await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
 
   await elegirCliente(page, "jose", /E2E José Pérez Quispe/);
 
@@ -129,6 +130,7 @@ test("Administración registra un pedido con un producto y un corte, y Odoo lo r
 test("al contado con \"Cobrar después\" se registra sin pagos y deja el total como saldo", async ({ page }) => {
   await entrar(page, "administracion");
   await page.goto("/pedidos/nuevo");
+  await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
 
   await elegirCliente(page, "jose", /E2E José Pérez Quispe/);
   const producto = page.getByLabel("Buscar producto");
@@ -170,6 +172,7 @@ test("al contado con \"Cobrar después\" se registra sin pagos y deja el total c
 test("sin cliente ni productos no se registra, y dice qué falta", async ({ page }) => {
   await entrar(page, "administracion");
   await page.goto("/pedidos/nuevo");
+  await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
   await page.getByRole("group", { name: "Área que lo atiende" }).getByRole("button", { name: /Tienda/ }).click();
   await page.getByLabel("Fecha prometida").fill(manana());
 
@@ -181,4 +184,55 @@ test("sin cliente ni productos no se registra, y dice qué falta", async ({ page
   await page.getByRole("button", { name: "Registrar pedido" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Agrega al menos un producto o un corte." })).toBeVisible();
   await expect(page).toHaveURL(/\/pedidos\/nuevo$/);
+});
+
+test("la nota de venta usa Cliente Varios y limita el total con impuestos", async ({ page }) => {
+  await entrar(page, "administracion");
+  await page.goto("/pedidos/nuevo");
+  await expect(page.getByLabel("Buscar cliente")).toHaveCount(0);
+  await page.getByRole("button", { name: "Nota de venta", exact: true }).click();
+  await expect(page.getByTestId("cliente-elegido")).toContainText("Cliente Varios");
+  await expect(page.getByText("Efectivo · Caja", { exact: true })).toBeVisible();
+
+  // Un cliente identificado también se puede elegir.
+  await page.getByTestId("cliente-elegido").getByRole("button", { name: "Cambiar" }).click();
+  await elegirCliente(page, "jose", /E2E José Pérez Quispe/);
+  const producto = page.getByLabel("Buscar producto");
+  await producto.fill("ac 003");
+  await page.getByRole("option", { name: /ACRILICO F8 CRISTAL 3MM/ }).first().click();
+
+  await page.getByLabel("Fecha prometida").fill(manana());
+  await page.getByRole("group", { name: "Área que lo atiende" }).getByRole("button", { name: /Tienda/ }).click();
+  await expect(page.getByLabel("Orden de compra")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Destino del envío" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Tipo de pago" })).toHaveCount(0);
+  await page.getByLabel("Método de pago").click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.getByRole("option", { name: /Yape/ }).click();
+  await page.getByRole("button", { name: "Zarela", exact: true }).click();
+
+  const cantidad = page.getByLabel(/Cantidad de ACRILICO F8 CRISTAL 3MM/);
+  await cantidad.fill("8");
+  await expect(page.getByTestId("total-pedido")).toHaveText("S/ 960.00");
+  await page.getByRole("button", { name: "Registrar nota de venta" }).click();
+  await expect(page.getByText(/El total de la nota de venta no puede superar/).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/pedidos\/nuevo$/);
+
+  await cantidad.fill("1");
+  await page.getByRole("button", { name: "Registrar nota de venta" }).click();
+  await page.waitForURL(/\/pedidos\/P\d{4}-\d{3}$/);
+  const codigo = page.url().split("/").pop()!;
+  const supabase = await sesionDe("administracion");
+  const { data } = await supabase
+    .from("pedidos_admin")
+    .select("tipo_documento_venta, destino_cobro_nota, monto_total, monto_pagado")
+    .eq("codigo", codigo)
+    .single();
+  expect(data).toEqual({
+    tipo_documento_venta: "nota_venta",
+    destino_cobro_nota: "zarela",
+    monto_total: 141.60,
+    monto_pagado: 141.60,
+  });
+  expect((await page.request.get(`/pedidos/${codigo}/ticket`)).headers()["content-type"]).toBe("application/pdf");
 });

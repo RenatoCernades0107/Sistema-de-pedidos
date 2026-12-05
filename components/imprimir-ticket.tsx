@@ -13,7 +13,11 @@ import { Loader2, Printer, ReceiptText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
-export function ImprimirTicket({ codigo, comprobante }: { codigo: string; comprobante: string | null }) {
+export function ImprimirTicket({ codigo, comprobante, mostrarNota }: {
+  codigo: string;
+  comprobante: string | null;
+  mostrarNota: boolean;
+}) {
   const [imprimiendo, setImprimiendo] = useState<"comprobante" | "nota" | null>(null);
   const ruta = `/pedidos/${encodeURIComponent(codigo)}/ticket`;
 
@@ -50,6 +54,8 @@ export function ImprimirTicket({ codigo, comprobante }: { codigo: string; compro
   const Icono = (cual: "comprobante" | "nota", base: typeof Printer) =>
     imprimiendo === cual ? <Loader2 className="size-3.5 animate-spin" /> : base === Printer ? <Printer className="size-3.5" /> : <ReceiptText className="size-3.5" />;
 
+  if (!comprobante && !mostrarNota) return null;
+
   return (
     <div className="flex flex-wrap gap-2">
       {comprobante && (
@@ -58,10 +64,12 @@ export function ImprimirTicket({ codigo, comprobante }: { codigo: string; compro
           Imprimir {comprobante.startsWith("B") ? "boleta" : "factura"}
         </Button>
       )}
-      <Button variant="outline" size="sm" className="flex-1 gap-1.5" disabled={!!imprimiendo} onClick={() => void imprimir("nota")}>
-        {Icono("nota", ReceiptText)}
-        Nota de venta
-      </Button>
+      {mostrarNota && (
+        <Button variant="outline" size="sm" className="flex-1 gap-1.5" disabled={!!imprimiendo} onClick={() => void imprimir("nota")}>
+          {Icono("nota", ReceiptText)}
+          Imprimir nota de venta
+        </Button>
+      )}
     </div>
   );
 }

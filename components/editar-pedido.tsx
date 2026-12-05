@@ -271,7 +271,7 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
             />
           </Campo>
 
-          <Campo
+          {p.tipoDocumentoVenta !== "nota_venta" && <Campo
             label="Orden de compra"
             ayuda="Opcional. Si está, su número sale en la factura."
             error={form.formState.errors.ordenCompra?.message}
@@ -284,7 +284,7 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
               aria-invalid={!!form.formState.errors.ordenCompra}
               {...form.register("ordenCompra")}
             />
-          </Campo>
+          </Campo>}
 
           <AvisoDeCambio campos={ajenos} onCargar={cargar} />
 

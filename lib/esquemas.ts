@@ -84,6 +84,40 @@ const estadoPedido = z.enum([
 const tipoPago = z.enum(["contado", "a_cuenta", "credito"]);
 const metodoPago = z.enum(["efectivo", "yape_plin", "transferencia", "tarjeta", "otro"]);
 
+const tipoDocumentoVenta = z.enum(["boleta_factura", "nota_venta"], "Elige Boleta/Factura o Nota de venta");
+const destinoCobroNota = z.enum(["caja", "zarela", "clever"]);
+
+function reglasNotaVenta(v: {
+  tipoDocumentoVenta: string;
+  esProvincia: boolean;
+  tipoPago: z.infer<typeof tipoPago>;
+  cobrarDespues?: boolean;
+  metodoPago: z.infer<typeof metodoPago>;
+  destinoCobroNota?: z.infer<typeof destinoCobroNota> | null;
+  ordenCompra?: string | null;
+}, ctx: z.RefinementCtx) {
+  if (v.tipoDocumentoVenta !== "nota_venta") return;
+
+  if (v.esProvincia) {
+    ctx.addIssue({ code: "custom", path: ["entrega"], message: "La nota de venta solo admite entregas en Lima." });
+  }
+  if (v.tipoPago !== "contado" || v.cobrarDespues) {
+    ctx.addIssue({ code: "custom", path: ["tipoPago"], message: "La nota de venta se paga al contado." });
+  }
+  if (v.ordenCompra) {
+    ctx.addIssue({ code: "custom", path: ["ordenCompra"], message: "La nota de venta no admite orden de compra." });
+  }
+  if (v.metodoPago !== "efectivo" && v.metodoPago !== "yape_plin") {
+    ctx.addIssue({ code: "custom", path: ["metodoPago"], message: "Elige Efectivo o Yape / Plin." });
+  }
+  if (v.metodoPago === "yape_plin" && v.destinoCobroNota !== "zarela" && v.destinoCobroNota !== "clever") {
+    ctx.addIssue({ code: "custom", path: ["destinoCobroNota"], message: "Elige si el pago entró a Zarela o Clever." });
+  }
+  if (v.metodoPago === "efectivo" && v.destinoCobroNota && v.destinoCobroNota !== "caja") {
+    ctx.addIssue({ code: "custom", path: ["destinoCobroNota"], message: "El efectivo va a Caja." });
+  }
+}
+
 /**
  * Si el método necesita que se diga a qué cuenta de la empresa entró el dinero.
  * El efectivo va a caja; Yape / Plin, a la cuenta elegida para eso en
@@ -183,6 +217,8 @@ const MENSAJE_ORDEN_COMPRA = `La orden de compra es muy larga (máximo ${MAX_ORD
  */
 export const esquemaFormNuevoPedido = z
   .object({
+    tipoDocumentoVenta,
+    destinoCobroNota: destinoCobroNota.nullish(),
     destino: z.enum(["local", "provincia"]),
     entrega: lugarEntrega,
     // Llega sin valor a propósito: quien registra tiene que decir si va para el
@@ -217,6 +253,7 @@ export const esquemaFormNuevoPedido = z
     observaciones: z.string().trim().optional(),
   })
   .superRefine((v, ctx) => {
+    reglasNotaVenta({ ...v, esProvincia: v.destino === "provincia" }, ctx);
     if (v.destino === "local" && v.entrega === "domicilio" && !v.direccion) {
       ctx.addIssue({ code: "custom", path: ["direccion"], message: "Falta la dirección" });
     }
@@ -928,6 +965,8 @@ const lineasDePedido = z
  */
 export const esquemaRegistroPedido = z
   .object({
+    tipoDocumentoVenta,
+    destinoCobroNota: destinoCobroNota.nullish(),
     cotizacionId: z.uuid().nullable(),
     clienteId: z.number().int().positive().nullable(),
     contactoId: z.number().int().positive().nullish(),
@@ -965,6 +1004,7 @@ export const esquemaRegistroPedido = z
     observaciones: z.string().trim().nullable(),
   })
   .superRefine((v, ctx) => {
+    reglasNotaVenta(v, ctx);
     if (!v.cotizacionId) {
       if (!v.clienteId) ctx.addIssue({ code: "custom", path: ["clienteId"], message: "Elige el cliente" });
       if (!v.lineas) {

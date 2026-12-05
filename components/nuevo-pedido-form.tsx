@@ -13,6 +13,15 @@ import { useStore } from "@/lib/store";
 import { subirAdjuntos } from "@/lib/adjuntos-navegador";
 import { MAX_ARCHIVOS } from "@/lib/adjuntos";
 import { esquemaFormNuevoPedido, FORMATO_DOCUMENTO, pideCuenta } from "@/lib/esquemas";
+import { clientePorDefectoNotaVenta } from "@/app/(app)/acciones";
+import {
+  DESTINOS_COBRO_NOTA,
+  ERROR_LIMITE_NOTA_VENTA,
+  LIMITE_NOTA_VENTA,
+  TIPOS_DOCUMENTO_VENTA,
+  type DestinoCobroNota,
+  type TipoDocumentoVenta,
+} from "@/lib/nota-venta";
 import { cuentaPorDefecto, type CuentaCobro } from "@/lib/cuentas-bancarias";
 import { SelectorCuentaCobro } from "@/components/selector-cuenta-cobro";
 import { hoy } from "@/lib/fecha";
@@ -96,6 +105,7 @@ const ORDEN_ERRORES = [
   "direccion",
   "fechaPrometida",
   "abono",
+  "destinoCobroNota",
   "plazoCredito",
   "notasEntrega",
   "ordenCompra",
@@ -182,6 +192,8 @@ export function NuevoPedidoForm({
 
   const previo = borrador?.datos ?? null;
   const [cliente, setCliente] = useState<ClienteOdoo | null>(previo ? previo.cliente : clienteInicial ?? null);
+  const [cargandoClienteVarios, setCargandoClienteVarios] = useState(false);
+  const [avisoClienteVarios, setAvisoClienteVarios] = useState(false);
   const [contacto, setContacto] = useState<ContactoOdoo | null>(previo?.contacto ?? null);
   const [lineas, setLineas] = useState<Linea[]>(previo?.lineas ?? []);
   const [corte, setCorte] = useState<{ clave: string | null; borrador?: BorradorCorte } | null>(() =>
@@ -219,6 +231,7 @@ export function NuevoPedidoForm({
      fallan, react-hook-form no sabe llevar el foco hasta ellos. */
   const bloqueDepartamento = useRef<HTMLDivElement>(null);
   const bloquePlazo = useRef<HTMLDivElement>(null);
+  const bloqueCobroNota = useRef<HTMLDivElement>(null);
   /* "¿Para dónde va?" es una botonera, no un campo registrado: react-hook-form no
      sabe enfocarla cuando falta, y el error quedaría arriba, fuera de la vista. */
   const bloqueDestino = useRef<HTMLDivElement>(null);
@@ -266,6 +279,10 @@ export function NuevoPedidoForm({
         nombre: esCorte(l) ? tituloCorte(l) : l.nombre,
       }));
 
+  const tipoDocumentoVenta = form.watch("tipoDocumentoVenta");
+  const esNota = tipoDocumentoVenta === "nota_venta";
+  const destinoCobroNota = form.watch("destinoCobroNota");
+  const metodoPago = form.watch("metodoPago");
   const destino = form.watch("destino");
   const entrega = form.watch("entrega");
   const ubicacion = form.watch("ubicacion");
@@ -296,6 +313,42 @@ export function NuevoPedidoForm({
 
   /** Hay dinero de entrada, así que hay que decir por dónde entró. */
   const cobraAhora = !cobrarDespues && (tipoPago === "contado" || (tipoPago === "a_cuenta" && abono > 0));
+
+  async function elegirTipoDocumento(tipo: TipoDocumentoVenta) {
+    form.setValue("tipoDocumentoVenta", tipo, { shouldDirty: true });
+    form.clearErrors();
+    if (tipo === "boleta_factura") {
+      form.setValue("destinoCobroNota", null);
+      return;
+    }
+
+    form.setValue("destino", "local");
+    if (entrega === "agencia") form.setValue("entrega", "tienda");
+    form.setValue("tipoPago", "contado");
+    form.setValue("plazoCredito", undefined);
+    form.setValue("cobrarDespues", false);
+    form.setValue("ordenCompra", "");
+    form.setValue("abono", undefined);
+    form.setValue("metodoPago", "efectivo");
+    form.setValue("cuentaAbono", undefined);
+    form.setValue("operacionAbono", undefined);
+    form.setValue("destinoCobroNota", "caja");
+
+    if (desdeCotizacion || cliente || cargandoClienteVarios) return;
+    setCargandoClienteVarios(true);
+    setAvisoClienteVarios(false);
+    try {
+      const varios = await clientePorDefectoNotaVenta();
+      if (form.getValues("tipoDocumentoVenta") === "nota_venta") {
+        setCliente((actual) => actual ?? varios);
+        setAvisoClienteVarios(!varios);
+      }
+    } catch {
+      setAvisoClienteVarios(true);
+    } finally {
+      setCargandoClienteVarios(false);
+    }
+  }
 
   const ponerLineas = (siguientes: Linea[]) => {
     setLineas(siguientes);
@@ -387,12 +440,17 @@ export function NuevoPedidoForm({
             ? "La fecha prometida ya pasó."
             : null;
   const entregaLista = !problemaEntrega;
-  const problemaPago =
-    tipoPago === "credito" && !plazoCredito
+  const problemaNota = esNota && total > LIMITE_NOTA_VENTA
+    ? ERROR_LIMITE_NOTA_VENTA
+    : esNota && metodoPago === "yape_plin" && !destinoCobroNota
+      ? "Elige si el pago entró a Zarela o Clever."
+      : null;
+  const problemaPago = problemaNota ??
+    (tipoPago === "credito" && !plazoCredito
       ? "Elige el plazo del crédito."
       : tipoPago === "a_cuenta" && abono > total && total > 0
         ? "El abono pasa el total."
-        : null;
+        : null);
   const pagoListo = !problemaPago;
   const faltante = problemaLineas ?? problemaEntrega ?? problemaPago;
 
@@ -484,13 +542,15 @@ export function NuevoPedidoForm({
 
   const onSubmit = form.handleSubmit(
     async (v) => {
-      if (adjuntos.cargando) return;
+      if (adjuntos.cargando || (esNota && cargandoClienteVarios)) return;
       const problema = problemaDeTrabajo();
       if (problema) {
         setErrorLineas(problema);
         irAlTrabajo();
         return;
       }
+
+      if (problemaNota) return;
 
       // El abono no puede pasar lo que cuesta el pedido.
       if (v.tipoPago === "a_cuenta" && !v.cobrarDespues && Number(v.abono ?? 0) > total) {
@@ -501,6 +561,8 @@ export function NuevoPedidoForm({
       const esProvincia = v.destino === "provincia";
       const resultado = await registrarPedido(
         {
+          tipoDocumentoVenta: v.tipoDocumentoVenta,
+          destinoCobroNota: v.destinoCobroNota ?? null,
           cotizacionId: desdeCotizacion?.id ?? null,
           clienteId: desdeCotizacion ? null : cliente!.id,
           contactoId: desdeCotizacion || !cliente!.esEmpresa ? null : (contacto?.id ?? null),
@@ -589,7 +651,9 @@ export function NuevoPedidoForm({
             ? bloqueDepartamento.current
             : primero === "plazoCredito"
               ? bloquePlazo.current
-              : null;
+              : primero === "destinoCobroNota"
+                ? bloqueCobroNota.current
+                : null;
       if (!bloque) return;
       bloque.scrollIntoView({ behavior: "smooth", block: "center" });
       bloque.querySelector<HTMLElement>("button, [role=combobox]")?.focus({ preventScroll: true });
@@ -610,11 +674,7 @@ export function NuevoPedidoForm({
           )
         }
         titulo="Nuevo pedido"
-        subtitulo={
-          <>
-            Los campos marcados con <span className="text-destructive">*</span> son obligatorios.
-          </>
-        }
+        subtitulo={tipoDocumentoVenta ? TIPOS_DOCUMENTO_VENTA[tipoDocumentoVenta] : undefined}
         lateral={
           <div className="text-right">
             {alDescartar
@@ -643,6 +703,21 @@ export function NuevoPedidoForm({
         </p>
       )}
 
+      {!registrado && (
+        <div className="bg-card mb-4 max-w-3xl rounded-xl border p-4">
+          <Campo grupo label="Tipo de documento" requerido>
+            <Opciones
+              valores={tipoDocumentoVenta ? [tipoDocumentoVenta] : []}
+              onToggle={(tipo) => {
+                if (tipo !== tipoDocumentoVenta) void elegirTipoDocumento(tipo as TipoDocumentoVenta);
+              }}
+              opciones={Object.entries(TIPOS_DOCUMENTO_VENTA).map(([valor, label]) => ({ valor, label }))}
+            />
+          </Campo>
+        </div>
+      )}
+
+      {tipoDocumentoVenta && <>
       <form
         id={ID_FORM}
         ref={refForm}
@@ -672,6 +747,10 @@ export function NuevoPedidoForm({
             />
           ) : (
             <>
+              {esNota && cargandoClienteVarios && <p role="status" className="text-muted-foreground text-sm">Buscando Cliente Varios en Odoo…</p>}
+              {esNota && avisoClienteVarios && !cliente && (
+                <p role="alert" className="text-muted-foreground text-sm">No se pudo seleccionar Cliente Varios. Elige el cliente en el buscador.</p>
+              )}
               <BuscadorCliente
                 cliente={cliente}
                 alElegir={elegirCliente}
@@ -838,7 +917,7 @@ export function NuevoPedidoForm({
             )}
           </AnimatePresence>
 
-          <Campo grupo label="Destino del envío" requerido>
+          {!esNota && <Campo grupo label="Destino del envío" requerido>
             <Opciones
               valores={[destino]}
               onToggle={(v) => {
@@ -850,7 +929,7 @@ export function NuevoPedidoForm({
                 { valor: "provincia", label: "Envío a provincia" },
               ]}
             />
-          </Campo>
+          </Campo>}
 
           {/* Sin mode="wait": si el bloque saliente no completa su exit, el entrante
               nunca llega a montarse y el formulario se queda sin los campos de envío. */}
@@ -1142,15 +1221,19 @@ export function NuevoPedidoForm({
         </Seccion>
 
         <Seccion n={3} titulo="Pago" completa={pagoListo}>
-          <Campo grupo label="Tipo de pago" requerido>
+          {esNota && (
+            <p className="text-muted-foreground text-sm">Pago al contado. Máximo {money(LIMITE_NOTA_VENTA)}.</p>
+          )}
+          {problemaNota && <p role="alert" className="text-destructive text-sm">{problemaNota}</p>}
+          {!esNota && <Campo grupo label="Tipo de pago" requerido>
             <Opciones
               valores={[tipoPago]}
               onToggle={(v) => form.setValue("tipoPago", v as Campos["tipoPago"])}
               opciones={Object.entries(PAGOS).map(([valor, label]) => ({ valor, label }))}
             />
-          </Campo>
+          </Campo>}
 
-          {tipoPago !== "credito" && (
+          {!esNota && tipoPago !== "credito" && (
             <label className="flex cursor-pointer items-start gap-2.5 text-sm">
               <Checkbox
                 className="mt-0.5"
@@ -1268,6 +1351,11 @@ export function NuevoPedidoForm({
                 onValueChange={(v) => {
                   if (!v) return;
                   form.setValue("metodoPago", v as Campos["metodoPago"]);
+                  if (esNota) {
+                    form.setValue("destinoCobroNota", v === "efectivo" ? "caja" : null);
+                    form.clearErrors("destinoCobroNota");
+                    return;
+                  }
                   // Yape / Plin trae su cuenta; al cambiar de método, la de antes no vale.
                   form.setValue("cuentaAbono", cuentaPorDefecto(cuentasCobro, v) ?? undefined, {
                     shouldValidate: form.formState.isSubmitted,
@@ -1275,19 +1363,35 @@ export function NuevoPedidoForm({
                 }}
               >
                 <SelectTrigger className="w-full max-w-64">
-                  <SelectValue>{METODOS[form.watch("metodoPago")]}</SelectValue>
+                  <SelectValue>{esNota && metodoPago === "efectivo" ? "Efectivo · Caja" : METODOS[metodoPago]}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(METODOS).map(([v, l]) => (
-                    <SelectItem key={v} value={v}>
-                      {l}
-                    </SelectItem>
-                  ))}
+                  {Object.entries(METODOS)
+                    .filter(([v]) => !esNota || v === "efectivo" || v === "yape_plin")
+                    .map(([v, l]) => (
+                      <SelectItem key={v} value={v}>
+                        {esNota && v === "efectivo" ? "Efectivo · Caja" : l}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </Campo>
           )}
-          {cobraAhora && form.watch("metodoPago") !== "efectivo" && (
+          {esNota && metodoPago === "yape_plin" && (
+            <div ref={bloqueCobroNota} className="scroll-mt-24">
+              <Campo grupo label="Destino del cobro" requerido error={form.formState.errors.destinoCobroNota?.message}>
+                <Opciones
+                  valores={destinoCobroNota ? [destinoCobroNota] : []}
+                  onToggle={(valor) => form.setValue("destinoCobroNota", valor as DestinoCobroNota, { shouldValidate: true })}
+                  opciones={[
+                    { valor: "zarela", label: DESTINOS_COBRO_NOTA.zarela },
+                    { valor: "clever", label: DESTINOS_COBRO_NOTA.clever },
+                  ]}
+                />
+              </Campo>
+            </div>
+          )}
+          {!esNota && cobraAhora && metodoPago !== "efectivo" && (
             <div className="max-w-md">
               <SelectorCuentaCobro
                 cuentas={cuentasCobro}
@@ -1317,7 +1421,7 @@ export function NuevoPedidoForm({
               </Campo>
             </div>
           )}
-          <div className="max-w-md">
+          {!esNota && <div className="max-w-md">
             <Campo
               label="Orden de compra"
               ayuda="Opcional. Si el cliente mandó su orden de compra, su número sale en la factura."
@@ -1333,7 +1437,7 @@ export function NuevoPedidoForm({
                 {...form.register("ordenCompra")}
               />
             </Campo>
-          </div>
+          </div>}
         </Seccion>
 
       </form>
@@ -1342,12 +1446,13 @@ export function NuevoPedidoForm({
         form={ID_FORM}
         resumen={resumenBarra}
         problema={faltante}
-        texto="Registrar pedido"
+        texto={esNota ? "Registrar nota de venta" : "Registrar pedido"}
         textoPendiente="Registrando en Odoo…"
-        pendiente={form.formState.isSubmitting || pendiente || adjuntos.cargando}
+        pendiente={form.formState.isSubmitting || pendiente || adjuntos.cargando || (esNota && cargandoClienteVarios)}
       />
+      </>}
 
-      {corte && (
+      {tipoDocumentoVenta && corte && (
         <EditorCorte
           catalogo={catalogo}
           config={config}
@@ -1369,7 +1474,7 @@ export function NuevoPedidoForm({
         />
       )}
 
-      {terminadosCad.editores}
+      {tipoDocumentoVenta && terminadosCad.editores}
     </div>
   );
 }

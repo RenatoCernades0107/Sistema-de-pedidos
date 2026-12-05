@@ -96,6 +96,7 @@ export async function leerParaEditar(codigo: string, vista: "pedidos_admin" | "p
   return {
     id: marca.id,
     version: marca.actualizado_en,
+    tipoDocumentoVenta: f.tipo_documento_venta as Pedido["tipoDocumentoVenta"],
     datos: fotoDeDatos(datosDeFila(f)),
     envio: fotoDeEnvio({ envio: envioDeFila(f) }),
   };
@@ -191,6 +192,8 @@ export async function cargarPedidos(rol: Rol, usuarioId: string): Promise<Pedido
       montoPagado: numero(f.monto_pagado),
       responsable: textoONulo(f.responsable),
       responsableId: textoONulo(f.responsable_id),
+      tipoDocumentoVenta: (f.tipo_documento_venta ?? null) as Pedido["tipoDocumentoVenta"],
+      destinoCobroNota: (f.destino_cobro_nota ?? null) as Pedido["destinoCobroNota"],
       numeroComprobante: textoONulo(f.numero_comprobante),
       // Las tres vistas lo traen; el número, solo la de Administración.
       tieneComprobante: Boolean(f.tiene_comprobante),

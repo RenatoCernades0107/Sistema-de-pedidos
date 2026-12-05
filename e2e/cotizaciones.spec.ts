@@ -348,6 +348,7 @@ test("una cotización pasa a pedido: se elige taller o tienda y se confirma en O
   // Un `Button` con `render={<Link/>}` se anuncia como botón, no como enlace.
   await page.getByRole("button", { name: "Crear pedido" }).click();
   await expect(page).toHaveURL(`/pedidos/nuevo?cotizacion=${id}`);
+  await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
   await expect(page.getByText(`Desde la cotización ${referencia}`)).toBeVisible();
 
   // Lo cotizado llega puesto, sin editar: cliente, líneas y el total de Odoo.
@@ -395,6 +396,7 @@ test("si Odoo no confirma, el pedido se registra igual y se confirma después", 
   const id = await cotizar(page, "nunez", /E2E Ñuñez Talleres EIRL/);
 
   await page.goto(`/pedidos/nuevo?cotizacion=${id}`);
+  await page.getByRole("button", { name: "Boleta/Factura", exact: true }).click();
   await page
     .getByRole("group", { name: "Área que lo atiende" })
     .getByRole("button", { name: /Taller/ })

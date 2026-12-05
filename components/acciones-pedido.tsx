@@ -125,7 +125,10 @@ export function MoverPedido({
  */
 export const pideDatosAlCambiar = (p: Pedido, destino: Estado, puedeRegistrarComprobante: boolean) =>
   requiereMotivo(destino) ||
-  (ofreceComprobante(destino) && !p.tieneComprobante && puedeRegistrarComprobante);
+  puedeAnotarComprobante(p, destino, puedeRegistrarComprobante);
+
+const puedeAnotarComprobante = (p: Pedido, destino: Estado, permiso: boolean) =>
+  permiso && p.tipoDocumentoVenta !== "nota_venta" && ofreceComprobante(destino) && !p.tieneComprobante;
 
 /**
  * El diálogo que pide lo que haga falta antes de mover el pedido: el motivo o el
@@ -212,7 +215,7 @@ export function DialogoCambioEstado({
             </div>
           )}
 
-          {destino && ofreceComprobante(destino) && !p.tieneComprobante && puedeRegistrarComprobante && (
+          {destino && puedeAnotarComprobante(p, destino, puedeRegistrarComprobante) && (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="comprobante">
                 Número de comprobante{" "}

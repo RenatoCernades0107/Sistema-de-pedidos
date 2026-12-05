@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, CLAVE, USUARIO, crearOdooFalso } from "../../e2e/odoo-falso.mjs";
 import { buscarClientes, buscarProductos, productosPorId } from "./catalogos";
-import { buscarClientesEnOdoo, cargarClientes, contactosDeEmpresa, crearCliente } from "./clientes";
+import { buscarClienteVarios, buscarClientesEnOdoo, cargarClientes, contactosDeEmpresa, crearCliente } from "./clientes";
 import {
   actualizarPedidoDeVenta,
   confirmarPedidoDeVenta,
@@ -52,10 +52,16 @@ const linea = (productoId: number, cantidad: number, precioUnitario: number, des
 describe("catálogos", () => {
   it("carga clientes activos sin pedir `mobile`, que este Odoo no tiene", async () => {
     const lote = await cargarClientes();
-    expect(lote.items.map((c) => c.id)).toEqual([1, 2, 3]);
+    expect(lote.items.map((c) => c.id)).toEqual([1, 2, 3, 5]);
     expect(lote.items[0]).toMatchObject({ nombre: "E2E José Pérez Quispe", documento: "45678912", telefono: "987 654 321" });
     const pedidos = odoo.estado().llamadas.filter((l) => l.metodo === "search_read" && l.modelo === "res.partner");
     expect(pedidos[0].kwargs.fields).not.toContain("mobile");
+  });
+
+  it("elige el contacto genérico existente en Odoo para una nota de venta", async () => {
+    expect(await buscarClienteVarios()).toMatchObject({ id: 5, nombre: "Cliente Varios" });
+    await crearClienteDirecto("Clientes Varios");
+    expect(await buscarClienteVarios()).toBeNull();
   });
 
   it("la actualización trae los archivados para poder sacarlos", async () => {

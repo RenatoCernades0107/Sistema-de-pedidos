@@ -3153,6 +3153,7 @@ export type Database = {
           motivo: string | null
           nombre_cliente: string
           notas_entrega: string | null
+          destino_cobro_nota: string | null
           orden_compra: string | null
           numero_comprobante: string | null
           observaciones: string | null
@@ -3165,6 +3166,7 @@ export type Database = {
           tipo_producto_terminado:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta: string | null
           tipos_pedido: Database["public"]["Enums"]["tipo_pedido"][]
           token_seguimiento: string
           ubicacion_actual: Database["public"]["Enums"]["ubicacion"]
@@ -3189,6 +3191,7 @@ export type Database = {
           motivo?: string | null
           nombre_cliente: string
           notas_entrega?: string | null
+          destino_cobro_nota?: string | null
           orden_compra?: string | null
           numero_comprobante?: string | null
           observaciones?: string | null
@@ -3201,6 +3204,7 @@ export type Database = {
           tipo_producto_terminado?:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta?: string | null
           tipos_pedido: Database["public"]["Enums"]["tipo_pedido"][]
           token_seguimiento?: string
           ubicacion_actual?: Database["public"]["Enums"]["ubicacion"]
@@ -3225,6 +3229,7 @@ export type Database = {
           motivo?: string | null
           nombre_cliente?: string
           notas_entrega?: string | null
+          destino_cobro_nota?: string | null
           orden_compra?: string | null
           numero_comprobante?: string | null
           observaciones?: string | null
@@ -3237,6 +3242,7 @@ export type Database = {
           tipo_producto_terminado?:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta?: string | null
           tipos_pedido?: Database["public"]["Enums"]["tipo_pedido"][]
           token_seguimiento?: string
           ubicacion_actual?: Database["public"]["Enums"]["ubicacion"]
@@ -4441,6 +4447,7 @@ export type Database = {
           nombre_cliente: string | null
           nombre_persona_recoge: string | null
           notas_entrega: string | null
+          destino_cobro_nota: string | null
           orden_compra: string | null
           numero_comprobante: string | null
           numero_documento: string | null
@@ -4461,6 +4468,7 @@ export type Database = {
           tipo_producto_terminado:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta: string | null
           tipos_pedido: Database["public"]["Enums"]["tipo_pedido"][] | null
           ubicacion_actual: Database["public"]["Enums"]["ubicacion"] | null
         }
@@ -4536,6 +4544,7 @@ export type Database = {
           tipo_producto_terminado:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta: string | null
           tipos_pedido: Database["public"]["Enums"]["tipo_pedido"][] | null
           ubicacion_actual: Database["public"]["Enums"]["ubicacion"] | null
         }
@@ -4596,6 +4605,7 @@ export type Database = {
           tipo_producto_terminado:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta: string | null
           tipos_pedido: Database["public"]["Enums"]["tipo_pedido"][] | null
           ubicacion_actual: Database["public"]["Enums"]["ubicacion"] | null
         }
@@ -4635,6 +4645,7 @@ export type Database = {
           nombre_cliente: string | null
           nombre_persona_recoge: string | null
           notas_entrega: string | null
+          destino_cobro_nota: string | null
           orden_compra: string | null
           numero_documento: string | null
           observaciones: string | null
@@ -4650,6 +4661,7 @@ export type Database = {
           tipo_producto_terminado:
             | Database["public"]["Enums"]["producto_terminado"]
             | null
+          tipo_documento_venta: string | null
           tipos_pedido: Database["public"]["Enums"]["tipo_pedido"][] | null
           ubicacion_actual: Database["public"]["Enums"]["ubicacion"] | null
         }
@@ -4999,6 +5011,8 @@ export type Database = {
           p_nombre_persona_recoge?: string
           p_notas_entrega?: string
           p_orden_compra?: string
+          p_destino_cobro_nota?: string
+          p_tipo_documento_venta?: string
           p_numero_documento?: string
           p_operacion_abono?: string
           p_observaciones?: string

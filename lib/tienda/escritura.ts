@@ -398,6 +398,7 @@ async function crearPedido(c: Cotizacion, s: PedidoTienda): Promise<Resultado<st
 
   const { data: codigo, error } = await db.rpc("crear_pedido", {
     ...entrega,
+    p_tipo_documento_venta: "boleta_factura",
     p_nombre_cliente: c.cliente.nombre,
     p_telefono_cliente: s.cliente.telefono,
     p_tipos_pedido: tipos,
