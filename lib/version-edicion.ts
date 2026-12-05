@@ -25,6 +25,8 @@ export const esquemaFotoDatos = z.object({
   detalle: z.string(),
   observaciones: texto,
   notasEntrega: texto,
+  // Opcional: un diálogo abierto antes de que existiera la orden de compra no la manda.
+  ordenCompra: texto.optional(),
   plazoCredito: numero,
 });
 
@@ -58,6 +60,7 @@ export function fotoDeDatos(p: Pick<Pedido, keyof FotoDatos>): FotoDatos {
     detalle: p.detalle,
     observaciones: p.observaciones ?? null,
     notasEntrega: p.notasEntrega ?? null,
+    ordenCompra: p.ordenCompra ?? null,
     plazoCredito: p.plazoCredito,
   };
 }
@@ -89,6 +92,7 @@ const NOMBRES: Record<keyof FotoDatos | keyof FotoEnvio, string> = {
   detalle: "Detalle",
   observaciones: "Observaciones",
   notasEntrega: "Notas de la entrega",
+  ordenCompra: "Orden de compra",
   plazoCredito: "Plazo del crédito",
   departamentoId: "Departamento",
   provinciaId: "Provincia",

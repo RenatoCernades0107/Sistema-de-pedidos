@@ -11,7 +11,7 @@
 import { mensajeDeError } from "./errores";
 import { METODOS, type MetodoPago } from "./dominio";
 import { actualizarObservacionesFactura, hoyEnLima } from "./odoo/facturas";
-import { textoOperaciones } from "./odoo/facturas-texto";
+import { textoObservacionesFactura } from "./odoo/facturas-texto";
 import { diariosDeCobro, elegirDiario, registrarPagoDeFactura } from "./odoo/pagos";
 import { ErrorOdoo, odooConfigurado } from "./odoo/rpc";
 import { leerOdooDePedido } from "./pedido-odoo-servidor";
@@ -43,17 +43,18 @@ export async function sincronizarPagosDePedido(codigo: string): Promise<Resultad
 }
 
 /**
- * Copia a la factura (Referencia y Notas) el número de operación de cada abono.
- * Corre siempre, no solo con abonos nuevos: la factura puede haber salido antes
- * que los pagos (al crédito) o después (a cuenta). Devuelve el motivo si falla.
+ * Copia a la factura (Referencia y Notas) la orden de compra del cliente y el
+ * número de operación de cada abono. Corre siempre, no solo con abonos nuevos:
+ * la factura puede haber salido antes que los pagos (al crédito) o después (a
+ * cuenta). Devuelve el motivo si falla.
  */
-async function escribirObservaciones(codigo: string): Promise<string | null> {
+export async function escribirObservaciones(codigo: string): Promise<string | null> {
   if (!odooConfigurado()) return null;
   try {
     const odoo = await leerOdooDePedido(codigo);
     if (!odoo?.facturaId) return null;
     const supabase = await clienteServidor();
-    const { data: pedido } = await supabase.from("pedidos").select("id").eq("codigo", codigo).maybeSingle();
+    const { data: pedido } = await supabase.from("pedidos").select("id, orden_compra").eq("codigo", codigo).maybeSingle();
     if (!pedido) return null;
     const { data: abonos, error } = await supabase
       .from("pagos_pedido")
@@ -61,7 +62,7 @@ async function escribirObservaciones(codigo: string): Promise<string | null> {
       .eq("pedido_id", pedido.id)
       .order("fecha", { ascending: true });
     if (error) throw new ErrorOdoo(mensajeDeError(error));
-    const texto = textoOperaciones(abonos ?? []);
+    const texto = textoObservacionesFactura(pedido.orden_compra, abonos ?? []);
     if (texto) await actualizarObservacionesFactura(odoo.facturaId, texto);
     return null;
   } catch (e) {

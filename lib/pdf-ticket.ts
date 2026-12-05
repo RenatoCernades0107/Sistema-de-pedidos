@@ -39,6 +39,8 @@ export interface DatosTicket {
   /** "04/12/2026 15:30". */
   fecha: string;
   pedido: string;
+  /** La orden de compra del cliente, si mandó una. */
+  ordenCompra?: string | null;
   /** Sin cliente (o `null`): "CLIENTES VARIOS". */
   cliente?: string | null;
   /** DNI o RUC. Sin él, el de clientes varios. */
@@ -113,6 +115,7 @@ export async function generarPdfTicket(d: DatosTicket): Promise<Uint8Array> {
   const etiquetaDoc = cliente.documento.length === 11 ? "RUC" : "DNI";
   par("Fecha:", d.fecha);
   par("Pedido:", d.pedido);
+  if (d.ordenCompra?.trim()) texto(`Orden de compra: ${d.ordenCompra.trim()}`);
   texto(`Cliente: ${cliente.nombre}`);
   texto(`${etiquetaDoc}: ${cliente.documento}`);
   espacio();

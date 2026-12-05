@@ -53,7 +53,7 @@ import { ROLES, admiteDecimales, ofreceComprobante, requiereMotivo, tiposDeLinea
 import { ERROR_SIN_FILAS, mensajeDeError } from "@/lib/errores";
 import { leerParaEditar } from "@/lib/pedidos-servidor";
 import { avisoDeCambioAjeno, camposCambiados, esquemaFotoDatos, esquemaFotoEnvio } from "@/lib/version-edicion";
-import { avisoDePagos, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
+import { avisoDePagos, escribirObservaciones, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
 import {
   esquemaAbono,
   esquemaCambioEstado,
@@ -268,6 +268,7 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     p_cotizacion_id: cotizacionId,
     p_indicaciones_lineas: indicacionesLineas,
     p_notas_entrega: sinValor(v.notasEntrega),
+    p_orden_compra: sinValor(v.ordenCompra || null),
     p_cuenta_bancaria_id: sinValor(v.metodoPago === "efectivo" ? null : v.cuentaAbono),
     p_operacion_abono: sinValor(v.metodoPago === "transferencia" ? v.operacionAbono : null),
   });
@@ -548,7 +549,7 @@ export async function editarDatos(
   const ajenos = camposCambiados(foto.data, vigente.datos);
   if (ajenos.length > 0) return rechazarPorCambioAjeno(ajenos);
 
-  return actualizarPedido(codigo, {
+  const resultado = await actualizarPedido(codigo, {
     nombre_cliente: v.cliente,
     telefono_cliente: v.telefonoCliente,
     tipos_pedido: v.tipos,
@@ -559,8 +560,17 @@ export async function editarDatos(
     detalle: v.detalle,
     observaciones: v.observaciones,
     notas_entrega: v.notasEntrega || null,
+    ...(v.ordenCompra !== undefined ? { orden_compra: v.ordenCompra || null } : {}),
     plazo_credito_dias: v.plazoCredito,
   }, vigente.version);
+  if (!resultado.ok) return resultado;
+
+  // Con la factura ya emitida, la orden de compra corregida se pasa también a Odoo.
+  if (v.ordenCompra !== undefined && (v.ordenCompra || null) !== (vigente.datos.ordenCompra ?? null)) {
+    const falloOdoo = await escribirObservaciones(codigo);
+    if (falloOdoo) return { ok: true, aviso: falloOdoo };
+  }
+  return resultado;
 }
 
 /* ── Envío a provincia ──────────────────────────────────────────────────────── */
@@ -676,11 +686,15 @@ export async function emitirComprobante(
   if (!datos.success) return falloDeEsquema(datos.error);
 
   const supabase = await clienteServidor();
-  const { data } = await supabase.from("pedidos").select("estado").eq("codigo", datos.data.codigo).maybeSingle();
+  const { data } = await supabase
+    .from("pedidos")
+    .select("estado, orden_compra")
+    .eq("codigo", datos.data.codigo)
+    .maybeSingle();
   if (!data) return fallo(ERROR_SIN_FILAS);
   if (data.estado === "anulado") return fallo("Un pedido anulado no se factura.");
 
-  const r = await facturarPedido(datos.data);
+  const r = await facturarPedido({ ...datos.data, ordenCompra: data.orden_compra });
   if (!r.ok) {
     refresh();
     return fallo(r.error);

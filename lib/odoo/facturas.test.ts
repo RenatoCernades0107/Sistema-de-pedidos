@@ -169,6 +169,16 @@ describe("emitirFactura", () => {
     expect(odoo.estado().facturas[0]).toMatchObject({ ref: false, narration: false });
   });
 
+  it("con orden de compra, la pone en la referencia y en las notas antes de publicar", async () => {
+    const orderId = await venta();
+    await emitirFactura({ orderId, ...datos, ordenCompra: " OC-4500012345 " });
+    expect(odoo.estado().facturas[0]).toMatchObject({
+      state: "posted",
+      ref: "Orden de compra: OC-4500012345",
+      narration: "Orden de compra: OC-4500012345",
+    });
+  });
+
   it("explica cuando Odoo no tiene nada que facturar", async () => {
     const orderId = await venta();
     odoo.fijarModo("nada-que-facturar");

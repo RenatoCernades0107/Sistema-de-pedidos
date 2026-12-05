@@ -117,6 +117,7 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
       detalle: v.detalle ?? "",
       observaciones: v.observaciones || null,
       notasEntrega: v.notasEntrega || null,
+      ordenCompra: v.ordenCompra || null,
       plazoCredito:
         p.tipoPago === "credito" ? ((Number(v.plazoCredito) || null) as PlazoCredito | null) : null,
     }, alAbrir);
@@ -270,6 +271,21 @@ export function EditarDatos({ pedido: p }: { pedido: Pedido }) {
             />
           </Campo>
 
+          <Campo
+            label="Orden de compra"
+            ayuda="Opcional. Si está, su número sale en la factura."
+            error={form.formState.errors.ordenCompra?.message}
+          >
+            <Input
+              type="text"
+              maxLength={60}
+              autoComplete="off"
+              placeholder="Ej. OC-4500012345"
+              aria-invalid={!!form.formState.errors.ordenCompra}
+              {...form.register("ordenCompra")}
+            />
+          </Campo>
+
           <AvisoDeCambio campos={ajenos} onCargar={cargar} />
 
           <DialogFooter>
@@ -297,6 +313,7 @@ const valoresDe = (p: Pedido): CamposDatos => ({
   detalle: p.detalle,
   observaciones: p.observaciones ?? "",
   notasEntrega: p.notasEntrega ?? "",
+  ordenCompra: p.ordenCompra ?? "",
   plazoCredito: p.plazoCredito ?? undefined,
 });
 

@@ -342,6 +342,7 @@ export function StoreProvider({
             detalle: cambios.detalle,
             observaciones: cambios.observaciones,
             notasEntrega: cambios.notasEntrega,
+            ordenCompra: cambios.ordenCompra,
             plazoCredito: cambios.plazoCredito,
           },
         },

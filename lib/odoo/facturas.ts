@@ -15,7 +15,7 @@
  * completa esa en vez de crear otra.
  */
 
-import { comprobanteDeOdoo } from "./facturas-texto";
+import { comprobanteDeOdoo, textoOrdenCompra } from "./facturas-texto";
 import {
   camposExistentes,
   descargarReporte,
@@ -41,6 +41,8 @@ export interface DatosFactura {
   tipo: TipoComprobanteOdoo;
   /** Días de crédito. 0 (o null): pago inmediato. */
   plazoDias: number | null;
+  /** La orden de compra del cliente, si mandó una: sale en la factura. */
+  ordenCompra?: string | null;
 }
 
 export interface FacturaOdoo {
@@ -232,14 +234,28 @@ async function rellenarDireccion(facturaId: number): Promise<boolean> {
 }
 
 /**
+ * Pone la orden de compra del cliente en la venta (`client_order_ref`, la
+ * "Referencia del cliente" de Odoo), si este Odoo tiene el campo. Una venta
+ * confirmada lo deja editar.
+ */
+async function ponerOrdenCompraEnVenta(orderId: number, ordenCompra: string): Promise<void> {
+  if (!(await camposExistentes("sale.order", ["client_order_ref"])).length) return;
+  await ejecutar("sale.order", "write", [[orderId], { client_order_ref: ordenCompra }]);
+}
+
+/**
  * Emite la factura (o boleta) de una venta: la crea si no hay, le pone el tipo,
- * la fecha y el plazo, y la publica. Las operaciones de los pagos se escriben
- * aparte (`actualizarObservacionesFactura`): pueden llegar después.
+ * la fecha, el plazo y la orden de compra del cliente (si hay), y la publica.
+ * Las operaciones de los pagos se escriben aparte
+ * (`actualizarObservacionesFactura`): pueden llegar después.
  */
 export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactura> {
   const facturas = await facturasDeVenta(datos.orderId);
   const publicada = facturas.find((f) => f.state === "posted");
   if (publicada) return { ...deFila(publicada), yaEstaba: true };
+
+  const ordenCompra = datos.ordenCompra?.trim() || null;
+  if (ordenCompra) await ponerOrdenCompraEnVenta(datos.orderId, ordenCompra);
 
   const facturaId = (facturas.find((f) => f.state === "draft")?.id as number | undefined) ?? (await crearBorrador(datos.orderId));
 
@@ -258,6 +274,14 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
   const documento = await tipoDeDocumento(datos.tipo);
   if (documento && (await camposExistentes("account.move", ["l10n_latam_document_type_id"])).length) {
     valores.l10n_latam_document_type_id = documento;
+  }
+
+  /* La orden de compra va en la Referencia y en las Notas antes de publicar: así
+     sale en el PDF que arma la localización al mandarla a SUNAT. Después, las
+     operaciones de los pagos se escriben a continuación sin borrarla. */
+  const textoOc = textoOrdenCompra(ordenCompra);
+  if (textoOc) {
+    for (const campo of await camposExistentes("account.move", [campoOperacion(), "narration"])) valores[campo] = textoOc;
   }
 
   await ejecutar("account.move", "write", [[facturaId], valores]);
