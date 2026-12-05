@@ -199,8 +199,26 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
   // Con vehículo M1 o L, SUNAT no pide conductor ni placa en el transporte privado.
   const pideConductor = !publico && !m1;
 
+  // Un RUC que ya salió en otra guía trae solo la razón social y el registro MTC.
+  const cambiarRuc = (valor: string) => {
+    const nuevo = valor.replace(/\D/g, "");
+    setRuc(nuevo);
+    if (nuevo.length !== 11) return;
+    void guias.buscarTransportista(nuevo).then((t) => {
+      if (!t) return;
+      setRazonSocial(t.razonSocial);
+      setMtc(t.registroMtc ?? "");
+    });
+  };
+
   const buscarRuc = () =>
     iniciarRuc(async () => {
+      const guardado = await guias.buscarTransportista(ruc);
+      if (guardado) {
+        setRazonSocial(guardado.razonSocial);
+        setMtc((m) => m || guardado.registroMtc || "");
+        return;
+      }
       const r = await guias.consultarRucTransportista(ruc);
       if (r.ok) setRazonSocial(r.razonSocial);
       else toast.error("No se encontró el RUC", { description: r.error });
@@ -342,7 +360,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
                 <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
                   <Campo label="RUC" requerido>
                     <div className="flex gap-1">
-                      <Input inputMode="numeric" maxLength={11} value={ruc} onChange={(e) => setRuc(e.target.value.replace(/\D/g, ""))} className="font-mono" />
+                      <Input inputMode="numeric" maxLength={11} value={ruc} onChange={(e) => cambiarRuc(e.target.value)} className="font-mono" />
                       <Button type="button" variant="outline" size="icon" onClick={buscarRuc} disabled={ruc.length !== 11 || buscandoRuc} aria-label="Buscar razón social en SUNAT" title="Buscar en SUNAT">
                         {buscandoRuc ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
                       </Button>

@@ -129,6 +129,38 @@ export interface FaltanteDeEntrega {
 
 export type TransporteGuardado = DatosTransporte & { modo?: string; vehiculoM1?: boolean };
 
+export interface TransportistaGuardado {
+  ruc: string;
+  razonSocial: string;
+  registroMtc: string | null;
+}
+
+/** Un transportista que ya se escribió antes en una guía, por su RUC. */
+export async function transportistaPorRuc(ruc: string): Promise<TransportistaGuardado | null> {
+  const supabase = await clienteServidor();
+  const { data } = await supabase
+    .from("transportistas")
+    .select("ruc, razon_social, registro_mtc")
+    .eq("ruc", ruc)
+    .maybeSingle();
+  return data ? { ruc: data.ruc, razonSocial: data.razon_social, registroMtc: data.registro_mtc } : null;
+}
+
+/**
+ * Guarda el transportista la primera vez que se escribe y lo completa después:
+ * un MTC vacío no borra el que ya estaba.
+ */
+async function guardarTransportista(t: DatosTransporte["transportista"]): Promise<void> {
+  if (!t) return;
+  const supabase = await clienteServidor();
+  const previo = await transportistaPorRuc(t.ruc);
+  const { error } = await supabase.from("transportistas").upsert(
+    { ruc: t.ruc, razon_social: t.razonSocial, registro_mtc: t.registroMtc ?? previo?.registroMtc ?? null },
+    { onConflict: "ruc" },
+  );
+  if (error) console.error("[guias] transportista", error.message);
+}
+
 /** El transporte de la última guía que se emitió (de cualquier pedido). */
 async function ultimoTransporte(): Promise<TransporteGuardado | null> {
   const supabase = await clienteServidor();
@@ -297,6 +329,9 @@ export async function emitirGuiaDePedido(codigo: string, datos: DatosGuia): Prom
   if (!pedido) return { ok: false, error: "La guía de remisión es para los pedidos a provincia." };
   const odoo = await leerOdooDePedido(codigo);
   if (!odoo?.orderId) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
+
+  // Se guarda al escribirlo, salga o no la guía: la próxima vez ya está.
+  await guardarTransportista(datos.transporte.transportista);
 
   let entrega: EntregaDeVenta | null = null;
   try {

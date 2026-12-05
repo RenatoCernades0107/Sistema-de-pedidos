@@ -13,6 +13,8 @@ import {
   actualizarGuiaDePedido,
   emitirGuiaDePedido,
   prepararGuia as preparar,
+  transportistaPorRuc,
+  type TransportistaGuardado,
   type PreparacionGuia,
   type ResultadoGuia,
 } from "@/lib/guias-servidor";
@@ -144,4 +146,16 @@ export async function consultarRucTransportista(entrada: unknown): Promise<{ ok:
     console.error("[guias] RUC", e);
     return { ok: false, error: "La consulta de RUC falló. Escribe la razón social a mano." };
   }
+}
+
+/**
+ * El transportista de un RUC que ya se escribió en una guía (razón social y N° de
+ * registro MTC). `null` si es la primera vez.
+ */
+export async function buscarTransportista(entrada: unknown): Promise<TransportistaGuardado | null> {
+  const sin = await permitido();
+  if (sin) return null;
+  const ruc = soloDigitos(String(entrada ?? ""));
+  if (ruc.length !== 11) return null;
+  return transportistaPorRuc(ruc);
 }
