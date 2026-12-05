@@ -15,10 +15,11 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { PLANTILLA_LIBRE } from "@/lib/cad/tipos";
+import type { BorradorCamposCad } from "@/lib/borradores-editores";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDiseno } from "./diseno-contexto";
-import { PanelChat } from "./panel-chat";
+import { PanelChat, type BorradorChatDiseno } from "./panel-chat";
 import { PanelCosto } from "./panel-costo";
 import { PanelPlanchas } from "./panel-planchas";
 import { MiniaturaDiseno } from "./miniatura-diseno";
@@ -71,6 +72,9 @@ export function VistaDiseno({
   extra,
   nombreModelo,
   modo,
+  borradorChat,
+  borradorCampos,
+  alEscribirCampos,
   medidas,
   avisoMotor,
   modelo,
@@ -85,6 +89,9 @@ export function VistaDiseno({
   className,
 }: {
   modo?: "chat" | "plantilla";
+  borradorChat?: BorradorChatDiseno;
+  borradorCampos?: BorradorCamposCad;
+  alEscribirCampos?: (campos: BorradorCamposCad) => void;
   medidas?: ReactNode;
   disenoId: string;
   /** El botón de volver de la barra de arriba. */
@@ -195,7 +202,7 @@ export function VistaDiseno({
             size="sm"
             className={BOTON_CABECERA}
             aria-pressed={pestana === "historial"}
-            onClick={() => cambiarPestana(pestana === "historial" ? "chat" : "historial")}
+            onClick={() => cambiarPestana(pestana === "historial" ? (modo === "plantilla" ? "parametros" : "chat") : "historial")}
           >
             <History />
             <span className="hidden sm:inline">Historial</span>
@@ -327,6 +334,7 @@ export function VistaDiseno({
               >
                 {modo !== "plantilla" && <PanelChat
                   personalizado={modo === "chat" || !plantilla || plantilla === PLANTILLA_LIBRE}
+                  borrador={borradorChat}
                   disenoId={disenoId}
                   onNombre={setNombre}
                   onAdjuntos={conArchivos ? actualizar : undefined}
@@ -342,7 +350,7 @@ export function VistaDiseno({
               </TabsContent>
               <TabsContent value="parametros" keepMounted className={panel}>
                 {medidas}
-                <PestanaParametros />
+                <PestanaParametros campos={borradorCampos} alEscribir={alEscribirCampos} />
               </TabsContent>
               <TabsContent value="piezas" keepMounted className={panel}>
                 <PestanaPiezas />

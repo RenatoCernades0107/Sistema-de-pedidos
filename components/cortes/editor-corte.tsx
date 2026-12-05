@@ -41,7 +41,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useCerrarConAviso } from "@/components/ui/confirmar-descarte";
 import { OpcionesPlancha, faltantesDeStock, useStock, type OpcionSobrante } from "./opciones-plancha";
 import { SelectorMaterialPasos } from "./selector-material-pasos";
 import { PlanosPaginados } from "./planos-paginados";
@@ -485,11 +484,9 @@ export function EditorCorte({
       }
     : undefined;
 
-  /* Cerrar con medidas escritas o el material cambiado pregunta antes: se perdería. */
   const actual = { grupoId, modalidad, lugar: lugarManual, filas, eleccion, permitidos, ignorarStock, fijas };
   const sucio = corteCambiado(actual, alAbrir);
 
-  /* Lo mismo que se perdería al cerrar es lo que se lleva el borrador del formulario. */
   const enBorrador = sucio ? JSON.stringify(actual) : null;
   const reportar = useRef(alCambiarBorrador);
   useEffect(() => {
@@ -500,17 +497,8 @@ export function EditorCorte({
       enBorrador ? { tipo: "corte", clave: inicial?.clave ?? null, ...(JSON.parse(enBorrador) as typeof actual) } : null,
     );
   }, [enBorrador, inicial?.clave]);
-  const { pedirCierre, dialogo } = useCerrarConAviso(sucio, alCerrar, {
-    titulo: inicial ? "¿Descartar los cambios del corte?" : "¿Descartar este corte?",
-    descripcion: inicial
-      ? "El corte se queda como estaba y lo que cambiaste se pierde."
-      : "No se agrega y las medidas que escribiste se pierden.",
-  });
-
   return (
-    <>
-    {dialogo}
-    <Dialog open onOpenChange={(abierto) => !abierto && pedirCierre()}>
+    <Dialog open onOpenChange={(abierto) => !abierto && alCerrar()}>
       <DialogContent
         className="flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl lg:max-w-7xl"
         onKeyDown={(e) => {
@@ -802,9 +790,9 @@ export function EditorCorte({
             )}
           </div>
           {/* En el celular basta la X de arriba: aquí el ancho es para el total. */}
-          <Button type="button" variant="ghost" onClick={pedirCierre} className="hidden sm:inline-flex">
+          <Button type="button" variant="ghost" onClick={alCerrar} className="hidden sm:inline-flex">
             <X />
-            Cancelar
+            Volver
           </Button>
           <Button type="button" onClick={guardar} disabled={!listo}>
             {inicial ? "Guardar corte" : "Agregar corte"}
@@ -812,6 +800,5 @@ export function EditorCorte({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    </>
   );
 }

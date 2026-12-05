@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Loader2, RotateCw, TriangleAlert } from "lucide-react";
 import { valoresPorDefecto } from "@/lib/cad/esquema";
+import type { BorradorCamposCad } from "@/lib/borradores-editores";
 import { nombreDeGrupo } from "@/lib/cortes/catalogo";
 import type { FamiliaCad, PlantillaCad } from "@/lib/cad/tipos";
 import { PLANTILLA_LIBRE } from "@/lib/cad/tipos";
@@ -101,6 +102,33 @@ export function AvisoMotor({ avisoMotor }: { avisoMotor?: string | null }) {
 export function SelectorPlantilla({ alElegir }: { alElegir?: () => void }) {
   const { plantillas, plantilla, aplicar, cargando } = useDiseno();
 
+  return (
+    <CatalogoPlantillas
+      plantillas={plantillas}
+      elegida={plantilla}
+      ocupado={cargando}
+      introduccion="Las plantillas del motor de diseños. O descríbele al asistente lo que necesitas y él la elige por ti."
+      alElegir={(p) => {
+        alElegir?.();
+        if (p.codigo !== plantilla) void aplicar(p.codigo, valoresPorDefecto(p.esquema));
+      }}
+    />
+  );
+}
+
+export function CatalogoPlantillas({
+  plantillas,
+  elegida,
+  ocupado,
+  alElegir,
+  introduccion,
+}: {
+  plantillas: PlantillaCad[];
+  elegida?: string | null;
+  ocupado: boolean;
+  alElegir: (plantilla: PlantillaCad) => void;
+  introduccion?: string;
+}) {
   const grupos = useMemo(() => {
     const porFamilia = new Map<string, PlantillaCad[]>();
     for (const p of plantillas) {
@@ -111,26 +139,21 @@ export function SelectorPlantilla({ alElegir }: { alElegir?: () => void }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-muted-foreground text-sm">
-        Las plantillas del motor de diseños. O descríbele al asistente lo que necesitas y él la elige por ti.
-      </p>
+      {introduccion && <p className="text-muted-foreground text-sm">{introduccion}</p>}
 
       {grupos.map(([familia, lista]) => (
         <section key={familia}>
           <h3 className="eyebrow mb-2">{FAMILIAS[familia as FamiliaCad] ?? familia}</h3>
           <ul className="grid gap-2 sm:grid-cols-2">
             {lista.map((p) => {
-              const actual = p.codigo === plantilla;
+              const actual = p.codigo === elegida;
               return (
                 <li key={p.codigo}>
                   <button
                     type="button"
-                    disabled={cargando}
-                    aria-pressed={actual}
-                    onClick={() => {
-                      alElegir?.();
-                      if (!actual) void aplicar(p.codigo, valoresPorDefecto(p.esquema));
-                    }}
+                    disabled={ocupado}
+                    aria-pressed={elegida !== undefined ? actual : undefined}
+                    onClick={() => alElegir(p)}
                     className={cn(
                       "bg-card hover:border-primary/40 hover:bg-primary/[0.04] focus-visible:ring-ring h-full w-full rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50",
                       actual && "border-primary bg-primary/[0.05] ring-primary/20 ring-2",
@@ -150,7 +173,13 @@ export function SelectorPlantilla({ alElegir }: { alElegir?: () => void }) {
 }
 
 /** Pestaña Parámetros. */
-export function PestanaParametros() {
+export function PestanaParametros({
+  campos,
+  alEscribir,
+}: {
+  campos?: BorradorCamposCad;
+  alEscribir?: (campos: BorradorCamposCad) => void;
+} = {}) {
   const { plantillas, plantilla } = useDiseno();
   const actual = plantillas.find((p) => p.codigo === plantilla) ?? null;
   if (plantilla === null) {
@@ -165,7 +194,14 @@ export function PestanaParametros() {
     );
   }
   // Con `key`, cambiar de plantilla arranca un formulario limpio.
-  return <FormularioParametros key={actual.codigo} plantilla={actual} />;
+  return (
+    <FormularioParametros
+      key={actual.codigo}
+      plantilla={actual}
+      borradorInicial={campos?.plantilla === actual.codigo ? campos.valores : undefined}
+      alEscribir={alEscribir && ((valores) => alEscribir({ plantilla: actual.codigo, valores }))}
+    />
+  );
 }
 
 /** Pestaña Piezas: las validaciones (si hay) arriba y el despiece. */

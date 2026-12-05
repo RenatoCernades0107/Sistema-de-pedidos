@@ -13,11 +13,13 @@
  */
 
 import { z } from "zod";
+import { refresh } from "next/cache";
 import { exigirAdmin, exigirCad } from "@/lib/sesion";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { mensajeDeError } from "@/lib/errores";
 import {
   crearDisenoEnProyecto,
+  crearDisenoSuelto,
   crearOReusarBorrador,
   firmasDesde,
   guardarVersionDiseno,
@@ -26,6 +28,7 @@ import {
   listarMensajesProyecto,
   listarVersiones,
   nombrarVersion,
+  NOMBRE_BORRADOR_TERMINADO,
   obtenerDiseno,
   obtenerMaterialDiseno,
   obtenerMaterialesPorCopia,
@@ -35,6 +38,7 @@ import {
 } from "@/lib/cad/disenos-servidor";
 import { cambioAjenoDesde, limpiarNombreVersion, versionActual, type VersionHistorial } from "@/lib/cad/historial";
 import { obtenerPlantilla } from "@/lib/cad/motor";
+import { valoresPorDefecto } from "@/lib/cad/esquema";
 import { aprobarVersionLibre, guardarMaterialLibre, obtenerVersionLibre } from "@/lib/cad/libre-servidor";
 import { esquemaMaterialesGuardados, type MaterialesPorCopia } from "@/lib/cad/materiales";
 import { PLANTILLA_LIBRE, type MaterialDiseno, type ParametrosCad, type VersionLibreCad } from "@/lib/cad/tipos";
@@ -88,6 +92,36 @@ function validar<T>(esquema: z.ZodType<T>, valor: unknown): T {
 export async function crearDiseno(): Promise<{ id: string }> {
   const perfil = await exigirCad();
   return crearOReusarBorrador(perfil.id);
+}
+
+/** Cada producto tiene su propio diseño, incluso si todavía no tiene modelo. */
+export async function crearDisenoTerminado(): Promise<{ id: string }> {
+  await exigirCad();
+  return crearDisenoSuelto(NOMBRE_BORRADOR_TERMINADO);
+}
+
+export async function crearDisenoDesdePlantilla(plantilla: string): Promise<{ id: string }> {
+  await exigirCad();
+  const codigo = validar(esquemaPlantilla, plantilla);
+  const modelo = await obtenerPlantilla(codigo);
+  if (!modelo) throw new Error("La plantilla ya no está disponible.");
+  const parametros = validar(esquemaParametros, valoresPorDefecto(modelo.esquema));
+  const diseno = await crearDisenoSuelto(modelo.nombre);
+
+  try {
+    await guardarVersionDiseno({
+      disenoId: diseno.id,
+      plantilla: codigo,
+      parametros,
+      origen: "formulario",
+      versionPlantilla: modelo.version,
+    });
+    refresh();
+    return diseno;
+  } catch (error) {
+    await eliminarDiseno(diseno.id).catch(() => {});
+    throw error;
+  }
 }
 
 /** "porta_afiche_a4" → "Porta afiche a4", por si el motor no da el nombre. */
@@ -248,6 +282,7 @@ export async function disenoParaPedido(disenoId: string): Promise<DisenoCotizabl
 
 /** Lo que hace falta para volver a abrir un diseño fuera de `/disenos` (al editar una línea del pedido). */
 export async function abrirDiseno(disenoId: string): Promise<{
+  version: number;
   plantilla: string | null;
   parametros: ParametrosCad;
   material: MaterialDiseno | null;
@@ -261,7 +296,7 @@ export async function abrirDiseno(disenoId: string): Promise<{
     obtenerMaterialesPorCopia(id),
   ]);
   if (!diseno) throw new Error(ERROR_SIN_DISENO);
-  return { plantilla: diseno.plantilla, parametros: diseno.parametros, material, materiales };
+  return { version: diseno.version, plantilla: diseno.plantilla, parametros: diseno.parametros, material, materiales };
 }
 
 /** Un diseño de "Mis diseños" (pestaña Modelo del pedido). */

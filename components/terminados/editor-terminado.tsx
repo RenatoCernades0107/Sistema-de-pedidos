@@ -53,7 +53,6 @@ import { BuscadorProducto } from "@/components/cotizaciones/buscador-producto";
 import { BuscarAccesorio } from "@/components/cotizaciones/buscar-accesorio";
 import { SelectorMaterialPasos } from "@/components/cortes/selector-material-pasos";
 import { Button } from "@/components/ui/button";
-import { useCerrarConAviso } from "@/components/ui/confirmar-descarte";
 import type { BorradorTerminado } from "@/lib/borradores-editores";
 import { Campo, Opciones } from "@/components/ui/campo";
 import {
@@ -1055,7 +1054,6 @@ export function EditorTerminado({
 
   const sucio = foto !== fotoInicial || JSON.stringify(eleccionDe.eleccion) !== JSON.stringify(inicial?.eleccion ?? null);
 
-  /* Lo mismo que se perdería al cerrar es lo que se lleva el borrador del formulario. */
   const enBorrador = sucio ? JSON.stringify([valores, eleccion]) : null;
   const reportar = useRef(alCambiarBorrador);
   useEffect(() => {
@@ -1066,17 +1064,8 @@ export function EditorTerminado({
     const [v, e] = JSON.parse(enBorrador) as [ValoresTerminado, EleccionPlancha | null];
     reportar.current?.({ tipo: "terminado", clave: inicial?.clave ?? null, ...v, eleccion: e });
   }, [enBorrador, inicial?.clave]);
-  const { pedirCierre, dialogo } = useCerrarConAviso(sucio, alCerrar, {
-    titulo: inicial ? "¿Descartar los cambios del producto?" : "¿Descartar este producto?",
-    descripcion: inicial
-      ? "El producto se queda como estaba y lo que cambiaste se pierde."
-      : "No se agrega y lo que elegiste o escribiste se pierde.",
-  });
-
   return (
-    <>
-    {dialogo}
-    <Dialog open onOpenChange={(abierto) => !abierto && pedirCierre()}>
+    <Dialog open onOpenChange={(abierto) => !abierto && alCerrar()}>
       <DialogContent
         className="flex h-[94dvh] flex-col gap-0 p-0 sm:max-w-3xl lg:max-w-[min(96vw,1440px)]"
         onKeyDown={(e) => {
@@ -1213,8 +1202,8 @@ export function EditorTerminado({
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             {falta && <p className="text-muted-foreground text-xs">{falta}</p>}
-            <Button type="button" variant="outline" onClick={pedirCierre}>
-              Cancelar
+            <Button type="button" variant="outline" onClick={alCerrar}>
+              Volver
             </Button>
             <Button type="button" onClick={guardar} disabled={!!falta}>
               {inicial ? "Guardar cambios" : "Agregar al pedido"}
@@ -1223,6 +1212,5 @@ export function EditorTerminado({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    </>
   );
 }

@@ -43,7 +43,9 @@ import { useAvisoSalida } from "@/lib/use-aviso-salida";
 import { useBorrador } from "@/lib/use-borrador";
 import { useAdjuntosBorrador } from "@/lib/agente-whatsapp/use-adjuntos-borrador";
 import { resumenDe, type BorradorAbierto, type DatosBorradorPedido } from "@/lib/borradores";
-import type { BorradorCorte } from "@/lib/borradores-editores";
+import { claseEnCurso, type BorradorCorte, type EditorEnCurso } from "@/lib/borradores-editores";
+import { useEditoresPendientes } from "@/lib/use-editores-pendientes";
+import { EditoresPendientes } from "@/components/borradores/editores-pendientes";
 import { ControlesBorradorConversacion, IndicadorBorrador } from "@/components/borradores/lista-borradores";
 import { Input } from "@/components/ui/input";
 import { Campo, Opciones } from "@/components/ui/campo";
@@ -186,13 +188,12 @@ export function NuevoPedidoForm({
     // Si el borrador quedó con un corte a medio armar, el editor vuelve a abrir así.
     previo?.editor?.tipo === "corte" ? { clave: previo.editor.clave, borrador: previo.editor } : null,
   );
-  /** Lo que lleva armado el editor de corte, para el borrador; `null` si no hay nada que perder. */
-  const [corteEnCurso, setCorteEnCurso] = useState<BorradorCorte | null>(
-    previo?.editor?.tipo === "corte" ? previo.editor : null,
+  const { editores: editoresPendientes, actualizar: actualizarEditor } = useEditoresPendientes(
+    previo?.editoresPendientes ?? (previo?.editor ? [previo.editor] : []),
   );
-  const cerrarCorte = () => {
-    setCorte(null);
-    setCorteEnCurso(null);
+  const abrirCorte = (clave: string | null) => {
+    const borrador = editoresPendientes.find((e): e is BorradorCorte => e.tipo === "corte" && e.clave === clave);
+    setCorte({ clave, borrador });
   };
   const [resaltada, setResaltada] = useState<string | null>(null);
   const [errorLineas, setErrorLineas] = useState<string | null>(null);
@@ -323,7 +324,24 @@ export function NuevoPedidoForm({
     cliente: cliente?.nombre,
     enlazadas: previo?.disenosDeLinea,
     retomar: previo?.editor?.tipo === "corte" ? null : previo?.editor,
+    alCambiarBorrador: (clave, datos) => actualizarEditor("terminado", clave, datos),
+    alCompletar: (clave) => actualizarEditor("terminado", clave, null),
+    alVolver: () => { void autoguardado.guardarAhora(); },
   });
+
+  const abrirTerminado = (clave: string | null) => {
+    const borrador = editoresPendientes.find((e) => e.tipo !== "corte" && e.clave === clave);
+    if (borrador && borrador.tipo !== "corte") return terminadosCad.continuar(borrador);
+    return clave ? terminadosCad.editar(clave) : terminadosCad.nuevo();
+  };
+  const continuarEditor = (editor: EditorEnCurso) => {
+    if (editor.tipo === "corte") abrirCorte(editor.clave);
+    else void terminadosCad.continuar(editor);
+  };
+  const eliminarEditor = (editor: EditorEnCurso) => {
+    const clase = claseEnCurso(editor);
+    if (clase) actualizarEditor(clase, editor.clave, null);
+  };
 
   const elegirCliente = (c: ClienteOdoo | null, ct: ContactoOdoo | null = null) => {
     flushSync(() => {
@@ -351,9 +369,11 @@ export function NuevoPedidoForm({
   /* Lo que va completo, para marcar cada sección y decir en la barra qué falta. */
   const problemaLineas = desdeCotizacion
     ? null
-    : !cliente
-      ? "Elige el cliente."
-      : (problemaDeLineas(lineas)?.replace("Agrega al menos un producto.", "Agrega al menos un producto o un corte.") ?? null);
+    : editoresPendientes.length > 0
+      ? "Agrega o elimina los borradores de productos."
+      : !cliente
+        ? "Elige el cliente."
+        : (problemaDeLineas(lineas)?.replace("Agrega al menos un producto.", "Agrega al menos un producto o un corte.") ?? null);
   const trabajoListo = !problemaLineas;
   const problemaEntrega = !ubicacion
     ? "Elige el área que atiende el pedido."
@@ -395,7 +415,6 @@ export function NuevoPedidoForm({
   /* Mientras se llena, los cambios se guardan como borrador;
      solo lo ve quien lo crea. */
   const campos = form.watch();
-  const editorEnCurso = corteEnCurso ?? terminadosCad.enCurso;
   const autoguardado = useBorrador({
     tipo: "pedido",
     enConversacion,
@@ -415,12 +434,11 @@ export function NuevoPedidoForm({
       // Hasta que se adjunte algo, se sigue avisando de los que tenía.
       archivosOmitidos: hayArchivos ? nombresArchivos : (previo?.archivosOmitidos ?? []),
       ...(enConversacion ? { archivosWhatsApp: adjuntos.rutas, archivosOmitidos: [] } : {}),
-      // El corte o el producto terminado que se está armando, si cerrarlo perdería algo.
-      editor: editorEnCurso,
+      editoresPendientes,
     },
     resumen: desdeCotizacion
       ? { cliente: desdeCotizacion.cliente.nombre, productos: desdeCotizacion.lineas.length, total: desdeCotizacion.total }
-      : resumenDe(cliente, lineas, editorEnCurso),
+      : resumenDe(cliente, lineas, editoresPendientes[0]),
     conContenido:
       !!borrador ||
       !!cliente ||
@@ -429,7 +447,7 @@ export function NuevoPedidoForm({
       conObservaciones ||
       Object.values(indicaciones).some((t) => t.trim()) ||
       form.formState.isDirty ||
-      !!editorEnCurso,
+      editoresPendientes.length > 0,
     activo: !registrado,
   });
 
@@ -671,7 +689,7 @@ export function NuevoPedidoForm({
                       type="button"
                       variant="outline"
                       className="h-10 gap-1.5"
-                      onClick={() => setCorte({ clave: null })}
+                      onClick={() => abrirCorte(null)}
                       disabled={catalogo.length === 0}
                       title={catalogo.length === 0 ? "No hay planchas en el catálogo" : undefined}
                     >
@@ -682,7 +700,7 @@ export function NuevoPedidoForm({
                       type="button"
                       variant="outline"
                       className="h-10 gap-1.5"
-                      onClick={() => void terminadosCad.nuevo()}
+                      onClick={() => void abrirTerminado(null)}
                       disabled={terminadosCad.abriendo}
                     >
                       {terminadosCad.abriendo ? <Loader2 className="animate-spin" /> : <Package />}
@@ -690,6 +708,12 @@ export function NuevoPedidoForm({
                     </Button>
                   </>
                 }
+              />
+              <EditoresPendientes
+                editores={editoresPendientes}
+                alContinuar={continuarEditor}
+                alEliminar={eliminarEditor}
+                abriendo={terminadosCad.abriendo}
               />
               <LineasCotizacion
                 lineas={lineas}
@@ -701,10 +725,10 @@ export function NuevoPedidoForm({
                   ponerLineas(quitarLinea(lineas, clave));
                   buscadorProducto.current?.focus();
                 }}
-                alEditarCorte={(clave) => setCorte({ clave })}
+                alEditarCorte={abrirCorte}
                 alCambiarPrecioCorte={(clave, precio) => ponerLineas(ponerPrecioCorte(lineas, clave, precio))}
                 descuentoMaxPct={config.cobro.descuentoMaxPct}
-                alEditarTerminado={(clave) => void terminadosCad.editar(clave)}
+                alEditarTerminado={(clave) => void abrirTerminado(clave)}
                 alTerminar={() => buscadorProducto.current?.focus()}
                 indicaciones={indicaciones}
                 alCambiarIndicaciones={(clave, texto) => setIndicaciones((previas) => ({ ...previas, [clave]: texto }))}
@@ -1329,12 +1353,16 @@ export function NuevoPedidoForm({
           config={config}
           inicial={lineas.filter(esCorte).find((l) => l.clave === corte.clave) ?? null}
           borrador={corte.borrador}
-          alCambiarBorrador={setCorteEnCurso}
-          alCerrar={cerrarCorte}
+          alCambiarBorrador={(borrador) => actualizarEditor("corte", corte.clave, borrador)}
+          alCerrar={() => {
+            setCorte(null);
+            void autoguardado.guardarAhora();
+          }}
           alGuardar={(nuevo) => {
             const { lineas: siguientes, clave } = ponerCorte(lineas, nuevo);
             ponerLineas(siguientes);
-            cerrarCorte();
+            actualizarEditor("corte", corte.clave, null);
+            setCorte(null);
             marcar(clave);
             requestAnimationFrame(() => buscadorProducto.current?.focus());
           }}
