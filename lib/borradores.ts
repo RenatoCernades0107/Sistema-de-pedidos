@@ -2,14 +2,13 @@ import { z } from "zod";
 import type { Canal } from "@/lib/cotizaciones";
 import type { ClienteOdoo, ContactoOdoo } from "@/lib/odoo/tipos";
 import { totalReferencial, type Linea } from "@/lib/lineas-cotizacion";
-import { claseEnCurso, esquemaEditorEnCurso, type ClaseEnCurso, type EditorEnCurso } from "@/lib/borradores-editores";
+import { claseEnCurso, esquemaEditorEnCurso, esquemaEditoresPendientes, type ClaseEnCurso, type EditorEnCurso } from "@/lib/borradores-editores";
 import { MIME_ADJUNTOS } from "@/lib/adjuntos";
 
 /**
  * Borradores de "Nuevo pedido" y "Nueva cotización": el formulario entero, que
- * se guarda solo mientras se llena y se retoma desde la lista. Incluye el
- * editor de corte a medida o de producto terminado que haya quedado abierto a
- * medias (`editor`): al retomar, se vuelve a abrir como estaba.
+ * se guarda solo mientras se llena y se retoma desde la lista. Incluye
+ * los editores de corte a medida y de producto terminado que quedaron a medias.
  *
  * Vencen a las 48 h sin abrirlos ni editarlos (la base renueva el plazo en
  * cada guardado o apertura) y solo los ve quien los creó (RLS).
@@ -44,8 +43,9 @@ export interface DatosBorradorCotizacion {
   notas: string;
   /** El diseño CAD de cada línea de producto terminado, por clave: para volver a abrirlo. */
   disenosDeLinea: Record<string, string>;
-  /** El editor de corte o de producto terminado que quedó abierto a medias. */
+  /** El editor abierto en borradores de versiones anteriores. */
   editor?: EditorEnCurso | null;
+  editoresPendientes?: EditorEnCurso[];
 }
 
 export interface DatosBorradorPedido {
@@ -63,8 +63,9 @@ export interface DatosBorradorPedido {
   archivosOmitidos: string[];
   /** Rutas privadas de los archivos de cada ítem en un borrador de WhatsApp. */
   archivosWhatsApp?: Record<string, ArchivoBorradorPedido[]>;
-  /** El editor de corte o de producto terminado que quedó abierto a medias. */
+  /** El editor abierto en borradores de versiones anteriores. */
   editor?: EditorEnCurso | null;
+  editoresPendientes?: EditorEnCurso[];
 }
 
 const esquemaArchivoBorrador = z.object({
@@ -148,6 +149,7 @@ export const esquemaDatosCotizacion = z.object({
   notas: z.string().max(2000),
   disenosDeLinea: esquemaClaves,
   editor: esquemaEditorEnCurso.nullish(),
+  editoresPendientes: esquemaEditoresPendientes.optional(),
 });
 
 export const esquemaDatosPedido = z.object({
@@ -162,6 +164,7 @@ export const esquemaDatosPedido = z.object({
   archivosOmitidos: z.array(z.string().max(300)).max(200),
   archivosWhatsApp: z.record(z.string().max(100), z.array(esquemaArchivoBorrador).max(200)).optional(),
   editor: esquemaEditorEnCurso.nullish(),
+  editoresPendientes: esquemaEditoresPendientes.optional(),
 });
 
 const texto = (max: number) => z.string().max(max);

@@ -148,6 +148,8 @@ async function idsConMensajes(ids: string[]): Promise<Set<string>> {
 /** Pasado este tiempo, un borrador sin tocar se borra al crear otro. */
 const VIDA_BORRADOR_MS = 24 * 60 * 60 * 1000;
 
+export const NOMBRE_BORRADOR_TERMINADO = "Producto terminado";
+
 /**
  * Un diseño nuevo para `usuarioId`. Si ya tiene un borrador sin tocar (sin
  * versión ni conversación) se reutiliza ese en vez de crear otro, así entrar y
@@ -158,9 +160,10 @@ export async function crearOReusarBorrador(usuarioId: string): Promise<{ id: str
   const supabase = await clienteServidor();
   const { data: candidatos, error } = await supabase
     .from("cad_disenos")
-    .select("id, nombre, creado_en")
+    .select("id, creado_en")
     .eq("creado_por", usuarioId)
     .eq("version_actual", 0)
+    .eq("nombre", NOMBRE_POR_DEFECTO)
     // Los de un proyecto no se reutilizan: pertenecen a su proyecto.
     .is("proyecto_id", null)
     .is("conversacion_id", null)
@@ -180,8 +183,13 @@ export async function crearOReusarBorrador(usuarioId: string): Promise<{ id: str
 
   if (reciente) return { id: reciente.id };
 
-  const { data, error: errorCrear } = await supabase.from("cad_disenos").insert({}).select("id").single();
-  if (errorCrear) throw new Error(mensajeDeError(errorCrear));
+  return crearDisenoSuelto();
+}
+
+export async function crearDisenoSuelto(nombre?: string): Promise<{ id: string }> {
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase.from("cad_disenos").insert(nombre ? { nombre } : {}).select("id").single();
+  if (error) throw new Error(mensajeDeError(error));
   return { id: data.id };
 }
 
@@ -209,19 +217,18 @@ export async function crearDisenoEnProyecto(proyectoId: string, nombre?: string)
 }
 
 /**
- * Pone `nombre` solo si el diseño sigue con el nombre por defecto/**
  * Pone `nombre` solo si el diseño sigue con el nombre por defecto: así no se
  * pisa uno que la persona ya cambió a mano. Devuelve si lo cambió.
  */
 export async function renombrarSiPorDefecto(disenoId: string, nombre: string): Promise<boolean> {
   const limpio = nombre.trim().slice(0, 120);
-  if (!limpio || limpio === NOMBRE_POR_DEFECTO) return false;
+  if (!limpio || limpio === NOMBRE_POR_DEFECTO || limpio === NOMBRE_BORRADOR_TERMINADO) return false;
   const supabase = await clienteServidor();
   const { data, error } = await supabase
     .from("cad_disenos")
     .update({ nombre: limpio })
     .eq("id", disenoId)
-    .eq("nombre", NOMBRE_POR_DEFECTO)
+    .in("nombre", [NOMBRE_POR_DEFECTO, NOMBRE_BORRADOR_TERMINADO])
     .select("id");
   if (error) throw new Error(mensajeDeError(error));
   return (data?.length ?? 0) > 0;

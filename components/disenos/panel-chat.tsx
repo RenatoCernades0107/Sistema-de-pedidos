@@ -18,7 +18,7 @@
  * así que ese turno también se quita de la pantalla y se puede reintentar.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Box, Frame, HelpCircle, Layers, Sparkles, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cargarMensajes } from "@/app/(app)/disenos/acciones";
@@ -46,6 +46,11 @@ const SUGERENCIAS: { texto: string; icono: LucideIcon }[] = [
   { texto: "¿Qué productos puedes diseñar?", icono: HelpCircle },
 ];
 
+export interface BorradorChatDiseno {
+  mensaje: string;
+  setMensaje: Dispatch<SetStateAction<string>>;
+}
+
 export function PanelChat(props: {
   personalizado?: boolean;
   disenoId: string;
@@ -53,6 +58,7 @@ export function PanelChat(props: {
   onAbrirAdjunto?: AbrirAdjunto;
   /** El servidor le puso nombre al diseño tras el primer mensaje. */
   onNombre?: (nombre: string) => void;
+  borrador?: BorradorChatDiseno;
 }) {
   const { disenoId } = props;
   const onNombreRef = useRef(props.onNombre);
@@ -74,7 +80,9 @@ export function PanelChat(props: {
     mostrarMaterialRef.current = mostrarMaterial;
   }, [mostrarMaterial]);
 
-  const [texto, setTexto] = useState("");
+  const [textoLocal, setTextoLocal] = useState("");
+  const texto = props.borrador?.mensaje ?? textoLocal;
+  const setTexto = props.borrador?.setMensaje ?? setTextoLocal;
   /** Los archivos elegidos para el próximo mensaje. */
   const [adjuntos, setAdjuntos] = useState<AdjuntoLocal[]>([]);
   const [subiendo, setSubiendo] = useState(false);
@@ -132,7 +140,7 @@ export function PanelChat(props: {
     requestAnimationFrame(() => {
       if (cursor !== null && el) el.setSelectionRange(cursor, cursor);
     });
-  }, [carasReferidas]);
+  }, [carasReferidas, setTexto]);
 
   /** Lo que se escribe. Borrar un `@caraN` a mano quita esa cara. */
   const alEscribir = (nuevo: string) => {

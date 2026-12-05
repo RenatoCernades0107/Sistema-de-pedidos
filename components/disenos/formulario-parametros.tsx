@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Slider } from "@base-ui/react/slider";
 import { Switch } from "@base-ui/react/switch";
 import { RotateCcw } from "lucide-react";
@@ -67,7 +67,15 @@ function leer(c: CampoEsquema, crudo: string | boolean): { valor?: ValorParametr
  * cambio regenera el diseño tras una pausa, y la validación de verdad la hace
  * el motor, que devuelve sus errores por campo.
  */
-export function FormularioParametros({ plantilla }: { plantilla: PlantillaCad }) {
+export function FormularioParametros({
+  plantilla,
+  borradorInicial,
+  alEscribir,
+}: {
+  plantilla: PlantillaCad;
+  borradorInicial?: Borrador;
+  alEscribir?: (valores: Borrador) => void;
+}) {
   const { parametros, aplicar, erroresCampo } = useDiseno();
   const campos = useMemo(() => camposDe(plantilla.esquema), [plantilla.esquema]);
   // El envío sale de un temporizador: lee los parámetros vigentes, no los de cuando se tecleó.
@@ -76,7 +84,8 @@ export function FormularioParametros({ plantilla }: { plantilla: PlantillaCad })
     vigentes.current = parametros;
   }, [parametros]);
 
-  const [borrador, setBorrador] = useState<Borrador>(() => aBorrador(campos, parametros));
+  const [borrador, setBorrador] = useState<Borrador>(() => ({ ...aBorrador(campos, parametros), ...borradorInicial }));
+  const [porRetomar, setPorRetomar] = useState(borradorInicial ? borrador : null);
   /** Hay un cambio escrito que todavía no se ha mandado al motor. */
   const [pendiente, setPendiente] = useState(false);
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,7 +106,7 @@ export function FormularioParametros({ plantilla }: { plantilla: PlantillaCad })
         mezcla[c.clave] = nuevo[c.clave];
         cambia = true;
       }
-      if (cambia) setBorrador(mezcla);
+      if (cambia && !porRetomar) setBorrador(mezcla);
     }
   }
 
@@ -117,7 +126,7 @@ export function FormularioParametros({ plantilla }: { plantilla: PlantillaCad })
     return e;
   }, [campos, borrador]);
 
-  function enviar(b: Borrador) {
+  const enviar = useCallback((b: Borrador) => {
     const valores: ParametrosCad = {};
     for (const c of campos) {
       const { valor, error } = leer(c, b[c.clave]);
@@ -125,13 +134,27 @@ export function FormularioParametros({ plantilla }: { plantilla: PlantillaCad })
       if (error || valor === undefined) return;
       valores[c.clave] = valor;
     }
+    if (Object.entries(valores).every(([clave, valor]) => vigentes.current[clave] === valor)) return;
     // Los espesores elegidos copia por copia no están en el formulario: se conservan.
     void aplicar(plantilla.codigo, conservarEspesores(valores, vigentes.current));
-  }
+  }, [campos, aplicar, plantilla.codigo]);
+
+  useEffect(() => {
+    if (!porRetomar) return;
+    const t = setTimeout(() => {
+      temporizador.current = null;
+      setPorRetomar(null);
+      enviar(porRetomar);
+    }, ESPERA_MS);
+    temporizador.current = t;
+    return () => clearTimeout(t);
+  }, [enviar, porRetomar]);
 
   function cambiar(clave: string, valor: string | boolean, inmediato = false) {
     const siguiente = { ...borrador, [clave]: valor };
+    setPorRetomar(null);
     setBorrador(siguiente);
+    alEscribir?.(siguiente);
     setPendiente(true);
     if (temporizador.current) clearTimeout(temporizador.current);
     temporizador.current = setTimeout(
@@ -147,8 +170,11 @@ export function FormularioParametros({ plantilla }: { plantilla: PlantillaCad })
   function restablecer() {
     if (temporizador.current) clearTimeout(temporizador.current);
     temporizador.current = null;
+    setPorRetomar(null);
     const porDefecto = valoresPorDefecto(plantilla.esquema);
-    setBorrador(aBorrador(campos, porDefecto));
+    const siguiente = aBorrador(campos, porDefecto);
+    setBorrador(siguiente);
+    alEscribir?.(siguiente);
     setPendiente(false);
     void aplicar(plantilla.codigo, porDefecto);
   }

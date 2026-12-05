@@ -283,6 +283,7 @@ export function DisenoProvider({
   costos = null,
   unidades: unidadesIniciales = 1,
   versionInicial = 0,
+  guardarAlAbrir = false,
   usuario = null,
   children,
 }: {
@@ -301,6 +302,8 @@ export function DisenoProvider({
   unidades?: number;
   /** La versión vigente al abrir: para notar si alguien más guarda mientras se edita. */
   versionInicial?: number;
+  /** Retoma una generación pendiente de un borrador de producto terminado. */
+  guardarAlAbrir?: boolean;
   usuario?: UsuarioDiseno | null;
   children: ReactNode;
 }) {
@@ -535,10 +538,10 @@ export function DisenoProvider({
   const arranque = useRef(inicial);
   useEffect(() => {
     const { plantilla: p, parametros: ps } = arranque.current;
-    if (p !== null) void aplicar(p, ps, { guardar: false });
+    if (p !== null) void aplicar(p, ps, { guardar: guardarAlAbrir });
     // Al desmontar, la respuesta que llegue ya no es de nadie.
     return cancelar;
-  }, [aplicar, cancelar]);
+  }, [aplicar, cancelar, guardarAlAbrir]);
 
   const elegirMaterial = useCallback<EstadoDiseno["elegirMaterial"]>(
     async (nuevo) => {

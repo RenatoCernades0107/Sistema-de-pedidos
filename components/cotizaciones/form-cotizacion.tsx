@@ -39,7 +39,9 @@ import { Campo, Opciones } from "@/components/ui/campo";
 import { Seccion } from "@/components/ui/seccion";
 import { useBorrador } from "@/lib/use-borrador";
 import { resumenDe, type BorradorAbierto, type DatosBorradorCotizacion } from "@/lib/borradores";
-import type { BorradorCorte } from "@/lib/borradores-editores";
+import { claseEnCurso, type BorradorCorte, type EditorEnCurso } from "@/lib/borradores-editores";
+import { useEditoresPendientes } from "@/lib/use-editores-pendientes";
+import { EditoresPendientes } from "@/components/borradores/editores-pendientes";
 import { ControlesBorradorConversacion, IndicadorBorrador } from "@/components/borradores/lista-borradores";
 import { Textarea } from "@/components/ui/textarea";
 import { BuscadorCliente } from "./buscador-cliente";
@@ -93,6 +95,7 @@ export function FormCotizacion({
    */
   edicion?: {
     id: string;
+    usuarioId: string;
     referencia: string;
     version: number;
     canal: Canal;
@@ -119,13 +122,13 @@ export function FormCotizacion({
     // Si el borrador quedó con un corte a medio armar, el editor vuelve a abrir así.
     previo?.editor?.tipo === "corte" ? { clave: previo.editor.clave, borrador: previo.editor } : null,
   );
-  /** Lo que lleva armado el editor de corte, para el borrador; `null` si no hay nada que perder. */
-  const [corteEnCurso, setCorteEnCurso] = useState<BorradorCorte | null>(
-    previo?.editor?.tipo === "corte" ? previo.editor : null,
+  const { editores: editoresPendientes, actualizar: actualizarEditor } = useEditoresPendientes(
+    previo?.editoresPendientes ?? (previo?.editor ? [previo.editor] : []),
+    edicion ? `plexi:editores-cotizacion:${edicion.usuarioId}:${edicion.id}` : undefined,
   );
-  const cerrarCorte = () => {
-    setCorte(null);
-    setCorteEnCurso(null);
+  const abrirCorte = (clave: string | null) => {
+    const borrador = editoresPendientes.find((e): e is BorradorCorte => e.tipo === "corte" && e.clave === clave);
+    setCorte({ clave, borrador });
   };
   const [notas, setNotas] = useState(edicion?.notas ?? previo?.notas ?? "");
   const [resaltada, setResaltada] = useState<string | null>(null);
@@ -164,7 +167,24 @@ export function FormCotizacion({
       ...(arranque && lineaInicial ? { [arranque.clave]: lineaInicial.disenoId } : {}),
     },
     retomar: previo?.editor?.tipo === "corte" ? null : previo?.editor,
+    alCambiarBorrador: (clave, datos) => actualizarEditor("terminado", clave, datos),
+    alCompletar: (clave) => actualizarEditor("terminado", clave, null),
+    alVolver: () => { void autoguardado.guardarAhora(); },
   });
+
+  const abrirTerminado = (clave: string | null) => {
+    const borrador = editoresPendientes.find((e) => e.tipo !== "corte" && e.clave === clave);
+    if (borrador && borrador.tipo !== "corte") return terminadosCad.continuar(borrador);
+    return clave ? terminadosCad.editar(clave) : terminadosCad.nuevo();
+  };
+  const continuarEditor = (editor: EditorEnCurso) => {
+    if (editor.tipo === "corte") abrirCorte(editor.clave);
+    else void terminadosCad.continuar(editor);
+  };
+  const eliminarEditor = (editor: EditorEnCurso) => {
+    const clase = claseEnCurso(editor);
+    if (clase) actualizarEditor(clase, editor.clave, null);
+  };
 
   const elegirCliente = (c: ClienteOdoo | null, ct: ContactoOdoo | null = null) => {
     flushSync(() => {
@@ -198,9 +218,10 @@ export function FormCotizacion({
   const total = totalReferencial(lineas) + conservadas.reduce((suma, l) => suma + l.importe, 0);
   // Una cotización con solo cortes o terminados conservados no está vacía.
   const problemaLineas = conservadas.length > 0 && lineas.length === 0 ? null : problemaDeLineas(lineas);
-  const problema = !cliente ? "Elige el cliente." : problemaLineas;
+  const problema = editoresPendientes.length > 0
+    ? "Agrega o elimina los borradores de productos."
+    : !cliente ? "Elige el cliente." : problemaLineas;
 
-  const editorEnCurso = corteEnCurso ?? terminadosCad.enCurso;
   // Mientras se llena, todo queda guardado como borrador (solo lo ve quien lo crea).
   const autoguardado = useBorrador({
     tipo: "cotizacion",
@@ -217,12 +238,11 @@ export function FormCotizacion({
       disenosDeLinea: Object.fromEntries(
         Object.entries(terminadosCad.disenosDeLinea).filter(([clave]) => lineas.some((l) => l.clave === clave)),
       ),
-      // El corte o el producto terminado que se está armando, si cerrarlo perdería algo.
-      editor: editorEnCurso,
+      editoresPendientes,
     },
-    resumen: resumenDe(cliente, lineas, editorEnCurso),
+    resumen: resumenDe(cliente, lineas, editoresPendientes[0]),
     conContenido: !!borrador || !!cliente || (enConversacion && canal !== "whatsapp") === true ||
-      lineas.length > 0 || notas.trim() !== "" || !!editorEnCurso,
+      lineas.length > 0 || notas.trim() !== "" || editoresPendientes.length > 0,
     // Editar una cotización no es llenar una nueva: no hay borrador que guardar.
     activo: !creada && !edicion,
   });
@@ -364,7 +384,7 @@ export function FormCotizacion({
                   type="button"
                   variant="outline"
                   className="h-10 gap-1.5"
-                  onClick={() => setCorte({ clave: null })}
+                  onClick={() => abrirCorte(null)}
                   disabled={catalogo.length === 0}
                   title={catalogo.length === 0 ? "No hay planchas en el catálogo" : undefined}
                 >
@@ -375,7 +395,7 @@ export function FormCotizacion({
                   type="button"
                   variant="outline"
                   className="h-10 gap-1.5"
-                  onClick={() => void terminadosCad.nuevo()}
+                  onClick={() => void abrirTerminado(null)}
                   disabled={terminadosCad.abriendo}
                 >
                   {terminadosCad.abriendo ? <Loader2 className="animate-spin" /> : <Package />}
@@ -383,6 +403,12 @@ export function FormCotizacion({
                 </Button>
               </>
             }
+          />
+          <EditoresPendientes
+            editores={editoresPendientes}
+            alContinuar={continuarEditor}
+            alEliminar={eliminarEditor}
+            abriendo={terminadosCad.abriendo}
           />
           <LineasCotizacion
             lineas={lineas}
@@ -394,10 +420,10 @@ export function FormCotizacion({
               setLineas((ls) => quitarLinea(ls, clave));
               buscadorProducto.current?.focus();
             }}
-            alEditarCorte={(clave) => setCorte({ clave })}
+            alEditarCorte={abrirCorte}
             alCambiarPrecioCorte={(clave, precio) => setLineas((ls) => ponerPrecioCorte(ls, clave, precio))}
             descuentoMaxPct={config.cobro.descuentoMaxPct}
-            alEditarTerminado={(clave) => void terminadosCad.editar(clave)}
+            alEditarTerminado={(clave) => void abrirTerminado(clave)}
             alTerminar={() => buscadorProducto.current?.focus()}
           />
           {conservadas.length > 0 && (
@@ -460,12 +486,16 @@ export function FormCotizacion({
           config={config}
           inicial={lineas.filter(esCorte).find((l) => l.clave === corte.clave) ?? null}
           borrador={corte.borrador}
-          alCambiarBorrador={setCorteEnCurso}
-          alCerrar={cerrarCorte}
+          alCambiarBorrador={(borrador) => actualizarEditor("corte", corte.clave, borrador)}
+          alCerrar={() => {
+            setCorte(null);
+            void autoguardado.guardarAhora();
+          }}
           alGuardar={(nuevo) => {
             const { lineas: siguientes, clave } = ponerCorte(lineas, nuevo);
             setLineas(siguientes);
-            cerrarCorte();
+            actualizarEditor("corte", corte.clave, null);
+            setCorte(null);
             marcar(clave);
             // De vuelta al buscador: lo siguiente es otro producto o crear.
             requestAnimationFrame(() => buscadorProducto.current?.focus());

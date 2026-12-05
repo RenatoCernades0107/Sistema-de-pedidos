@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { abrirDiseno, crearDiseno } from "@/app/(app)/disenos/acciones";
+import { abrirDiseno, crearDisenoTerminado, eliminarDiseno } from "@/app/(app)/disenos/acciones";
 import { esTerminado, ponerTerminado, type Linea } from "@/lib/lineas-cotizacion";
 import type { GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { ConfigCortes } from "@/lib/cortes/config";
@@ -20,8 +20,7 @@ import { EditorTerminado } from "./editor-terminado";
  * `alPoner` recibe las líneas con el terminado ya puesto y la clave de su línea:
  * el formulario las guarda, la resalta y lleva el foco a donde siga.
  *
- * `enCurso` es el editor abierto a medias, para el borrador del formulario; con
- * `retomar` (lo que quedó en el borrador) el editor vuelve a abrirse así.
+ * Los cambios del editor se reportan al borrador del formulario.
  */
 export function useTerminadosCad({
   lineas,
@@ -33,6 +32,9 @@ export function useTerminadosCad({
   cliente,
   enlazadas = {},
   retomar = null,
+  alCambiarBorrador,
+  alCompletar,
+  alVolver,
 }: {
   lineas: Linea[];
   alPoner: (siguientes: Linea[], clave: string) => void;
@@ -45,6 +47,9 @@ export function useTerminadosCad({
   enlazadas?: Record<string, string>;
   /** El editor que quedó abierto a medias en el borrador que se retoma. */
   retomar?: BorradorTerminado | BorradorDiseno | null;
+  alCambiarBorrador: (clave: string | null, borrador: BorradorTerminado | BorradorDiseno | null) => void;
+  alCompletar: (clave: string | null) => void;
+  alVolver: () => void;
 }) {
   /** Un terminado sin diseño: se edita en el formulario de siempre. */
   const [terminado, setTerminado] = useState<{ clave: string | null; borrador?: BorradorTerminado } | null>(() =>
@@ -58,9 +63,7 @@ export function useTerminadosCad({
     clave: string | null;
     retomado?: BorradorDiseno;
   } | null>(null);
-  const [abriendo, setAbriendo] = useState(false);
-  /** Lo que lleva armado el editor abierto; `null` si no hay nada que perder. */
-  const [enCurso, setEnCurso] = useState<BorradorTerminado | BorradorDiseno | null>(retomar);
+  const [abriendo, setAbriendo] = useState(retomar?.tipo === "diseno");
 
   // Un diseño que quedó a medias: se vuelve a abrir (el diseño ya está guardado en `disenos`).
   const porRetomar = useRef(retomar?.tipo === "diseno" ? retomar : null);
@@ -72,17 +75,15 @@ export function useTerminadosCad({
       .then((inicial) => setDisenando({ disenoId: r.disenoId, nuevo: r.nuevo, inicial, clave: r.clave, retomado: r }))
       .catch(() => {
         toast.error("No se pudo volver a abrir el producto terminado que quedó a medias.");
-        setEnCurso(null);
-      });
+      })
+      .finally(() => setAbriendo(false));
   }, []);
 
   const cerrarTerminado = () => {
     setTerminado(null);
-    setEnCurso(null);
   };
   const cerrarDiseno = () => {
     setDisenando(null);
-    setEnCurso(null);
   };
   /** El diseño de cada línea de terminado, por su clave: para volver a abrirlo al editar. */
   const [disenosDeLinea, setDisenosDeLinea] = useState<Record<string, string>>(enlazadas);
@@ -91,10 +92,28 @@ export function useTerminadosCad({
     if (abriendo) return;
     setAbriendo(true);
     try {
-      const { id } = await crearDiseno();
+      const { id } = await crearDisenoTerminado();
       setDisenando({ disenoId: id, nuevo: true, inicial: null, clave: null });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo empezar el diseño.");
+    } finally {
+      setAbriendo(false);
+    }
+  };
+
+  const continuar = async (borrador: BorradorTerminado | BorradorDiseno) => {
+    if (abriendo) return;
+    if (borrador.tipo === "terminado") {
+      setTerminado({ clave: borrador.clave, borrador });
+      return;
+    }
+    const { disenoId, nuevo, clave } = borrador;
+    setAbriendo(true);
+    try {
+      const inicial = await abrirDiseno(disenoId);
+      setDisenando({ disenoId, nuevo, inicial, clave, retomado: borrador });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo retomar el diseño.");
     } finally {
       setAbriendo(false);
     }
@@ -128,12 +147,19 @@ export function useTerminadosCad({
           linea={lineas.filter(esTerminado).find((l) => l.clave === disenando.clave) ?? null}
           cliente={cliente}
           retomado={disenando.retomado}
-          alCambiarBorrador={setEnCurso}
-          alCerrar={cerrarDiseno}
+          alCambiarBorrador={(borrador) => alCambiarBorrador(disenando.clave, borrador)}
+          alCerrar={(conBorrador) => {
+            if (!conBorrador && disenando.nuevo && !disenando.retomado) {
+              void eliminarDiseno(disenando.disenoId).catch(() => {});
+            }
+            cerrarDiseno();
+            alVolver();
+          }}
           alAgregar={(t) => {
             const { lineas: siguientes, clave } = ponerTerminado(lineas, t);
             const { disenoId } = disenando;
             setDisenosDeLinea((d) => ({ ...d, [clave]: disenoId }));
+            alCompletar(disenando.clave);
             cerrarDiseno();
             alPoner(siguientes, clave);
           }}
@@ -147,10 +173,14 @@ export function useTerminadosCad({
           configCortes={config}
           inicial={lineas.filter(esTerminado).find((l) => l.clave === terminado.clave) ?? null}
           borrador={terminado.borrador}
-          alCambiarBorrador={setEnCurso}
-          alCerrar={cerrarTerminado}
+          alCambiarBorrador={(borrador) => alCambiarBorrador(terminado.clave, borrador)}
+          alCerrar={() => {
+            cerrarTerminado();
+            alVolver();
+          }}
           alGuardar={(t) => {
             const { lineas: siguientes, clave } = ponerTerminado(lineas, t);
+            alCompletar(terminado.clave);
             cerrarTerminado();
             alPoner(siguientes, clave);
           }}
@@ -159,5 +189,5 @@ export function useTerminadosCad({
     </>
   );
 
-  return { nuevo, editar, abriendo, editores, disenosDeLinea, enCurso };
+  return { nuevo, editar, continuar, abriendo, editores, disenosDeLinea };
 }

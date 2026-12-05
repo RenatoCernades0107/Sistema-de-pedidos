@@ -5,15 +5,14 @@ import { esquemaFijas } from "./cortes/guardado";
 import { filaDePieza, type FilaPieza } from "./cortes/filas-piezas";
 import type { LugarCorte } from "./cortes/guardado";
 import type { Accesorio } from "./terminados/calcular";
+import type { ParametrosCad } from "./cad/tipos";
 
 /**
  * El editor de corte a medida o de producto terminado que quedó abierto a
  * medias dentro de "Nuevo pedido" o "Nueva cotización".
  *
- * Viaja dentro del borrador del formulario (`datos.editor`): al retomarlo, el
- * formulario vuelve a abrir el editor tal como quedó. Se guarda solo mientras
- * cerrarlo pediría confirmación (hay algo elegido o escrito); al agregar el
- * corte o el producto, o al descartarlo, deja de estar.
+ * Viaja dentro del borrador del formulario, aunque el editor esté cerrado.
+ * Al agregar, actualizar o eliminar la línea pendiente, se quita el borrador.
  *
  * Es lo de pantalla, sin validar: al agregar la línea, el editor calcula todo
  * de nuevo y el servidor lo vuelve a validar al crear.
@@ -68,12 +67,21 @@ export interface BorradorTerminado {
 export interface BorradorDiseno {
   tipo: "diseno";
   disenoId: string;
-  /** Si el diseño se creó al abrir el diseñador: al descartarlo, se borra. */
+  /** Si el diseño se creó para esta línea, se le pone nombre al agregarla. */
   nuevo: boolean;
   clave: string | null;
   productoCodigo: string | null;
   cantidad: string;
   precio: string;
+  modo?: "catalogo" | "chat" | "plantilla";
+  mensaje?: string;
+  modelo?: { plantilla: string; parametros: ParametrosCad };
+  campos?: BorradorCamposCad;
+}
+
+export interface BorradorCamposCad {
+  plantilla: string;
+  valores: Record<string, string | boolean>;
 }
 
 export type EditorEnCurso = BorradorCorte | BorradorTerminado | BorradorDiseno;
@@ -160,9 +168,20 @@ const esquemaDiseno = z.object({
   productoCodigo: codigo,
   cantidad: texto(40),
   precio: texto(40),
+  modo: z.enum(["catalogo", "chat", "plantilla"]).optional(),
+  mensaje: z.string().optional(),
+  modelo: z.object({
+    plantilla: texto(80),
+    parametros: z.record(texto(80), z.union([z.number(), z.boolean(), z.string()])),
+  }).optional(),
+  campos: z.object({
+    plantilla: texto(80),
+    valores: z.record(texto(80), z.union([z.string(), z.boolean()])),
+  }).optional(),
 }) satisfies z.ZodType<BorradorDiseno>;
 
 export const esquemaEditorEnCurso = z.discriminatedUnion("tipo", [esquemaCorte, esquemaTerminado, esquemaDiseno]);
+export const esquemaEditoresPendientes = z.array(esquemaEditorEnCurso).max(502);
 
 /* ── Lo que se ve en la lista ────────────────────────────────────────────── */
 
@@ -171,6 +190,19 @@ export type ClaseEnCurso = "corte" | "terminado";
 /** Qué quedó a medio armar, para la lista de borradores. */
 export const claseEnCurso = (e: EditorEnCurso | null | undefined): ClaseEnCurso | undefined =>
   !e ? undefined : e.tipo === "corte" ? "corte" : "terminado";
+
+export function actualizarEditor(
+  editores: EditorEnCurso[],
+  clase: ClaseEnCurso,
+  clave: string | null,
+  borrador: EditorEnCurso | null,
+): EditorEnCurso[] {
+  const indice = editores.findIndex((editor) => claseEnCurso(editor) === clase && editor.clave === clave);
+  if (!borrador) return indice === -1 ? editores : editores.filter((_, i) => i !== indice);
+  const guardado = { ...borrador, clave };
+  if (indice === -1) return [...editores, guardado];
+  return editores.map((editor, i) => i === indice ? guardado : editor);
+}
 
 export const TEXTO_EN_CURSO: Record<ClaseEnCurso, string> = {
   corte: "un corte a medio armar",
@@ -224,7 +256,7 @@ export function estadoInicialCorte(
 
 /**
  * ¿El corte en pantalla difiere de cómo abrió el editor (la línea o vacío)?
- * Es lo que hace que cerrar pida confirmación y lo que se guarda en el borrador.
+ * Si difiere, se guarda como borrador.
  */
 export function corteCambiado(
   actual: Omit<BorradorCorte, "tipo" | "clave">,
@@ -237,6 +269,13 @@ export function corteCambiado(
     JSON.stringify(actual.eleccion) !== JSON.stringify(alAbrir.eleccion) ||
     JSON.stringify(actual.permitidos) !== JSON.stringify(alAbrir.permitidos) ||
     JSON.stringify(actual.fijas ?? null) !== JSON.stringify(alAbrir.fijas ?? null) ||
-    JSON.stringify(filasEscritas(actual.filas)) !== JSON.stringify(filasEscritas(alAbrir.filas))
+    JSON.stringify(filasConConfiguracion(actual.filas)) !== JSON.stringify(filasConConfiguracion(alAbrir.filas))
+  );
+}
+
+function filasConConfiguracion(filas: FilaPiezaBorrador[]) {
+  return filas.filter((f) =>
+    f.ancho || f.alto || f.cantidad || f.dibujo || (f.figura && f.figura !== "rectangulo") ||
+    f.perforar || f.radio || f.diametroOrificio || f.margenOrificio || (f.unidad && f.unidad !== "cm"),
   );
 }

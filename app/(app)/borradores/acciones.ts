@@ -7,6 +7,7 @@
  */
 
 import { ROLES } from "@/lib/dominio";
+import { refresh } from "next/cache";
 import { exigirCotizaciones, exigirCrearPedido, exigirSesion } from "@/lib/sesion";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { mensajeDeError } from "@/lib/errores";
@@ -50,6 +51,7 @@ export async function guardarBorrador(entrada: unknown): Promise<ResultadoBorrad
 
   const { data, error } = await supabase.from("borradores").insert({ ...fila, tipo }).select("id").single();
   if (error) return { ok: false, error: mensajeDeError(error) };
+  if ("editoresPendientes" in datos) refresh();
   return { ok: true, id: data.id };
 }
 

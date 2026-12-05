@@ -51,10 +51,11 @@ export function useBorrador({
   /** Lo que falta guardar: lo pide el desmontaje si el temporizador no llegó. */
   const pendiente = useRef<(() => Promise<void>) | null>(null);
   const enVuelo = useRef<Promise<void> | null>(null);
+  const montado = useRef(false);
   /** Ya se creó/registró o se descartó: nada más se guarda. */
   const apagado = useRef(false);
 
-  const hayCambios = activo && conContenido && json !== guardadoJson;
+  const hayCambios = activo && (conContenido || guardadoJson !== null || estado === "guardando") && json !== guardadoJson;
 
   useEffect(() => {
     if (!hayCambios) {
@@ -64,8 +65,9 @@ export function useBorrador({
     const enviar = async () => {
       if (pendiente.current === enviar) pendiente.current = null;
       // De a uno: si hay otro en vuelo, este espera y sale con el id que dejó.
-      if (enVuelo.current) await enVuelo.current;
+      while (enVuelo.current) await enVuelo.current;
       if (apagado.current || guardado.current === json) return;
+      const ruta = window.location.pathname;
       const tarea = (async () => {
         setEstado("guardando");
         try {
@@ -78,7 +80,7 @@ export function useBorrador({
           guardado.current = json;
           setGuardadoJson(json);
           setEstado("guardado");
-          if (nuevo && !enConversacion) {
+          if (nuevo && !enConversacion && montado.current && ruta === window.location.pathname) {
             const url = new URL(window.location.href);
             url.searchParams.set("borrador", r.id);
             window.history.replaceState(window.history.state, "", url);
@@ -101,8 +103,12 @@ export function useBorrador({
 
   // Al salir por la app: lo que quedó pendiente se guarda ya.
   useEffect(
-    () => () => {
-      void pendiente.current?.();
+    () => {
+      montado.current = true;
+      return () => {
+        montado.current = false;
+        void pendiente.current?.();
+      };
     },
     [],
   );

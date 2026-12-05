@@ -87,6 +87,7 @@ export default async function Page({ params }: PageProps<"/cotizaciones/[id]/edi
       key={c.id}
       edicion={{
         id: c.id,
+        usuarioId: perfil.id,
         referencia: referenciaDe(c),
         version: c.version,
         canal: c.canal,

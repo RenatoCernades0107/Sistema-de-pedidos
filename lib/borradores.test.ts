@@ -12,6 +12,7 @@ import {
 } from "./borradores";
 import { compraTieneContenido, resumenDeCompra } from "./borradores-compra";
 import {
+  actualizarEditor,
   corteCambiado,
   estadoInicialCorte,
   type BorradorCorte,
@@ -271,6 +272,31 @@ describe("editor de corte o de producto terminado a medio armar", () => {
     expect(leerDatos("cotizacion", { ...cotizacion, editor: null })).toEqual({ ...cotizacion, editor: null });
   });
 
+  it("guarda varios subformularios y restaura lo que se escribió en el diseño", () => {
+    const editoresPendientes = [
+      corteEnCurso,
+      terminadoEnCurso,
+      {
+        ...disenoEnCurso,
+        modo: "plantilla",
+        modelo: { plantilla: "caja", parametros: { ancho: 150, tapa: true } },
+        campos: { plantilla: "caja", valores: { ancho: "15,", tapa: true } },
+        mensaje: "Caja a medida",
+      },
+    ];
+    const d = { ...cotizacion, editoresPendientes };
+    expect(leerDatos("cotizacion", JSON.parse(JSON.stringify(d)))).toEqual(d);
+  });
+
+  it("modificar o eliminar un subformulario conserva los otros", () => {
+    const editado = actualizarEditor([corteEnCurso, disenoEnCurso, terminadoEnCurso], "corte", null, {
+      ...corteEnCurso,
+      filas: [{ ancho: "25", alto: "", cantidad: "" }],
+    });
+    expect(editado[0]).toMatchObject({ filas: [{ ancho: "25", alto: "", cantidad: "" }] });
+    expect(actualizarEditor(editado, "terminado", null, null)).toEqual([editado[0], terminadoEnCurso]);
+  });
+
   it("rechaza un editor con otra forma", () => {
     expect(leerDatos("cotizacion", { ...cotizacion, editor: { ...corteEnCurso, modalidad: "agua" } })).toBeNull();
     expect(leerDatos("cotizacion", { ...cotizacion, editor: { ...disenoEnCurso, disenoId: "x" } })).toBeNull();
@@ -323,6 +349,7 @@ describe("editor de corte o de producto terminado a medio armar", () => {
     expect(corteCambiado({ ...vacio, filas: [...vacio.filas, { ancho: "", alto: "", cantidad: "" }], ignorarStock: true }, vacio)).toBe(false);
     expect(corteCambiado({ ...vacio, grupoId: "g" }, vacio)).toBe(true);
     expect(corteCambiado({ ...vacio, filas: [{ ancho: "5", alto: "", cantidad: "" }] }, vacio)).toBe(true);
+    expect(corteCambiado({ ...vacio, filas: [{ ancho: "", alto: "", cantidad: "", figura: "circulo" }] }, vacio)).toBe(true);
     expect(corteCambiado({ ...vacio, eleccion: { tipo: "formato", codigo: "F1" } }, vacio)).toBe(true);
   });
 });

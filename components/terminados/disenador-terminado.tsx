@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, MessageSquare, LayoutGrid, Box, ChevronLeft, ChevronRight, CircleAlert, FolderOpen, ImagePlus, Info, Loader2, Search } from "lucide-react";
+import { ArrowLeft, LayoutGrid, Box, ChevronLeft, ChevronRight, CircleAlert, FolderOpen, ImagePlus, Info, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   abrirDiseno,
   buscarMisDisenos,
   disenoParaPedido,
-  eliminarDiseno,
   renombrarDiseno,
   type DisenoBuscado,
 } from "@/app/(app)/disenos/acciones";
@@ -16,7 +15,7 @@ import { guardarMiniaturaProducto } from "@/app/(app)/disenos/miniaturas-accione
 import { lineaDeDiseno } from "@/lib/cad/cotizar";
 import { valoresPorDefecto } from "@/lib/cad/esquema";
 import type { MaterialesPorCopia } from "@/lib/cad/materiales";
-import type { MaterialDiseno, ParametrosCad, PlantillaCad, ResultadoGeneracion } from "@/lib/cad/tipos";
+import { PLANTILLA_LIBRE, type MaterialDiseno, type ParametrosCad, type PlantillaCad, type ResultadoGeneracion } from "@/lib/cad/tipos";
 import type { GrupoPlancha } from "@/lib/cortes/catalogo";
 import { momentoEnLima } from "@/lib/fecha";
 import { money } from "@/lib/formato";
@@ -36,16 +35,7 @@ import { DisenoProvider, useDiseno, type CorteDiseno, type CostosDiseno } from "
 import { useBloqueoDiseno, useCostoDiseno } from "@/components/disenos/panel-costo";
 import { BOTON_CABECERA } from "@/components/disenos/estilos";
 import { VistaDiseno } from "@/components/disenos/vista-diseno";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { OpcionesDiseno } from "@/components/disenos/opciones-diseno";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -93,12 +83,13 @@ export function DisenadorTerminado({
   disenoId: string;
   /** Lo guardado del diseño, al editar una línea. `null`: uno recién creado. */
   inicial: {
+    version: number;
     plantilla: string | null;
     parametros: ParametrosCad;
     material: MaterialDiseno | null;
     materiales?: MaterialesPorCopia;
   } | null;
-  /** Si el diseño se creó al abrir: al cancelar, se borra. */
+  /** Si el diseño se creó al abrir este producto. */
   nuevo: boolean;
   datos: DatosDiseno;
   catalogo: GrupoPlancha[];
@@ -107,10 +98,10 @@ export function DisenadorTerminado({
   linea: LineaTerminado | null;
   cliente?: string | null;
   /** Se retoma de un borrador del formulario: el producto, la cantidad y el precio que tenía. */
-  retomado?: Pick<BorradorDiseno, "productoCodigo" | "cantidad" | "precio"> | null;
+  retomado?: BorradorDiseno | null;
   /** Lo armado hasta ahora, para el borrador; `null` si no hay nada que perder. */
   alCambiarBorrador?: (borrador: BorradorDiseno | null) => void;
-  alCerrar: () => void;
+  alCerrar: (conBorrador: boolean) => void;
   alAgregar: (terminado: TerminadoDeDiseno) => void;
 }) {
   // A pantalla completa sobre la app: la página de atrás no se desplaza.
@@ -125,6 +116,12 @@ export function DisenadorTerminado({
   const [productoCodigo, setProductoCodigo] = useState<string | null>(
     retomado ? retomado.productoCodigo : (linea?.productoCodigo ?? null),
   );
+  const modelo = retomado?.modelo;
+  const guardarAlAbrir = !!modelo && (
+    inicial?.plantilla !== modelo.plantilla ||
+    Object.keys(inicial.parametros).length !== Object.keys(modelo.parametros).length ||
+    Object.entries(modelo.parametros).some(([clave, valor]) => inicial.parametros[clave] !== valor)
+  );
 
   return createPortal(
     <div
@@ -136,7 +133,14 @@ export function DisenadorTerminado({
       <DisenoProvider
         disenoId={disenoId}
         plantillas={datos.plantillas}
-        inicial={inicial ?? { plantilla: null, parametros: {}, material: null }}
+        inicial={{
+          plantilla: modelo?.plantilla ?? inicial?.plantilla ?? null,
+          parametros: modelo?.parametros ?? inicial?.parametros ?? {},
+          material: inicial?.material,
+          materiales: inicial?.materiales,
+        }}
+        versionInicial={inicial?.version}
+        guardarAlAbrir={guardarAlAbrir}
         catalogo={catalogo}
         corte={datos.corte}
         costos={datos.costos}
@@ -184,13 +188,14 @@ function Contenido({
   cliente?: string | null;
   productoCodigo: string | null;
   setProductoCodigo: (c: string | null) => void;
-  retomado: Pick<BorradorDiseno, "productoCodigo" | "cantidad" | "precio"> | null;
+  retomado: BorradorDiseno | null;
   alCambiarBorrador?: (borrador: BorradorDiseno | null) => void;
-  alCerrar: () => void;
+  alCerrar: (conBorrador: boolean) => void;
   alAgregar: (terminado: TerminadoDeDiseno) => void;
 }) {
-  const { plantilla, plantillas, resultado, versionVigente, material } = useDiseno();
+  const { plantilla, parametros, plantillas, versionVigente, material } = useDiseno();
   const [modo, setModo] = useState<"inicio" | "catalogo" | "chat" | "plantilla">(() => {
+    if (retomado?.modo) return retomado.modo;
     if (nuevo && !linea && !retomado) return "inicio";
     try {
       const anterior = localStorage.getItem(`plexi:modo-diseno:${disenoId}`);
@@ -205,21 +210,29 @@ function Contenido({
     } catch { /* El editor también funciona con el almacenamiento bloqueado. */ }
   }, [disenoId, modo]);
   const [regresoCatalogo, setRegresoCatalogo] = useState<"inicio" | "plantilla">("inicio");
-  const [confirmando, setConfirmando] = useState(false);
-  /* Cómo abrió: si al volver algo cambió (el modelo, el producto del catálogo,
-     una versión guardada desde aquí, la cantidad o el precio), se pregunta antes. */
-  const [alAbrir] = useState(() => ({ plantilla, versionVigente, productoCodigo, material: JSON.stringify(material) }));
-  const [pieCambiado, setPieCambiado] = useState(false);
-  /** La cantidad y el precio del pie, tal como se escriben: para el borrador. */
-  const [pie, setPie] = useState<{ cantidad: string; precio: string } | null>(null);
-  const cambiado =
-    // Lo retomado de un borrador ya es trabajo hecho: cerrar pregunta antes.
+  const [alAbrir] = useState(() => ({
+    plantilla,
+    versionVigente,
+    productoCodigo,
+    material: JSON.stringify(material),
+    cantidad: linea ? String(linea.cantidad) : "1",
+    precio: linea ? String(linea.precioUnitario) : "",
+  }));
+  const [cantidad, setCantidad] = useState(retomado?.cantidad ?? alAbrir.cantidad);
+  const [precio, setPrecio] = useState(retomado?.precio ?? alAbrir.precio);
+  const [mensaje, setMensaje] = useState(retomado?.mensaje ?? "");
+  const [campos, setCampos] = useState(retomado?.campos);
+  const conBorrador =
     !!retomado ||
-    pieCambiado ||
+    (nuevo && modo !== "inicio") ||
+    cantidad !== alAbrir.cantidad ||
+    precio !== alAbrir.precio ||
     plantilla !== alAbrir.plantilla ||
     versionVigente !== alAbrir.versionVigente ||
     productoCodigo !== alAbrir.productoCodigo ||
-    JSON.stringify(material) !== alAbrir.material;
+    JSON.stringify(material) !== alAbrir.material ||
+    !!campos ||
+    !!mensaje;
 
   // El producto del catálogo vale mientras el diseño siga en su plantilla (el chat puede cambiarla).
   // Si se llegó al modelo por el chat, el producto es el primero del catálogo con esa plantilla:
@@ -229,65 +242,54 @@ function Contenido({
     (plantilla ? (terminados.productos.find((p) => p.activo && p.plantillaCad === plantilla) ?? null) : null);
   const nombre = producto?.nombre ?? plantillas.find((p) => p.codigo === plantilla)?.nombre ?? linea?.nombre ?? null;
 
-  /* Lo mismo que se perdería al cancelar es lo que se lleva el borrador del formulario.
-     El diseño en sí ya se guarda solo: aquí van cuál es, el producto y el pie. */
-  const porPerder = cambiado || (nuevo && !!resultado);
-  // Hasta que el pie diga su cantidad y precio no se informa nada (ni que no hay nada).
-  const enBorrador = !pie ? undefined : porPerder ? JSON.stringify([productoCodigo, pie.cantidad, pie.precio]) : null;
   const reportar = useRef(alCambiarBorrador);
   useEffect(() => {
     reportar.current = alCambiarBorrador;
   });
-  const clave = linea?.clave ?? null;
+  const clave = retomado?.clave ?? linea?.clave ?? null;
   useEffect(() => {
-    if (enBorrador === undefined) return;
-    if (enBorrador === null) return reportar.current?.(null);
-    const [codigo, cantidad, precio] = JSON.parse(enBorrador) as [string | null, string, string];
-    reportar.current?.({ tipo: "diseno", disenoId, nuevo, clave, productoCodigo: codigo, cantidad, precio });
-  }, [enBorrador, disenoId, nuevo, clave]);
+    reportar.current?.(conBorrador ? {
+      tipo: "diseno",
+      disenoId,
+      nuevo,
+      clave,
+      productoCodigo,
+      cantidad,
+      precio,
+      ...(modo !== "inicio" ? { modo } : {}),
+      mensaje,
+      ...(plantilla && plantilla !== PLANTILLA_LIBRE && modo !== "chat" ? { modelo: { plantilla, parametros } } : {}),
+      ...(campos ? { campos } : {}),
+    } : null);
+  }, [conBorrador, disenoId, nuevo, clave, productoCodigo, cantidad, precio, modo, mensaje, campos, plantilla, parametros]);
 
-  /** Cancelar: un diseño recién creado se borra; si ya se eligió o cambió algo, se pregunta antes. */
-  const cancelar = () => {
-    if (porPerder) return setConfirmando(true);
-    descartar();
-  };
-  const descartar = () => {
-    if (nuevo) void eliminarDiseno(disenoId).catch(() => {});
-    alCerrar();
-  };
+  const volver = () => alCerrar(conBorrador);
 
   return (
     <>
       {modo === "inicio" || modo === "catalogo" ? (
         <main className="bg-background flex h-dvh flex-col">
           <header className="bg-header text-header-foreground flex min-h-11 items-center gap-3 px-3">
-            <Button variant="ghost" size="sm" className={BOTON_CABECERA} onClick={modo === "catalogo" ? () => setModo(regresoCatalogo) : cancelar}>
-              <ArrowLeft />{modo === "catalogo" ? "Volver" : "Volver al pedido"}
+            <Button variant="ghost" size="sm" className={BOTON_CABECERA} onClick={modo === "catalogo" ? () => setModo(regresoCatalogo) : volver}>
+              <ArrowLeft />{modo === "catalogo" ? "Volver" : "Volver al formulario"}
             </Button>
             <strong className="text-sm">Producto terminado</strong>
           </header>
           <div className="flex-1 overflow-auto">
             <div className={cn("mx-auto w-full px-5 py-10 sm:px-8", modo === "inicio" ? "max-w-4xl sm:pt-[14vh]" : "max-w-6xl")}>
               <h1 className="mb-7 text-3xl font-semibold tracking-tight">{modo === "inicio" ? "¿Cómo quieres empezar?" : "Elige una plantilla"}</h1>
-              {modo === "inicio" ? <div className="grid gap-4 sm:grid-cols-2">
-                {([
-                  ["chat", MessageSquare, "Diseño personalizado", "Describe en el chat la pieza o el producto que necesitas."],
-                  ["catalogo", LayoutGrid, "Plantilla", "Explora los modelos por categoría y ajusta sus medidas."],
-                ] as const).map(([destino, Icono, titulo, detalle]) => (
-                  <button key={destino} type="button" onClick={() => setModo(destino)} className="group bg-card hover:border-primary focus-visible:ring-primary relative flex flex-col items-start rounded-2xl border p-6 text-left shadow-sm transition-colors focus-visible:ring-2 sm:p-8">
-                    <Icono className="text-primary bg-primary/10 mb-7 size-12 rounded-xl p-3" />
-                    <span className="text-xl font-semibold">{titulo}</span>
-                    <span className="text-muted-foreground mt-2 text-sm">{detalle}</span>
-                    <ArrowRight className="text-primary absolute top-7 right-7 size-5 transition-transform group-hover:translate-x-1" />
-                  </button>
-                ))}
-              </div> : <ModeloCatalogo disenoId={disenoId} terminados={terminados} productoCodigo={productoCodigo}
-                alElegir={(codigo) => { setProductoCodigo(codigo); setModo("plantilla"); }} />}
+              {modo === "inicio" ? (
+                <OpcionesDiseno alPersonalizar={() => setModo("chat")} alElegirPlantilla={() => setModo("catalogo")} />
+              ) : <ModeloCatalogo disenoId={disenoId} terminados={terminados} productoCodigo={productoCodigo}
+                alElegir={(codigo) => { setProductoCodigo(codigo); setCampos(undefined); setModo("plantilla"); }} />}
             </div>
           </div>
         </main>
       ) : <VistaDiseno
         modo={modo}
+        borradorChat={{ mensaje, setMensaje }}
+        borradorCampos={campos}
+        alEscribirCampos={setCampos}
         medidas={modo === "plantilla" && producto && <MedidasProducto producto={producto} />}
         disenoId={disenoId}
         nombreModelo={nombre}
@@ -295,9 +297,9 @@ function Contenido({
         sinAgregarACotizacion
         className="h-dvh md:h-dvh"
         volver={
-          <Button variant="ghost" size="sm" className={BOTON_CABECERA} onClick={cancelar}>
+          <Button variant="ghost" size="sm" className={BOTON_CABECERA} aria-label="Volver al formulario" onClick={volver}>
             <ArrowLeft />
-            <span className="hidden sm:inline">Volver al pedido</span>
+            <span className="hidden sm:inline">Volver al formulario</span>
           </Button>
         }
         titulo={
@@ -335,33 +337,16 @@ function Contenido({
             producto={producto}
             factor={terminados.tipos.find((t) => t.codigo === producto?.tipo)?.factor ?? 1}
             nombre={nombre}
-            inicial={pie ?? retomado}
-            alCancelar={cancelar}
+            cantidad={cantidad}
+            precio={precio}
+            setCantidad={setCantidad}
+            setPrecio={setPrecio}
+            alVolver={volver}
             alAgregar={alAgregar}
-            alCambiar={setPieCambiado}
-            alEscribir={setPie}
           />
         }
       />}
 
-      <AlertDialog open={confirmando} onOpenChange={setConfirmando}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{nuevo ? "¿Descartar este producto?" : "¿Descartar los cambios?"}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {nuevo
-                ? "No se agrega al pedido y se borra el diseño con su conversación."
-                : "La línea del pedido se queda como estaba: la cantidad, el precio y el modelo que cambiaste no se aplican."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Seguir diseñando</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={descartar}>
-              Descartar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
@@ -825,11 +810,12 @@ function PieTerminado({
   producto,
   factor,
   nombre,
-  inicial,
-  alCancelar,
+  cantidad,
+  precio,
+  setCantidad,
+  setPrecio,
+  alVolver,
   alAgregar,
-  alCambiar,
-  alEscribir,
 }: {
   disenoId: string;
   nuevo: boolean;
@@ -837,28 +823,17 @@ function PieTerminado({
   producto: ProductoEstandar | null;
   factor: number;
   nombre: string | null;
-  /** La cantidad y el precio retomados de un borrador. */
-  inicial: { cantidad: string; precio: string } | null;
-  alCancelar: () => void;
+  cantidad: string;
+  precio: string;
+  setCantidad: (cantidad: string) => void;
+  setPrecio: (precio: string) => void;
+  alVolver: () => void;
   alAgregar: (terminado: TerminadoDeDiseno) => void;
-  /** Si la cantidad o el precio ya no son los de la apertura. */
-  alCambiar: (cambiado: boolean) => void;
-  /** La cantidad y el precio tal como se escriben. */
-  alEscribir: (pie: { cantidad: string; precio: string }) => void;
 }) {
   const { cargando, esperarGuardado, catalogo, setUnidades } = useDiseno();
   const costo = useCostoDiseno();
   const bloqueo = useBloqueoDiseno();
-  const [alAbrir] = useState({
-    cantidad: linea ? String(linea.cantidad) : "1",
-    precio: linea ? String(linea.precioUnitario) : "",
-  });
-  const [cantidad, setCantidad] = useState(inicial?.cantidad ?? alAbrir.cantidad);
-  const [precio, setPrecio] = useState(inicial?.precio ?? alAbrir.precio);
   const [agregando, setAgregando] = useState(false);
-  const pieCambiado = cantidad !== alAbrir.cantidad || precio !== alAbrir.precio;
-  useEffect(() => alCambiar(pieCambiado), [pieCambiado, alCambiar]);
-  useEffect(() => alEscribir({ cantidad, precio }), [cantidad, precio, alEscribir]);
 
   const unidades = Math.floor(Number(cantidad) || 0);
   // Planchas, DXF y costo se acomodan para el lote: un poco después de teclear,
@@ -1009,8 +984,8 @@ function PieTerminado({
           </div>
           {/* Con poco ancho, los botones bajan a su propia fila y se reparten el espacio. */}
           <div className="flex basis-full gap-2 @3xl:basis-auto">
-            <Button type="button" variant="outline" size="lg" onClick={alCancelar} className="h-9 flex-1 @3xl:flex-none">
-              Cancelar
+            <Button type="button" variant="outline" size="lg" onClick={alVolver} className="h-9 flex-1 @3xl:flex-none">
+              Volver
             </Button>
             <Button
               type="button"

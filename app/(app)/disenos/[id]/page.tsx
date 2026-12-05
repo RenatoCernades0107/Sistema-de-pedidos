@@ -55,6 +55,7 @@ export default async function Page({ params, searchParams }: PageProps<"/disenos
     >
       <VistaDiseno
         disenoId={diseno.id}
+        modo={consulta.modo === "chat" || consulta.modo === "plantilla" ? consulta.modo : undefined}
         avisoMotor={aviso}
         nombreDiseno={diseno.nombre}
         vigenteConFoto={diseno.miniatura !== null}

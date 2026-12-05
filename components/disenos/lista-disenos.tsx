@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Box, Check, FolderKanban, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Box, Check, FolderKanban, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   crearDiseno,
+  crearDisenoDesdePlantilla,
   crearProyectoAccion,
   eliminarDiseno,
   renombrarDiseno,
@@ -28,10 +29,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OpcionesDiseno } from "./opciones-diseno";
+import { AvisoMotor, CatalogoPlantillas } from "./panel-diseno";
 
 /**
- * Los diseños guardados. Cada uno abre su pantalla partida (chat + render); uno
- * nuevo se crea vacío y la plantilla se elige dentro, a mano o por el chat.
+ * Los diseños guardados y las dos formas de empezar uno nuevo.
  */
 export function ListaDisenos({
   disenos,
@@ -46,6 +48,7 @@ export function ListaDisenos({
 }) {
   const router = useRouter();
   const [creando, empezarCreacion] = useTransition();
+  const [eligiendoPlantilla, setEligiendoPlantilla] = useState(false);
   const [ocupado, empezar] = useTransition();
   const [editando, setEditando] = useState<{ id: string; nombre: string } | null>(null);
   /** El nombre del proyecto que se está escribiendo; `null` si no se está creando uno. */
@@ -56,11 +59,11 @@ export function ListaDisenos({
       ? "Sin plantilla todavía"
       : (plantillas.find((p) => p.codigo === codigo)?.nombre ?? codigo);
 
-  function nuevo() {
+  function nuevo(plantilla?: PlantillaCad) {
     empezarCreacion(async () => {
       try {
-        const { id } = await crearDiseno();
-        router.push(`/disenos/${id}`);
+        const { id } = plantilla ? await crearDisenoDesdePlantilla(plantilla.codigo) : await crearDiseno();
+        router.push(`/disenos/${id}?modo=${plantilla ? "plantilla" : "chat"}`);
       } catch {
         toast.error("No se pudo crear el diseño. Intenta de nuevo.");
       }
@@ -121,12 +124,33 @@ export function ListaDisenos({
             <FolderKanban />
             Nuevo proyecto
           </Button>
-          <Button className="h-10 gap-1.5" onClick={nuevo} disabled={creando}>
-            {creando ? <Loader2 className="animate-spin" /> : <Plus />}
-            Nuevo diseño
-          </Button>
         </div>
       </header>
+
+      <section aria-labelledby="inicio-diseno" aria-busy={creando} className="mb-8 max-w-4xl">
+        {eligiendoPlantilla && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mb-2"
+            disabled={creando}
+            onClick={() => setEligiendoPlantilla(false)}
+          >
+            <ArrowLeft /> Volver
+          </Button>
+        )}
+        <h2 id="inicio-diseno" className="mb-5 text-2xl font-semibold tracking-tight sm:text-3xl">
+          {eligiendoPlantilla ? "Elige una plantilla" : "¿Cómo quieres empezar?"}
+        </h2>
+        {eligiendoPlantilla ? (
+          plantillas.length > 0 ? (
+            <CatalogoPlantillas plantillas={plantillas} ocupado={creando} alElegir={nuevo} />
+          ) : <AvisoMotor />
+        ) : (
+          <OpcionesDiseno alPersonalizar={() => nuevo()} alElegirPlantilla={() => setEligiendoPlantilla(true)} ocupado={creando} />
+        )}
+      </section>
 
       {(proyectos.length > 0 || nuevoProyecto !== null) && (
         <section aria-label="Proyectos" className="mb-6">
