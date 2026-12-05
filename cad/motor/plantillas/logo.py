@@ -1,5 +1,10 @@
 """
-Plantilla «logo»: logo corpóreo a partir de un contorno sacado del plano.
+Plantilla «logo»: figura encajonada, con la forma de un logo o una forma simple.
+
+`forma` elige la figura: «logo» (un contorno sacado del plano, lo de abajo),
+«rectangulo» (`ancho × alto`, esquinas de `radio_esquinas`) u «ovalo»
+(`ancho × alto`; con los dos iguales, un círculo). El código sigue siendo
+«logo» para no romper los diseños guardados.
 
 El contorno es el que extrae el chat de un PDF vectorial (`extraer_contorno_pdf`
 en la app, tabla `cad_contornos`): una o varias formas cerradas, ya a su medida
@@ -29,11 +34,14 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 
-from build123d import Compound, Face, Solid, Vector, offset
+from typing import Literal
+
+from build123d import Axis, Compound, Edge, Face, Location, Solid, Vector, Wire, offset
 from pydantic import Field
 from pydantic.json_schema import SkipJsonSchema
 
-from .base import Parametros, Pieza, Plantilla, cara_rectangulo, ubicar
+from .base import Parametros, Pieza, Plantilla, cara_rectangulo, orientar, ubicar
+from .formas import cara_redondeada
 from .contorno import ContornoInvalido, caras_de_trazos, leer_contorno
 from .registro import registrar
 
@@ -60,6 +68,24 @@ _MUESTRA_DATOS = json.dumps(
 
 
 class ParametrosLogo(Parametros):
+    forma: Literal["logo", "rectangulo", "ovalo"] = Field(
+        "logo",
+        title="Forma",
+        description="«logo»: la forma del logo sacado del plano. «rectangulo» u «ovalo»: una figura sin logo.",
+    )
+    ancho: float = Field(
+        300, title="Ancho", description="Sin logo: ancho de la figura, en mm (eje X).", ge=20, le=2400
+    )
+    alto: float = Field(
+        200, title="Alto", description="Sin logo: alto de la figura, en mm (eje Y).", ge=20, le=2400
+    )
+    radio_esquinas: float = Field(
+        0,
+        title="Radio de las esquinas",
+        description="Solo rectángulo: radio de sus esquinas, en mm (0 = vivas).",
+        ge=0,
+        le=1200,
+    )
     contorno: str = Field(
         MUESTRA,
         title="Contorno",
@@ -100,9 +126,16 @@ class ParametrosLogo(Parametros):
             "`extraer_contorno_pdf` y usa el nombre que te devuelva."
         )
 
+    def caras(self) -> list[Face]:
+        if self.forma == "rectangulo":
+            return [cara_redondeada(self.ancho, self.alto, min(self.radio_esquinas, self.ancho / 2, self.alto / 2))]
+        if self.forma == "ovalo":
+            return [_ovalo(self.ancho, self.alto)]
+        return _caras(self.datos())
+
     def comprobar(self) -> list[tuple[str, str]]:
         try:
-            caras = _caras(self.datos())
+            caras = self.caras()
         except ContornoInvalido as e:
             return [("contorno", str(e))]
         for i, cara in enumerate(caras, 1):
@@ -126,6 +159,18 @@ def _caras_cache(datos: str) -> tuple[Face, ...]:
 
 def _caras(datos: str) -> list[Face]:
     return list(_caras_cache(datos))
+
+
+def _ovalo(ancho: float, alto: float) -> Face:
+    """Óvalo `ancho × alto` con la esquina de su caja en el origen (círculo real si son iguales)."""
+    if abs(ancho - alto) < 1e-9:
+        borde = Edge.make_circle(ancho / 2)
+    else:
+        mayor, menor = max(ancho, alto) / 2, min(ancho, alto) / 2
+        borde = Edge.make_ellipse(mayor, menor)
+        if alto > ancho:
+            borde = borde.rotate(Axis.Z, 90)
+    return orientar(Face(Wire([borde]))).moved(Location((ancho / 2, alto / 2, 0)))
 
 
 def _perimetro(cara: Face) -> float:
@@ -164,7 +209,7 @@ def _caja(caras: list[Face]) -> tuple[float, float, float, float]:
 
 
 def construir(p: ParametrosLogo) -> list[Pieza]:
-    caras = _caras(p.datos())
+    caras = p.caras()
     x0, y0, x1, y1 = _caja(caras)
     # El conjunto centrado en X e Y, como el letrero.
     ox, oy = -(x0 + x1) / 2, -(y0 + y1) / 2
@@ -197,13 +242,13 @@ def construir(p: ParametrosLogo) -> list[Pieza]:
 
 
 def medidas(p: ParametrosLogo) -> tuple[float, float, float]:
-    x0, y0, x1, y1 = _caja(_caras(p.datos()))
+    x0, y0, x1, y1 = _caja(p.caras())
     return (x1 - x0, y1 - y0, (p.espesor_fondo if p.con_fondo else 0) + p.profundidad + p.espesor_frontal)
 
 
 def avisos(p: ParametrosLogo) -> list[dict[str, str]]:
     salida = []
-    for i, cara in enumerate(_caras(p.datos()), 1):
+    for i, cara in enumerate(p.caras(), 1):
         largo = _perimetro(cara)
         if largo > LARGO_PLANCHA_MM:
             salida.append(
@@ -223,12 +268,12 @@ def avisos(p: ParametrosLogo) -> list[dict[str, str]]:
 LOGO = registrar(
     Plantilla(
         codigo="logo",
-        nombre="Logo corpóreo",
+        nombre="Figura encajonada",
         familia="letreros",
         version=1,
         descripcion=(
-            "Logo corpóreo a partir de un contorno sacado del plano PDF: frontal con la forma del logo, "
-            "tira lateral curvada por el borde y fondo opcional (p. ej. MDF)."
+            "Figura encajonada, con logo (contorno sacado del plano PDF) o sin logo (rectángulo u óvalo): "
+            "frontal con la forma, tira lateral curvada por el borde y fondo opcional (p. ej. MDF)."
         ),
         modelo=ParametrosLogo,
         construir=construir,

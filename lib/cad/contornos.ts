@@ -17,12 +17,24 @@ export const NOMBRE_CONTORNO = /^[a-z][a-z0-9_]{0,39}$/;
 export const MAX_CONTORNOS = 20;
 
 /**
- * La plantilla del motor que arma un logo corpóreo con un contorno guardado
+ * La plantilla del motor que arma una figura encajonada con un contorno guardado
  * (`cad/motor/plantillas/logo.py`). Su parámetro `contorno` lleva el id del
  * contorno; los datos (`contorno_datos`) los añade el servidor en cada pedido al
  * motor (`lib/cad/motor.ts`), nunca se guardan ni los manda el navegador.
  */
 export const PLANTILLA_LOGO = "logo";
+/** El letrero también puede llevar un logo subido (grabado, calado o en relieve). */
+export const PLANTILLA_LETRERO = "letrero";
+
+/**
+ * Si con estos parámetros la plantilla usa un contorno guardado: la figura
+ * encajonada con forma «logo» (la de siempre) y el letrero con logo.
+ */
+export function usaContorno(plantilla: string, parametros: Record<string, unknown>): boolean {
+  if (plantilla === PLANTILLA_LOGO) return (parametros.forma ?? "logo") === "logo";
+  if (plantilla === PLANTILLA_LETRERO) return (parametros.logo ?? "ninguno") !== "ninguno";
+  return false;
+}
 export const PARAMETRO_CONTORNO = "contorno";
 export const PARAMETRO_DATOS_CONTORNO = "contorno_datos";
 

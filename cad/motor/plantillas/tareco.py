@@ -65,9 +65,29 @@ class ParametrosTareco(Parametros):
     largo_pestana: float = Field(
         15, title="Largo de la pestaña", description="Solo doblada con base: pestaña de apoyo de cada cara, en mm.", ge=3, le=200
     )
+    con_canal: bool = Field(
+        False,
+        title="Con canal",
+        description=(
+            "Solo doblada: al pie de cada cara, dos dobleces hacia adentro (repisa y ceja) que forman un "
+            "canal en U donde la hoja de adentro apoya y queda quieta. Reemplaza a la base."
+        ),
+    )
+    ancho_canal: float = Field(
+        8, title="Ancho del canal", description="Repisa del canal: lo que entra hacia adentro, en mm.", ge=3, le=50
+    )
+    alto_ceja: float = Field(
+        10, title="Alto de la ceja", description="Ceja del canal: lo que sube por dentro, en mm.", ge=3, le=80
+    )
 
     def perfil_doblado(self) -> Perfil:
         e, t = self.espesor, self.angulo
+        if self.con_canal:
+            # Desde la punta de la ceja delantera: baja, repisa hacia la cara, sube la cara, vértice,
+            # baja la otra cara, repisa hacia adentro y sube la ceja trasera. Todo gira a la derecha.
+            c, r = self.ancho_canal, self.alto_ceja
+            dobleces = [Doblez(-90, e), Doblez(-(180 - t), e), Doblez(-2 * t, e), Doblez(-(180 - t), e), Doblez(-90, e)]
+            return ajustar_alto(lambda L: [r, c, L, L, c, r], dobleces, e, -90, self.alto)
         if self.con_base:
             dobleces = [Doblez(t, e), Doblez(-2 * t, e), Doblez(t, e)]
             return ajustar_alto(lambda L: [self.largo_pestana, L, L, self.largo_pestana], dobleces, e, 0, self.alto)
@@ -104,6 +124,12 @@ class ParametrosTareco(Parametros):
     def comprobar(self) -> list[tuple[str, str]]:
         e = self.espesor
         errores: list[tuple[str, str]] = []
+        if self.con_canal and self.construccion != "doblada":
+            errores.append(("con_canal", "El canal se dobla: elija la construcción «doblada»."))
+        if self.con_canal and self.con_base:
+            errores.append(("con_base", "Con canal no lleva base: la repisa del canal apoya en la mesa."))
+        if errores:
+            return errores
         if self.construccion == "doblada":
             try:
                 corto = self.perfil_doblado().largo < 3 * e
@@ -111,6 +137,13 @@ class ParametrosTareco(Parametros):
                 corto = True
             if corto:
                 errores.append(("alto", "Con este espesor y ángulo el tareco doblado queda demasiado bajo: aumente el alto."))
+            elif self.con_canal:
+                perfil = self.perfil_doblado()
+                # Las dos cejas no se tocan: queda luz entre ellas para meter la hoja.
+                if perfil.fondo - 2 * (self.ancho_canal + 3 * e) < 2 * e:
+                    errores.append(("ancho_canal", "Los canales se chocan por dentro: achique el canal o baje el ángulo."))
+                if self.alto_ceja > 0.6 * perfil.largo:
+                    errores.append(("alto_ceja", "La ceja es demasiado alta para la cara."))
             if self.largo < 5 * e:
                 errores.append(("largo", f"Debe ser al menos 5 veces el espesor ({5 * e:g} mm)."))
             return errores

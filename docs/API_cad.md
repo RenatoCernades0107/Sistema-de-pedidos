@@ -113,7 +113,7 @@ plantilla:
   pasa a aviso (el conjunto cambia de medidas a propósito).
 - Un valor fuera de rango o una clave mal formada: 422 con `campo` = la clave.
 
-### Plantilla `logo` (logo corpóreo desde un contorno)
+### Plantilla `logo` (figura encajonada: con logo desde un contorno, o rectángulo / óvalo)
 Arma un logo a partir de un contorno sacado de un PDF (`extraer_contorno_pdf`,
 tabla `cad_contornos`): por cada forma exterior, `frontal_<n>`, `lateral_<n>` y,
 con `con_fondo`, `fondo_<n>`.
