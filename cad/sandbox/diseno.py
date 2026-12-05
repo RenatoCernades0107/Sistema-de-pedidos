@@ -66,8 +66,7 @@ def pieza(
     grabado: _Sequence[_Edge] | None = None,
 ) -> Pieza:
     """Una pieza plana: contorno (cara en XY), espesor en mm, ubicaciones y trazos de grabado."""
-    if not isinstance(contorno, _Face):
-        raise TypeError("El contorno de una pieza debe ser una cara plana (Face) en XY.")
+    contorno = _a_cara(contorno)
     return Pieza(
         id=str(id),
         nombre=str(nombre),
@@ -75,6 +74,28 @@ def pieza(
         espesor_mm=float(espesor),
         ubicaciones=list(ubicaciones) if ubicaciones else [_Location()],
         grabado=list(grabado or []),
+    )
+
+
+def _a_cara(contorno) -> _Face:
+    """
+    Acepta una `Face` o lo que build123d suele devolver para un 2D (un `Sketch`
+    como `RectangleRounded`, `Compound`...) siempre que tenga UNA sola cara plana.
+    """
+    if isinstance(contorno, _Face):
+        return contorno
+    caras = getattr(contorno, "faces", None)
+    if callable(caras):
+        lista = list(caras())
+        if len(lista) == 1 and isinstance(lista[0], _Face):
+            return lista[0]
+        if len(lista) > 1:
+            raise TypeError(
+                f"El contorno tiene {len(lista)} caras sueltas: una pieza es UNA cara plana. "
+                "Únelas (`a + b`) o haz una pieza por cada una."
+            )
+    raise TypeError(
+        f"El contorno de una pieza debe ser una cara plana en XY (Face o Sketch 2D), no {type(contorno).__name__}."
     )
 
 

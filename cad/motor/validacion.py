@@ -4,6 +4,8 @@ Comprobaciones sobre un diseño. Devuelven las `validaciones` del contrato:
 
   solido_invalido           error  el sólido de una pieza no es válido
   interferencia             error  dos piezas armadas ocupan el mismo volumen
+  piezas_sueltas            error  el conjunto armado no es un solo cuerpo: hay piezas que
+                                   no tocan a ninguna otra (flotan, quedaron separadas)
   dimensiones_no_coinciden  error  el conjunto armado no mide lo que se pidió
                                    (aviso si alguna copia tiene espesor propio)
   espesor_cambiado          aviso  una copia con espesor propio: las uniones no se reajustan
@@ -67,6 +69,40 @@ def interferencias(diseno: Diseno) -> list[tuple[str, str, float]]:
     return salida
 
 
+#: Distancia (mm) hasta la que dos piezas se consideran en contacto.
+TOLERANCIA_CONTACTO = 0.05
+
+
+def grupos_sueltos(diseno: Diseno) -> list[list[str]]:
+    """
+    Agrupa las instancias que se tocan (cantos pegados o encastre). Un producto
+    armado correcto es un solo grupo; si hay más, algo quedó flotando.
+    """
+    inst = diseno.instancias
+    padre = list(range(len(inst)))
+
+    def raiz(i: int) -> int:
+        while padre[i] != i:
+            padre[i] = padre[padre[i]]
+            i = padre[i]
+        return i
+
+    cajas = [i.solido.bounding_box() for i in inst]
+    t = TOLERANCIA_CONTACTO
+    for a, b in combinations(range(len(inst)), 2):
+        ca, cb = cajas[a], cajas[b]
+        if any(
+            getattr(ca.max, e) < getattr(cb.min, e) - t or getattr(cb.max, e) < getattr(ca.min, e) - t for e in "XYZ"
+        ):
+            continue
+        if raiz(a) != raiz(b) and inst[a].solido.distance_to(inst[b].solido) <= t:
+            padre[raiz(a)] = raiz(b)
+    grupos: dict[int, list[str]] = {}
+    for i, x in enumerate(inst):
+        grupos.setdefault(raiz(i), []).append(x.nombre)
+    return sorted(grupos.values(), key=len, reverse=True)
+
+
 def validar(diseno: Diseno) -> list[dict[str, Any]]:
     salida: list[dict[str, Any]] = []
 
@@ -90,6 +126,23 @@ def validar(diseno: Diseno) -> list[dict[str, Any]]:
                 "pieza": nombre_a,
             }
         )
+
+    # Solo el diseño libre: las plantillas ya lo garantizan con sus tests, y alguna
+    # (letras sin placa) tiene piezas sueltas a propósito.
+    if diseno.plantilla.codigo == "libre" and len(diseno.instancias) > 1:
+        grupos = grupos_sueltos(diseno)
+        if len(grupos) > 1:
+            sueltas = "; ".join(", ".join(g) for g in grupos[1:])
+            salida.append(
+                {
+                    "nivel": "error",
+                    "codigo": "piezas_sueltas",
+                    "mensaje": (
+                        f"El conjunto armado no está unido: hay {len(grupos)} grupos de piezas que no se tocan. "
+                        f"Separadas del resto: {sueltas}. Cada pieza debe tocar a otra (canto con cara o encastre)."
+                    ),
+                }
+            )
 
     for pieza in diseno.piezas:
         menor = min(pieza.ancho_mm, pieza.alto_mm)
