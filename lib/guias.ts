@@ -28,6 +28,7 @@ export interface MetaCampo {
   type?: string;
   string?: string;
   relation?: string;
+  readonly?: boolean;
   selection?: [string, string][];
 }
 
@@ -47,6 +48,9 @@ export type ClaveCampoGuia =
   | "vehiculoM1"
   | "modoTransporte"
   | "referencias"
+  | "direccionLlegada"
+  | "ubigeoLlegada"
+  | "contactoLlegada"
   // Transporte público: la empresa de transporte.
   | "transportistaRuc"
   | "transportistaRazon"
@@ -80,6 +84,9 @@ const RECONOCER: Record<ClaveCampoGuia, { etiqueta: RegExp; tipos?: string[]; no
   vehiculoM1: { etiqueta: /m1/, tipos: ["boolean"] },
   modoTransporte: { etiqueta: /modo (de )?transporte|modalidad (de )?transporte/, tipos: ["selection", "many2one", "char"] },
   referencias: { etiqueta: /documento.*referencia|referencia/, tipos: ["one2many", "many2many"] },
+  direccionLlegada: { etiqueta: /^(direccion|punto) (del? )?(punto de )?(llegada|destino)$/, tipos: ["char", "text"] },
+  ubigeoLlegada: { etiqueta: /^ubigeo (del? )?(punto de )?(llegada|destino)$/, tipos: ["char", "many2one"] },
+  contactoLlegada: { etiqueta: /^(direccion|punto) (del? )?(punto de )?(llegada|destino)$/, tipos: ["many2one"] },
   // Los de texto antes que los many2one genéricos: "RUC transportista" no es el transportista.
   transportistaRuc: { etiqueta: /(ruc|documento|nro|numero).*(transportista|empresa de transporte)|transportista.*(ruc|documento)/, tipos: ["char"] },
   transportistaRazon: { etiqueta: /(razon social|nombre|denominacion).*(transportista|empresa de transporte)|transportista.*(razon social|nombre)/, tipos: ["char"] },

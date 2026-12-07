@@ -19,6 +19,7 @@ import type { Json } from "./supabase-tipos";
 import { hoyEnLima } from "./odoo/facturas";
 import { stockPorAlmacen } from "./odoo/almacenes";
 import {
+  direccionDeEntrega,
   emitirGuia,
   entregaDeVenta,
   leerGuia,
@@ -32,7 +33,7 @@ import {
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { clienteServidor } from "./supabase-servidor";
 
-export type Falla = { ok: false; error: string };
+export type Falla = { ok: false; error: string; guia?: GuiaOdoo | null };
 
 const mensaje = (e: unknown, contexto: string) => {
   if (e instanceof ErrorOdoo) return e.message;
@@ -202,6 +203,7 @@ export interface PreparacionGuia {
   /** El transporte de la última guía emitida, para no escribirlo de nuevo. */
   transporteAnterior: TransporteGuardado | null;
   referencia: DatosGuia["referencia"];
+  direccionLlegada: string | null;
   nota: string;
   hoy: string;
   guia: GuiaOdoo | null;
@@ -280,11 +282,13 @@ export async function prepararGuia(codigo: string): Promise<PreparacionGuia | Fa
 
     /* El peso: lo que tiene medidas (cortes y planchas enteras) por espesor × ancho ×
        largo × densidad; lo demás, por el peso del producto en Odoo. */
-    const [lineas, catalogo, densidades, transporteAnterior] = await Promise.all([
+    const [lineas, catalogo, densidades, transporteAnterior, guia, direccionLlegada] = await Promise.all([
       leerLineasDePedido(codigo),
       cargarCatalogoPlanchas(),
       cargarDensidades(),
       ultimoTransporte(),
+      entrega ? leerGuia(entrega.pickingId) : null,
+      entrega ? direccionDeEntrega(entrega.pickingId) : null,
     ]);
     const { detalle, sinMedidas } = pesoDeLineas(lineas, catalogo, densidades);
     const pesoOdoo = new Map(movimientos.map((m) => [m.productoId, m.pesoUnitario]));
@@ -310,9 +314,10 @@ export async function prepararGuia(codigo: string): Promise<PreparacionGuia | Fa
       sinDensidad,
       transporteAnterior,
       referencia: referenciaDeComprobante(odoo.facturaNombre),
+      direccionLlegada,
       nota: notaDeGuia(pedido.envio),
       hoy: hoyEnLima(),
-      guia: entrega ? await leerGuia(entrega.pickingId) : null,
+      guia,
     };
   } catch (e) {
     return { ok: false, error: mensaje(e, "preparar") };
@@ -349,7 +354,7 @@ export async function emitirGuiaDePedido(codigo: string, datos: DatosGuia): Prom
     // Lo que haya quedado en Odoo (pudo generarse y fallar solo el envío).
     const guia = entrega ? await leerGuia(entrega.pickingId).catch(() => null) : null;
     await guardar(pedido.id, { entrega, guia, error, datos });
-    return { ok: false, error };
+    return { ok: false, error, guia };
   }
 }
 
