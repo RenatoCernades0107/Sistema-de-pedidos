@@ -39,7 +39,7 @@ const ESTADOS: Record<EstadoSunat, { texto: string; clase: string }> = {
 const MODOS = ["Transporte privado", "Transporte público"] as const;
 type Modo = (typeof MODOS)[number];
 
-/** Los pedidos a provincia que ya salen del taller: la guía acompaña la carga. */
+/** La guía está disponible desde Listo y sigue disponible después de la entrega. */
 export const llevaGuia = (p: Pedido) =>
   p.esProvincia && ["listo", "en_transito", "entregado"].includes(p.estado);
 
@@ -122,6 +122,7 @@ function enlaceTransferencia(prep: PreparacionGuia, codigo: string, desdeId: str
 }
 
 function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boolean }) {
+  const entregado = p.estado === "entregado";
   const [abierto, setAbierto] = useState(false);
   const [prep, setPrep] = useState<PreparacionGuia | null>(null);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
@@ -161,7 +162,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
       }
       setPrep(r);
       setPeso(r.pesoSugerido > 0 ? String(r.pesoSugerido) : "");
-      setFechaTraslado(r.hoy);
+      setFechaTraslado(entregado ? "" : r.hoy);
       setTipoRef(r.referencia?.tipo ?? "");
       setNumeroRef(r.referencia?.numero ?? "");
       setNota(r.nota);
@@ -195,6 +196,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
     });
 
   const validada = !!prep?.entrega?.validada;
+  const fechaMinimaTraslado = entregado ? undefined : prep?.hoy;
   const publico = modo === "Transporte público";
   // Con vehículo M1 o L, SUNAT no pide conductor ni placa en el transporte privado.
   const pideConductor = !publico && !m1;
@@ -248,7 +250,9 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
     const pesoNum = Number(peso.replace(",", "."));
     if (!(pesoNum > 0)) return setError("Escribe el peso bruto en kg.");
     if (!fechaTraslado) return setError("Elige la fecha de traslado.");
-    if (fechaTraslado < prep.hoy) return setError("La fecha de traslado no puede ser anterior a hoy.");
+    if (fechaMinimaTraslado && fechaTraslado < fechaMinimaTraslado) {
+      return setError("La fecha de traslado no puede ser anterior a hoy.");
+    }
     if (numeroRef.trim() && !tipoRef) return setError("Elige si la referencia es factura o boleta.");
     if (publico && (!/^\d{11}$/.test(ruc.trim()) || razonSocial.trim().length < 3)) {
       return setError("Pon el RUC y la razón social del transportista.");
@@ -325,8 +329,12 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
               <Campo label="Peso bruto (kg)" requerido ayuda={prep.pesoSugerido > 0 ? `Sugerido: ${prep.pesoSugerido} kg` : undefined}>
                 <Input inputMode="decimal" value={peso} onChange={(e) => setPeso(e.target.value)} placeholder="Ej. 26" />
               </Campo>
-              <Campo label="Fecha de traslado" requerido>
-                <Input type="date" min={prep.hoy} value={fechaTraslado} onChange={(e) => setFechaTraslado(e.target.value)} />
+              <Campo
+                label="Fecha de traslado"
+                requerido
+                ayuda={entregado ? "Indica la fecha en que se inició el traslado." : undefined}
+              >
+                <Input type="date" min={fechaMinimaTraslado} value={fechaTraslado} onChange={(e) => setFechaTraslado(e.target.value)} />
               </Campo>
               <Campo label="Modalidad del traslado">
                 <Input value={modalidad} onChange={(e) => setModalidad(e.target.value.toUpperCase())} />
