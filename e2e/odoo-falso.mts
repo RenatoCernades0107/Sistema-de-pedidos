@@ -50,7 +50,7 @@ type Registro = Record<string, unknown> & { id: number };
  * `compra-por-aprobar`: confirmar una orden de compra la deja "to approve", sin
  * recepción (Odoo con doble validación de compras).
  */
-export type Modo = "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | "exige-direccion" | "solo-api-key" | null;
+export type Modo = "perder-respuesta-pos" | "caido" | "perder-respuesta" | "nada-que-facturar" | "sin-admin" | "sin-ir-model" | "sin-partner-ref" | "compra-por-aprobar" | "exige-direccion" | "solo-api-key" | null;
 
 interface Llamada {
   modelo: string;
@@ -106,6 +106,9 @@ function sembrar() {
     sale_ok: true,
     write_date: t,
     product_tmpl_id: [id, nombre],
+    taxes_id: [1],
+    type: codigo && codigo.startsWith("SRV") ? "service" : "consu",
+    tracking: "none",
     standard_price: Math.round(precio * 0.6 * 100) / 100,
     ...extra,
     // El stock por ubicación: lo sembrado está en WH/Stock.
@@ -137,6 +140,17 @@ function sembrar() {
     "product.category": [
       { id: 1, name: "Acrílicos" }, { id: 2, name: "PVC" }, { id: 3, name: "Servicios" },
     ] as Registro[],
+    "pos.config": [
+      { id: 1, name: "Caja Andahuaylas", company_id: [1, "Plexiacril"], currency_id: [1, "PEN"], payment_method_ids: [1, 2], pricelist_id: false, default_fiscal_position_id: false },
+    ] as Registro[],
+    "pos.session": [] as Registro[],
+    "pos.order": [] as Registro[],
+    "pos.payment": [] as Registro[],
+    "pos.payment.method": [
+      { id: 1, name: "Efectivo", type: "cash", is_cash_count: true },
+      { id: 2, name: "Yape / Plin", type: "bank", is_cash_count: false },
+    ] as Registro[],
+    "account.tax": [{ id: 1, name: "IGV", company_id: [1, "Plexiacril"] }] as Registro[],
     "sale.order": [] as Registro[],
     "sale.order.line": [] as Registro[],
     "stock.picking": [] as Registro[],
@@ -240,16 +254,18 @@ function sembrar() {
 const CAMPOS: Record<string, string[]> = {
   "res.partner": [
     "name", "vat", "phone", "email", "street", "city", "is_company", "parent_id", "write_date", "active",
-    "country_id", "l10n_latam_identification_type_id", "customer_rank", "type", "function",
+    "country_id", "l10n_latam_identification_type_id", "customer_rank", "type", "function", "property_account_position_id",
   ],
   "product.product": [
     "name", "display_name", "default_code", "barcode", "lst_price", "uom_id", "categ_id",
     "write_date", "active", "sale_ok", "product_tmpl_id", "qty_available", "free_qty", "standard_price",
+    "taxes_id", "type", "tracking",
   ],
   "product.template": [
     "name", "default_code", "list_price", "sale_ok", "categ_id", "uom_id", "active", "write_date",
   ],
   "product.category": ["name"],
+  "pos.order": ["uuid", "general_note", "name", "pos_reference", "state", "amount_total", "amount_paid", "picking_ids", "failed_pickings"],
   "sale.order": [
     "name", "partner_id", "origin", "order_line", "amount_untaxed", "amount_tax", "amount_total", "state", "warehouse_id",
     "invoice_ids",
@@ -345,6 +361,7 @@ function termino([campo, op, valor]: [string, string, unknown]): Predicado {
       case "!=":
         return v !== valor;
       case "in":
+      case "parent_of":
       case "child_of": // Aquí las ubicaciones no tienen hijas.
         return (Array.isArray(valor) ? valor : [valor]).includes(v);
       case "not in":
@@ -912,6 +929,58 @@ export async function crearOdooFalso(
       delete resto.__stock;
       return resto;
     };
+
+    if (modelo === "pos.config" && metodo === "open_ui") {
+      if (!datos["pos.session"].some((s) => s.state !== "closed")) {
+        datos["pos.session"].push({
+          id: 1, config_id: (args[0] as number[])[0], state: "opening_control",
+          cash_register_balance_start: 40, update_stock_at_closing: false, rescue: false,
+        });
+      }
+      return true;
+    }
+    if (modelo === "pos.session" && metodo === "set_opening_control") {
+      const sesion = datos["pos.session"].find((s) => s.id === (args[0] as number[])[0])!;
+      sesion.state = "opened";
+      sesion.cash_register_balance_start = args[1];
+      return true;
+    }
+    const redondear = (n: number) => Math.round(n * 100) / 100;
+    if (modelo === "pos.order.line" && metodo === "onchange") {
+      const l = args[1] as Record<string, unknown>;
+      const neto = redondear(Number(l.qty) * Number(l.price_unit));
+      return { value: { price_subtotal: neto, price_subtotal_incl: redondear(neto * 1.18) } };
+    }
+    if (modelo === "pos.order" && metodo === "onchange") {
+      const v = args[1] as { lines: [number, number, Record<string, unknown>][] };
+      const total = redondear(v.lines.reduce((s, [, , l]) => s + Number(l.price_subtotal_incl), 0));
+      const neto = v.lines.reduce((s, [, , l]) => s + Number(l.price_subtotal), 0);
+      return { value: { amount_tax: redondear(total - neto), amount_total: total } };
+    }
+    if (modelo === "pos.order" && metodo === "sync_from_ui") {
+      const [orden] = args[0] as Record<string, unknown>[];
+      const previa = datos["pos.order"].find((p) => p.uuid === orden.uuid);
+      if (previa) return [previa.id];
+      const id = datos["pos.order"].length + 1;
+      const pagos = orden.payment_ids as [number, number, Record<string, unknown>][];
+      const lineas = orden.lines as [number, number, Record<string, unknown>][];
+      const productos = lineas.map(([, , l]) => ({ p: tabla("product.product").find((p) => p.id === l.product_id), l }));
+      const tieneStock = productos.some(({ p }) => p && p.type !== "service");
+      const picking = tieneStock ? datos["stock.picking"].length + 1 : null;
+      if (picking) {
+        datos["stock.picking"].push({ id: picking, state: "done", pos_order_id: id });
+        for (const { p, l } of productos) {
+          if (p && p.type !== "service") moverStock(p.id, 8, -Number(l.qty));
+        }
+      }
+      for (const [, , pago] of pagos) datos["pos.payment"].push({ ...pago, pos_order_id: id, id: datos["pos.payment"].length + 1 });
+      datos["pos.order"].push({
+        ...orden, id, pos_reference: orden.name, failed_pickings: false, picking_ids: picking ? [picking] : [],
+        amount_paid: pagos.reduce((s, [, , p]) => s + Number(p.amount), 0),
+      });
+      if (modo === "perder-respuesta-pos") throw new ErrorRpc("odoo.exceptions.UserError", "Se perdió la respuesta de caja.");
+      return [id];
+    }
 
     switch (metodo) {
       case "fields_get":
@@ -1490,6 +1559,9 @@ export async function crearOdooFalso(
     adjuntos: datos["ir.attachment"],
     cpes: datos["x.sunat.cpe"],
     pagos: datos["account.payment"],
+    notasPos: datos["pos.order"],
+    cobrosPos: datos["pos.payment"],
+    sesionesPos: datos["pos.session"],
     correos,
     ordenes: datos["sale.order"].map((o): Registro & { lineas: Registro[]; entregas: EntregaFalsa[] } => ({
       ...o,

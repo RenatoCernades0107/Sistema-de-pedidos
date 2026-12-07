@@ -322,6 +322,7 @@ export function NuevoPedidoForm({
       return;
     }
 
+    if (!form.getValues("solicitudPos")) form.setValue("solicitudPos", crypto.randomUUID());
     form.setValue("destino", "local");
     if (entrega === "agencia") form.setValue("entrega", "tienda");
     form.setValue("tipoPago", "contado");
@@ -559,9 +560,12 @@ export function NuevoPedidoForm({
       }
 
       const esProvincia = v.destino === "provincia";
+      const solicitudPos = esNota ? v.solicitudPos ?? crypto.randomUUID() : null;
+      if (solicitudPos && !v.solicitudPos) form.setValue("solicitudPos", solicitudPos);
       const resultado = await registrarPedido(
         {
           tipoDocumentoVenta: v.tipoDocumentoVenta,
+          solicitudPos,
           destinoCobroNota: v.destinoCobroNota ?? null,
           cotizacionId: desdeCotizacion?.id ?? null,
           clienteId: desdeCotizacion ? null : cliente!.id,

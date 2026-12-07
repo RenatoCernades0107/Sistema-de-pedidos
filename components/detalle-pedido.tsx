@@ -299,7 +299,7 @@ export function DetallePedido({
             </div>
             <MoverPedido
               pedido={p}
-              conMaterial={items.some((l) => l.corte || l.terminado) && !odoo?.stockDescontado}
+              conMaterial={items.some((l) => l.corte || l.terminado) && (!odoo?.stockDescontado || !!odoo.pos)}
               alPedirListo={pedirListo}
               className="justify-end 2xl:justify-self-end"
             />

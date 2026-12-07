@@ -97,7 +97,7 @@ describe("pedido que se cobra después", () => {
   });
 
   it("la nota de venta se cobra en Caja, Zarela o Clever según el método", () => {
-    const nota = { ...base, tipoDocumentoVenta: "nota_venta" };
+    const nota = { ...base, tipoDocumentoVenta: "nota_venta", solicitudPos: "c31a7759-2cf1-4704-842c-a6828e72b484" };
     const efectivo = { ...nota, metodoPago: "efectivo" };
     const yape = { ...nota, metodoPago: "yape_plin" };
     expect(esquemaRegistroPedido.safeParse(efectivo).success).toBe(true);
@@ -110,7 +110,7 @@ describe("pedido que se cobra después", () => {
   });
 
   it("la nota de venta admite entrega local y exige cobrar al registrar", () => {
-    const nota = { ...base, tipoDocumentoVenta: "nota_venta", metodoPago: "efectivo" };
+    const nota = { ...base, tipoDocumentoVenta: "nota_venta", solicitudPos: "c31a7759-2cf1-4704-842c-a6828e72b484", metodoPago: "efectivo" };
     for (const invalido of [
       { tipoPago: "credito", plazoCredito: 30 },
       { tipoPago: "a_cuenta" },

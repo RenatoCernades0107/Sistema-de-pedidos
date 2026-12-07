@@ -1086,12 +1086,28 @@ function EstadoOdoo({
   const reintentar = () =>
     iniciar(async () => {
       const r = await acciones.reintentarOdooDePedido({ codigo: p.codigo });
-      if (r.ok) toast.success(p.estado === "anulado" ? "Venta cancelada en Odoo" : "Stock descontado en Odoo");
+      if (r.ok) toast.success(odoo.pos ? "Nota de venta sincronizada con Odoo" : p.estado === "anulado" ? "Venta cancelada en Odoo" : "Stock descontado en Odoo");
       else toast.error("Odoo no lo hizo", { description: r.error });
     });
 
   let aviso: { tono: "ok" | "error" | "nota"; texto: string; reintentar?: boolean };
-  if (p.estado === "anulado") {
+  if (odoo.pos) {
+    if (p.estado === "anulado") {
+      aviso = { tono: "nota", texto: odoo.stockDescontado
+        ? "La devolución de esta nota se registra en el Punto de Venta."
+        : "Revisa en el Punto de Venta si el cobro llegó antes de anularlo." };
+    } else if (!odoo.stockDescontado) {
+      aviso = {
+        tono: "error",
+        texto: `Falta confirmar el cobro y el stock en el Punto de Venta.${odoo.pos.error ? ` ${odoo.pos.error}` : ""}`,
+        reintentar: permisos.crearPedido,
+      };
+    } else if (odoo.errorStock) {
+      aviso = { tono: "error", texto: odoo.errorStock, reintentar: yaTerminado(p) };
+    } else {
+      aviso = { tono: "ok", texto: "Nota cobrada y stock descontado en el Punto de Venta." };
+    }
+  } else if (p.estado === "anulado") {
     if (odoo.anuladaEnOdoo) aviso = { tono: "ok", texto: "Venta cancelada en Odoo: lo reservado quedó libre." };
     else if (odoo.errorAnulacion)
       aviso = {
@@ -1136,7 +1152,12 @@ function EstadoOdoo({
         )}
         <span className={aviso.tono === "nota" ? "text-muted-foreground" : undefined}>{aviso.texto}</span>
       </p>
-      {permisos.gestionarCotizaciones && (
+      {odoo.pos?.url && (
+        <a href={odoo.pos.url} className="text-muted-foreground font-mono hover:underline" target="_blank" rel="noreferrer">
+          {odoo.pos.referencia ?? "Ver nota en Odoo"}
+        </a>
+      )}
+      {!odoo.pos && permisos.gestionarCotizaciones && (
         <Link href={`/cotizaciones/${odoo.cotizacionId}`} className="text-muted-foreground font-mono hover:underline">
           {odoo.orderName ?? "Cotización"}
         </Link>

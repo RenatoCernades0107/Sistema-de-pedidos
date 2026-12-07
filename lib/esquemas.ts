@@ -218,6 +218,7 @@ const MENSAJE_ORDEN_COMPRA = `La orden de compra es muy larga (máximo ${MAX_ORD
 export const esquemaFormNuevoPedido = z
   .object({
     tipoDocumentoVenta,
+    solicitudPos: z.uuid().optional(),
     destinoCobroNota: destinoCobroNota.nullish(),
     destino: z.enum(["local", "provincia"]),
     entrega: lugarEntrega,
@@ -966,6 +967,7 @@ const lineasDePedido = z
 export const esquemaRegistroPedido = z
   .object({
     tipoDocumentoVenta,
+    solicitudPos: z.uuid().nullish(),
     destinoCobroNota: destinoCobroNota.nullish(),
     cotizacionId: z.uuid().nullable(),
     clienteId: z.number().int().positive().nullable(),
@@ -1005,6 +1007,9 @@ export const esquemaRegistroPedido = z
   })
   .superRefine((v, ctx) => {
     reglasNotaVenta(v, ctx);
+    if (v.tipoDocumentoVenta === "nota_venta" && !v.solicitudPos) {
+      ctx.addIssue({ code: "custom", path: ["solicitudPos"], message: "Vuelve a abrir el formulario para registrar la nota en caja." });
+    }
     if (!v.cotizacionId) {
       if (!v.clienteId) ctx.addIssue({ code: "custom", path: ["clienteId"], message: "Elige el cliente" });
       if (!v.lineas) {

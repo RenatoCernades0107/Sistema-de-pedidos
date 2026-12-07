@@ -378,6 +378,7 @@ export function lineasParaOdoo(
       codigo: pieza!.codigo,
       cantidad: 1,
       precioUnitario: p.cobro.monto,
+      lote: p.origen.tipo === "sobrante" ? p.origen.id : undefined,
       descripcion: `Pieza ${p.origen.tipo === "sobrante" ? p.origen.id : ""} de ${medida(p.ancho)}×${medida(p.alto)} cm. ${paraCortar}`,
     })),
     {
@@ -398,7 +399,7 @@ const redondear2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
  * El producto Pieza de cada corte que usa sobrantes del almacén, por posición:
  * hay que tenerlo en Odoo (y vendible) antes de cotizar.
  */
-async function productosPieza(lineas: LineaGuardada[]) {
+export async function productosPieza(lineas: LineaGuardada[]) {
   const salida = new Map<number, ProductoPieza>();
   for (const l of lineas) {
     if (!l.corte || sobrantesUsados(l.corte).length === 0) continue;
@@ -449,6 +450,9 @@ export async function sincronizarConOdoo(id: string): Promise<ResultadoSincroniz
   // Sin la caché de la petición: quien llama puede haberla creado hace un instante.
   const c = await leerCotizacion(id);
   if (!c) return { ok: false, error: "La cotización ya no existe." };
+  if (c.pedido && await pedidoDePuntoDeVenta(c.pedido.codigo)) {
+    return { ok: false, error: "La nota de venta se sincroniza desde su pedido con el Punto de Venta." };
+  }
   if (c.sincronizacion === "sincronizada" && c.odooOrderName) {
     return { ok: true, orderName: c.odooOrderName };
   }
@@ -747,6 +751,13 @@ async function alinearCortesEnOdoo(id: string, orderId: number) {
     .eq("id", id);
 }
 
+async function pedidoDePuntoDeVenta(codigo: string) {
+  const supabase = await clienteServidor();
+  const { data, error } = await supabase.from("pedidos").select("pos_solicitud").eq("codigo", codigo).maybeSingle();
+  if (error) throw new Error(error.message);
+  return !!data?.pos_solicitud;
+}
+
 /**
  * Confirma en Odoo la cotización de la que salió un pedido: la `sale.order` pasa
  * de cotización a pedido de venta. Anota el resultado en la fila; si Odoo falla,
@@ -760,12 +771,15 @@ export async function confirmarEnOdoo(id: string): Promise<{ ok: true } | { ok: 
   // Sin `cargarCotizacion`: está en caché por petición, y el alta acaba de cambiar la fila.
   const { data: c, error } = await supabase
     .from("cotizaciones")
-    .select("odoo_order_id, pedido_id")
+    .select("odoo_order_id, pedido_id, pedido:pedidos!cotizaciones_pedido_id_fkey(pos_solicitud)")
     .eq("id", id)
     .maybeSingle();
   if (error) return { ok: false, error: mensajeDeError(error) };
   if (!c) return { ok: false, error: "La cotización ya no existe." };
   if (!c.pedido_id) return { ok: false, error: "Esta cotización todavía no tiene pedido." };
+  if (c.pedido?.pos_solicitud) {
+    return { ok: false, error: "La nota de venta se cobra en el Punto de Venta." };
+  }
 
   // Un pedido registrado con Odoo caído: primero hay que crear la orden allá.
   let orderId = c.odoo_order_id;
