@@ -201,6 +201,8 @@ function sembrar() {
       { id: 3, code: "07", name: "Nota de crédito" },
     ] as Registro[],
     "res.country": [{ id: 173, code: "PE", name: "Perú" }] as Registro[],
+    "res.city": [{ id: 8, name: "Huaraz", state_id: [1150, "Áncash"], country_id: [173, "Perú"] }] as Registro[],
+    "l10n_pe.res.city.district": [{ id: 85, code: "020101", city_id: [8, "Huaraz"] }] as Registro[],
     "l10n_latam.identification.type": [
       { id: 4, name: "RUC", l10n_pe_vat_code: "6" },
       { id: 5, name: "DNI", l10n_pe_vat_code: "1" },
@@ -255,7 +257,10 @@ const CAMPOS: Record<string, string[]> = {
   "res.partner": [
     "name", "vat", "phone", "email", "street", "city", "is_company", "parent_id", "write_date", "active",
     "country_id", "l10n_latam_identification_type_id", "customer_rank", "type", "function", "property_account_position_id",
+    "city_id", "state_id", "l10n_pe_district", "zip",
   ],
+  "res.city": ["name", "state_id", "country_id"],
+  "l10n_pe.res.city.district": ["code", "city_id"],
   "product.product": [
     "name", "display_name", "default_code", "barcode", "lst_price", "uom_id", "categ_id",
     "write_date", "active", "sale_ok", "product_tmpl_id", "qty_available", "free_qty", "standard_price",
@@ -551,7 +556,9 @@ export async function crearOdooFalso(
       }
       t.push({
         id, name: vals.name, vat: vals.vat ?? false, phone: vals.phone ?? false, email: vals.email ?? false,
-        city: false, is_company: vals.is_company ?? false, active: true,
+        street: vals.street ?? false, zip: vals.zip ?? false, city: vals.city ?? false,
+        city_id: vals.city_id ?? false, state_id: vals.state_id ?? false, l10n_pe_district: vals.l10n_pe_district ?? false,
+        is_company: vals.is_company ?? false, active: true,
         // Un contacto es hijo de su empresa; sin `type`, Odoo lo toma como "contact".
         parent_id: vals.parent_id ? [vals.parent_id, String(t.find((p) => p.id === vals.parent_id)?.name ?? "")] : false,
         type: vals.type ?? "contact", function: vals.function ?? false,

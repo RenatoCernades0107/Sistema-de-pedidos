@@ -896,6 +896,12 @@ export const esquemaNuevoClienteOdoo = z.object({
     .max(200, "La dirección es demasiado larga")
     .optional()
     .transform((d) => d || null),
+  ubigeo: z
+    .string()
+    .trim()
+    .refine((codigo) => codigo === "" || /^\d{6}$/.test(codigo), "El ubigeo debe tener seis dígitos")
+    .optional()
+    .transform((codigo) => codigo || null),
   telefono: z
     .string()
     .trim()
@@ -926,6 +932,13 @@ export const esquemaNuevoClienteOdoo = z.object({
         : null,
     )
     .optional(),
+}).superRefine(({ direccion, ubigeo }, ctx) => {
+  if (direccion && !ubigeo) {
+    ctx.addIssue({ code: "custom", path: ["ubigeo"], message: "Ingresa el ubigeo del distrito de la dirección" });
+  }
+  if (ubigeo && !direccion) {
+    ctx.addIssue({ code: "custom", path: ["direccion"], message: "Ingresa la calle y el número de la dirección" });
+  }
 });
 
 /** Una persona más de una empresa que ya existe: se agrega desde la cotización. */

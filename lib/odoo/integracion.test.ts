@@ -129,6 +129,26 @@ async function crearClienteDirecto(nombre: string) {
 }
 
 describe("crear clientes", () => {
+  it("registra la dirección y su ubigeo en los campos de la localización peruana", async () => {
+    const { cliente } = await crearCliente({
+      nombre: "E2E Cliente Huaraz", documento: null, telefono: null, email: null,
+      direccion: "Av. Prueba 123", ubigeo: "020101",
+    });
+    expect(odoo.estado().partners.find((p) => p.id === cliente.id)).toMatchObject({
+      street: "Av. Prueba 123", zip: "020101", l10n_pe_district: 85,
+      city_id: 8, city: "Huaraz", state_id: 1150, country_id: 173,
+    });
+  });
+
+  it("rechaza un ubigeo que no existe antes de crear el cliente", async () => {
+    const total = odoo.estado().partners.length;
+    await expect(crearCliente({
+      nombre: "E2E Cliente", documento: null, telefono: null, email: null,
+      direccion: "Av. Prueba 123", ubigeo: "999999",
+    })).rejects.toThrow("El ubigeo no existe en Odoo");
+    expect(odoo.estado().partners).toHaveLength(total);
+  });
+
   it("con RUC: tipo de documento RUC, país Perú y empresa", async () => {
     const r = await crearCliente({ nombre: "E2E Nueva Empresa SAC", documento: "20512345671", telefono: "999888777", email: null });
     expect(r.existia).toBe(false);

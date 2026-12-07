@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -35,6 +35,7 @@ export function prellenado(texto: string): FormNuevoClienteOdoo {
     nombre: esDocumento ? "" : limpio,
     documento: esDocumento ? soloDigitos(limpio) : "",
     direccion: "",
+    ubigeo: "",
     telefono: "",
     email: "",
     contacto: { nombre: "", cargo: "", telefono: "", email: "" },
@@ -59,7 +60,7 @@ export function CrearCliente({
 }) {
   return (
     <Dialog open={abierto} onOpenChange={(v) => !v && alCerrar()} triggerId={null}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Nuevo cliente</DialogTitle>
           <DialogDescription>
@@ -87,7 +88,11 @@ export function FormularioCliente({
   alDescartar?: () => void;
 }) {
   const [pendiente, iniciar] = useTransition();
-  const valores = datosIniciales ?? { ...prellenado(textoInicial), telefono: conversacion?.telefono ?? "" };
+  const valores = {
+    ...prellenado(textoInicial),
+    telefono: conversacion?.telefono ?? "",
+    ...datosIniciales,
+  };
   const form = useForm<FormNuevoClienteOdoo, unknown, NuevoClienteOdoo>({
     resolver: zodResolver(esquemaNuevoClienteOdoo),
     mode: "onTouched",
@@ -103,6 +108,7 @@ export function FormularioCliente({
       nombre: campos.nombre ?? "",
       documento: campos.documento ?? "",
       direccion: campos.direccion ?? "",
+      ubigeo: campos.ubigeo ?? "",
       telefono: campos.telefono ?? "",
       email: campos.email ?? "",
       contacto: {
@@ -122,6 +128,7 @@ export function FormularioCliente({
   const documento = useWatch({ control: form.control, name: "documento" });
   type Resultado = { ruc: string; ok: RespuestaRuc | null; mensaje?: string };
   const [resultado, setResultado] = useState<Resultado | null>(null);
+  const direccionAutocompletada = useRef<{ ruc: string; direccion?: string; ubigeo?: string } | null>(null);
   const ruc = soloDigitos(documento ?? "");
   const rucConsultable = ruc.length === 11 && rucValido(ruc);
   // Un RUC 20 es una empresa: su teléfono y correo son de la persona que la atiende.
@@ -155,19 +162,36 @@ export function FormularioCliente({
     return () => control.abort();
   }, [ruc, dniConsultable, form]);
   useEffect(() => {
+    const anterior = direccionAutocompletada.current;
+    if (anterior && anterior.ruc !== ruc) {
+      if (anterior.direccion && anterior.direccion === form.getValues("direccion")) form.setValue("direccion", "");
+      if (anterior.ubigeo && anterior.ubigeo === form.getValues("ubigeo")) form.setValue("ubigeo", "");
+      direccionAutocompletada.current = null;
+    }
     if (!rucConsultable) return;
     const control = new AbortController();
     (async () => {
       try {
         const r = await fetch(`/api/clientes/ruc/${ruc}`, { signal: control.signal });
         const j = await r.json().catch(() => null);
+        if (control.signal.aborted) return;
         if (!r.ok || !j?.razon_social) {
           setResultado({ ruc, ok: null, mensaje: j?.error ?? "No se pudo consultar el RUC." });
           return;
         }
         const datos = j as RespuestaRuc;
         if (!form.getValues("nombre")?.trim()) form.setValue("nombre", datos.razon_social, { shouldValidate: true });
-        if (!form.getValues("direccion")?.trim() && datos.direccion) form.setValue("direccion", datos.direccion);
+        const completada: NonNullable<typeof direccionAutocompletada.current> = { ruc };
+        if (!form.getValues("direccion")?.trim() && datos.direccion) {
+          form.setValue("direccion", datos.direccion);
+          completada.direccion = datos.direccion;
+        }
+        if (datos.direccion && form.getValues("direccion")?.trim() === datos.direccion
+          && !form.getValues("ubigeo")?.trim() && /^\d{6}$/.test(datos.ubigeo)) {
+          form.setValue("ubigeo", datos.ubigeo, { shouldValidate: true });
+          completada.ubigeo = datos.ubigeo;
+        }
+        direccionAutocompletada.current = completada;
         setResultado({ ruc, ok: datos });
       } catch (e) {
         if ((e as Error).name !== "AbortError") setResultado({ ruc, ok: null, mensaje: "No se pudo consultar el RUC." });
@@ -189,7 +213,9 @@ export function FormularioCliente({
         ? { tipo: "ok", ruc: resultado.ok }
         : { tipo: "error", mensaje: resultado.mensaje ?? "" };
 
-  const enviar = form.handleSubmit(() =>
+  const consultandoRuc = rucConsultable && consulta.tipo === "buscando";
+  const enviar = form.handleSubmit(() => {
+    if (consultandoRuc) return;
     iniciar(async () => {
       // Se manda lo tecleado, no lo que devolvió el resolver: este ya pasó por
       // los `transform` del esquema ("" → null) y el servidor, que valida otra
@@ -217,8 +243,8 @@ export function FormularioCliente({
       }
       if (conversacion && !r.errorContacto) await autoguardado.terminar();
       alCrear(r.cliente, r.contacto);
-    }),
-  );
+    });
+  });
 
   return (
     <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
@@ -245,7 +271,15 @@ export function FormularioCliente({
         />
       </Campo>
       <Campo label="Dirección" error={errores.direccion?.message}>
-        <Input placeholder="opcional" aria-invalid={!!errores.direccion} {...form.register("direccion")} />
+        <Input placeholder="Calle, número y referencias" aria-invalid={!!errores.direccion} {...form.register("direccion")} />
+      </Campo>
+      <Campo
+        label="Ubigeo del distrito"
+        requerido={!!campos.direccion?.trim()}
+        ayuda="Código INEI de seis dígitos. Odoo completa el distrito, la provincia y el departamento."
+        error={errores.ubigeo?.message}
+      >
+        <Input inputMode="numeric" maxLength={6} aria-invalid={!!errores.ubigeo} {...form.register("ubigeo")} />
       </Campo>
       {esEmpresa ? (
         <fieldset className="flex flex-col gap-4 rounded-lg border p-3" data-testid="contacto-nuevo">
@@ -283,10 +317,10 @@ export function FormularioCliente({
 
       {conversacion ? <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3">
         {alDescartar && <ControlesBorradorConversacion borrador={autoguardado} alDescartar={alDescartar} />}
-        <Button type="submit" disabled={pendiente}>{pendiente ? "Creando en Odoo…" : "Crear cliente"}</Button>
+        <Button type="submit" disabled={pendiente || consultandoRuc}>{pendiente ? "Creando en Odoo…" : "Crear cliente"}</Button>
       </div> : <DialogFooter>
         <DialogClose render={<Button variant="outline" type="button" />}>Cancelar</DialogClose>
-        <Button type="submit" disabled={pendiente}>
+        <Button type="submit" disabled={pendiente || consultandoRuc}>
           {pendiente ? "Creando en Odoo…" : "Crear cliente"}
         </Button>
       </DialogFooter>}
