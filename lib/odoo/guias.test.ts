@@ -94,6 +94,30 @@ describe("entrega para la guía", () => {
   });
 });
 
+describe("transporte privado de la guía", () => {
+  const transporte = {
+    transportista: null,
+    conductor: { tipoDocumento: "DNI" as const, numero: "12345678", nombres: "Ana", apellidos: "Pérez", licencia: "Q12345678" },
+    placa: "ABC-123",
+  };
+
+  it("omite los datos del conductor y la placa de una guía M1 o L aunque el formulario anterior los envíe", async () => {
+    meta.x_m1 = { type: "boolean", string: "Traslado en vehículo M1 o L" };
+
+    await emitirGuia(entrega, { ...datos, transporte });
+
+    expect(llamada("stock.picking", "write")?.[2]).toEqual([[14], { es_guia: true, x_m1: true }]);
+    expect(llamada("stock.picking", "enviar")).toBeDefined();
+  });
+
+  it("bloquea una guía fuera de M1 o L si la entrega carece de campos del conductor", async () => {
+    await expect(emitirGuia(entrega, { ...datos, vehiculoM1: false, transporte })).rejects.toThrow("no tiene los campos del conductor");
+
+    expect(llamada("stock.picking", "write")).toBeUndefined();
+    expect(llamada("stock.picking", "enviar")).toBeUndefined();
+  });
+});
+
 describe("dirección de llegada de la guía", () => {
   it("muestra la dirección actual de la entrega", async () => {
     expect(await direccionDeEntrega(14)).toBe("Jr. Lima 100\nLima");

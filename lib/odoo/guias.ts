@@ -414,7 +414,9 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
     await poner("vehiculoM1", datos.vehiculoM1);
     await poner("programada", false);
     if (meta.note && datos.nota.trim()) valores.note = datos.nota.trim();
-    Object.assign(valores, await valoresDeTransporte(meta, c, datos.transporte));
+    if (datos.modoTransporte !== "Transporte privado" || !datos.vehiculoM1) {
+      Object.assign(valores, await valoresDeTransporte(meta, c, datos.transporte));
+    }
     if (datos.llegada) Object.assign(valores, await valoresDeLlegada(e.pickingId, datos.llegada, camposDeLlegada(meta, c)));
     await ejecutar("stock.picking", "write", [[e.pickingId], valores]);
     await agregarReferencia(e.pickingId, meta, c, datos.referencia);
