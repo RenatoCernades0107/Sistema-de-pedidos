@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { z } from "zod";
 import { Layers, Plus, X } from "lucide-react";
 import { materialDeCorte } from "@/lib/cortes/guardado";
 import { MODALIDADES } from "@/lib/cortes/calcular";
@@ -87,10 +88,12 @@ export function DialogoPlanchas({
   cortes,
   almacenes = [],
   alPasarAListo,
+  claveBorrador,
   retazoMin = 30,
   pendiente,
   alConfirmar,
 }: {
+  claveBorrador?: string;
   abierto: boolean;
   alCambiar: (abierto: boolean) => void;
   cortes: LineaDePedido[];
@@ -119,6 +122,7 @@ export function DialogoPlanchas({
         {/* Se monta al abrir: así cada vez llega con lo último anotado. */}
         {abierto && (
           <Formulario
+            claveBorrador={claveBorrador}
             cortes={cortes}
             almacenes={almacenes}
             alPasarAListo={alPasarAListo}
@@ -135,9 +139,16 @@ export function DialogoPlanchas({
   );
 }
 
-let siguienteClave = 1;
+const datosLocales = z.object({
+  base: z.string(),
+  valores: z.array(z.array(z.string())),
+  sobrantes: z.array(z.array(z.object({
+    clave: z.number(), largo: z.string(), ancho: z.string(), ubicacion: z.string(), almacenId: z.string().nullable(),
+  }))),
+});
 
 function Formulario({
+  claveBorrador,
   cortes,
   almacenes,
   alPasarAListo,
@@ -145,6 +156,7 @@ function Formulario({
   pendiente,
   alConfirmar,
 }: {
+  claveBorrador?: string;
   cortes: LineaDePedido[];
   almacenes: Almacen[];
   alPasarAListo?: boolean;
@@ -154,19 +166,28 @@ function Formulario({
 }) {
   // Un campo por corte; si el corte mezcla formatos, uno por formato.
   const porFormato = cortes.map((l) => planchasPorFormatoDe(l));
-  const [valores, setValores] = useState<string[][]>(() =>
-    cortes.map((l, i) => porFormato[i]?.map((f) => n(f.usadas)) ?? [n(planchasDe(l))]),
-  );
+  const iniciales = cortes.map((l, i) => porFormato[i]?.map((f) => n(f.usadas)) ?? [n(planchasDe(l))]);
+  const base = JSON.stringify(cortes.map((l, i) => [l.posicion, l.corte, iniciales[i]]));
+  // El formulario se monta solo al abrir el diálogo, ya en el navegador.
+  const [local] = useState(() => {
+    if (!claveBorrador) return null;
+    try {
+      const guardado = datosLocales.safeParse(JSON.parse(localStorage.getItem(claveBorrador) ?? "null"));
+      if (guardado.success && guardado.data.base === base) return guardado.data;
+    } catch { /* El navegador puede bloquear el almacenamiento. */ }
+    return null;
+  });
+  const [valores, setValores] = useState<string[][]>(local?.valores ?? iniciales);
   const [errores, setErrores] = useState<(string | null)[][]>(() => valores.map((vs) => vs.map(() => null)));
   const cambiarValor = (i: number, k: number, v: string) => {
     setValores((prev) => prev.map((vs, j) => (j === i ? vs.map((x, m) => (m === k ? v : x)) : vs)));
     setErrores((prev) => prev.map((es, j) => (j === i ? es.map((x, m) => (m === k ? null : x)) : es)));
   };
   const [sobrantes, setSobrantes] = useState<SobranteEnEdicion[][]>(() =>
-    cortes.map((l) =>
+    local?.sobrantes ?? cortes.map((l) =>
       alPasarAListo && l.corte?.sobrantes
-        ? sobrantesDeCorte(l.corte, retazoMin).map((s) => ({
-            clave: siguienteClave++,
+        ? sobrantesDeCorte(l.corte, retazoMin).map((s, i) => ({
+            clave: i + 1,
             largo: n(s.largo),
             ancho: n(s.ancho),
             ubicacion: "",
@@ -175,6 +196,12 @@ function Formulario({
         : [],
     ),
   );
+  useEffect(() => {
+    if (!claveBorrador) return;
+    try { localStorage.setItem(claveBorrador, JSON.stringify({ base, valores, sobrantes })); }
+    catch { /* Todavía se puede confirmar aunque el navegador bloquee el borrador. */ }
+  }, [base, claveBorrador, valores, sobrantes]);
+
   const [errorSobrantes, setErrorSobrantes] = useState<string | null>(null);
 
   const cambiarSobrante = (i: number, clave: number, cambios: Partial<SobranteEnEdicion>) => {
@@ -358,7 +385,7 @@ function Formulario({
                               ? [
                                   ...lista,
                                   {
-                                    clave: siguienteClave++,
+                                    clave: Math.max(0, ...lista.map(s => s.clave)) + 1,
                                     largo: "",
                                     ancho: "",
                                     ubicacion: "",
