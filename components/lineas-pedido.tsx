@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CircleCheck,
   Factory,
+  Save,
   Loader2,
   NotebookPen,
   Package,
@@ -47,6 +48,8 @@ import { nombreDeGrupo, type GrupoPlancha } from "@/lib/cortes/catalogo";
 import { VisorArchivo } from "@/components/visor-archivo";
 import { urlAdjunto } from "@/app/(app)/adjuntos-acciones";
 import { cantidadDeMaterial } from "@/lib/terminados/guardado";
+import { FilaConsumo } from "@/components/fila-consumo";
+import { z } from "zod";
 import { BarraAgregar } from "@/components/cotizaciones/barra-agregar";
 import { Input } from "@/components/ui/input";
 import type { ProductoOdoo } from "@/lib/odoo/tipos";
@@ -356,6 +359,21 @@ function borradorDe(lineas: LineaDePedido[]): Borrador {
   return { planchas, materiales };
 }
 
+const esquemaLocal = z.object({
+  base: z.string(),
+  borrador: z.object({
+    planchas: z.record(z.string(), z.string()),
+    materiales: z.record(z.string(), z.array(z.object({
+      productoId: z.number(), nombre: z.string(), codigo: z.string().nullable(),
+      unidad: z.string().nullable(), estimado: z.number().nullable(), usado: z.string(), quitado: z.boolean(),
+    }))),
+  }),
+  sobrantes: z.record(z.string(), z.array(z.object({
+    clave: z.number(), grupoId: z.string().nullable(), largo: z.string(), ancho: z.string(),
+    ubicacion: z.string(), almacenId: z.string().nullable(),
+  }))),
+});
+
 const mismoBorrador = (a: Borrador, b: Borrador) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -393,16 +411,10 @@ export function MaterialesPedido({
   aListo?: boolean;
   alSalirDeListo?: () => void;
 }) {
-  const { cambiarEstado, pendiente: moviendo } = useStore();
+  const { cambiarEstado, pendiente: moviendo, usuario } = useStore();
   const original = borradorDe(lineas);
   const claveOriginal = JSON.stringify(original);
-  const [base, setBase] = useState(claveOriginal);
   const [borrador, setBorrador] = useState<Borrador>(original);
-  // Cuando llega lo guardado (o lo cambió otra persona), se parte de nuevo de eso.
-  if (base !== claveOriginal) {
-    setBase(claveOriginal);
-    setBorrador(original);
-  }
   const [error, setError] = useState<string | null>(null);
   const [conSobrantes, setConSobrantes] = useState(false);
   /** Los pedazos de plancha que quedaron de cada producto terminado, al pasar a Listo. */
@@ -421,6 +433,44 @@ export function MaterialesPedido({
   const conHojaDeCorte = lineas.some((x) => x.corte || x.terminado?.corte);
   const cambiado = !mismoBorrador(borrador, original);
   const ocupado = guardando || moviendo;
+
+  const claveLocal = `consumo-v1:${encodeURIComponent(usuario)}:${p.codigo}`;
+  const identidad = JSON.stringify([claveLocal, claveOriginal, editable, p.estado]);
+  const [cargado, setCargado] = useState("");
+  const [falloLocal, setFalloLocal] = useState(false);
+  const tieneCambios = cambiado || Object.values(sobrantesTerminados).some(lista => lista.length > 0);
+
+  useEffect(() => {
+    let datos: z.infer<typeof esquemaLocal> | undefined;
+    try {
+      const texto = localStorage.getItem(claveLocal);
+      if (editable && texto) {
+        const lectura = esquemaLocal.safeParse(JSON.parse(texto));
+        if (lectura.success && lectura.data.base === claveOriginal) datos = lectura.data;
+      }
+
+    } catch { /* El formulario sigue disponible sin almacenamiento local. */ }
+    // La lectura del almacenamiento del navegador se hace después de hidratar.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBorrador(datos?.borrador ?? JSON.parse(claveOriginal));
+    setSobrantesTerminados(datos?.sobrantes ?? {});
+    setCargado(identidad);
+  }, [identidad, claveLocal, claveOriginal, editable]);
+
+  useEffect(() => {
+    if (cargado !== identidad || !editable) return;
+    try {
+      if (tieneCambios) localStorage.setItem(claveLocal, JSON.stringify({ base: claveOriginal, borrador, sobrantes: sobrantesTerminados }));
+      else localStorage.removeItem(claveLocal);
+      // El resultado de la escritura se muestra también cuando el navegador la bloquea.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setFalloLocal(false);
+    } catch { setFalloLocal(true); }
+  }, [cargado, identidad, editable, tieneCambios, claveLocal, claveOriginal, borrador, sobrantesTerminados]);
+
+  const limpiarLocal = () => {
+    try { localStorage.removeItem(claveLocal); localStorage.removeItem(`${claveLocal}:cortes`); } catch { /* Almacenamiento no disponible. */ }
+  };
 
   const cambiarPlanchas = (clave: string | number, texto: string) => {
     setError(null);
@@ -571,37 +621,35 @@ export function MaterialesPedido({
     const deTerminados = leerSobrantesTerminados();
     if (typeof deTerminados === "string") return setError(deTerminados);
     if (conPiloto) {
-      // Lo usado se guarda primero: el diálogo de sobrantes llega con eso puesto.
-      iniciar(async () => {
-        const r = await anotar(leido);
-        if (r.ok) setConSobrantes(true);
-        else toast.error("No se guardó", { description: r.error });
-      });
+      setConSobrantes(true);
       return;
     }
     iniciar(async () => {
       // Al pasar, el aviso se va solo (el pedido ya está en Listo): la URL no se toca
       // mientras la página se refresca.
-      await cambiarEstado(p.codigo, "listo", {
+      const r = await cambiarEstado(p.codigo, "listo", {
         planchas: leido.planchas.length ? leido.planchas : undefined,
         materiales: leido.materiales.length ? leido.materiales : undefined,
         sobrantes: deTerminados.length ? deTerminados : undefined,
       });
+      if (r.ok) limpiarLocal();
     });
   };
 
   const descartar = () => {
     setError(null);
     setBorrador(original);
+    setSobrantesTerminados({});
+    limpiarLocal();
   };
 
   const unidadPlancha = (v: string) => (Number(v.replace(",", ".")) === 1 ? "plancha" : "planchas");
 
   return (
     <section className="bg-card shadow-card rounded-xl border" aria-labelledby="titulo-materiales">
-      <header className="flex flex-wrap items-center gap-2 border-b py-2 pr-2 pl-4">
-        <h2 id="titulo-materiales" className="mr-auto text-sm font-medium">
-          Materiales del pedido
+      <header className="flex flex-wrap items-center gap-2 border-b px-4 py-4">
+        <h2 id="titulo-materiales" className="mr-auto flex items-center gap-2 text-xl font-semibold">
+          <Boxes className="text-primary" /> Materiales del pedido
         </h2>
         {conHojaDeCorte && (
           <Button
@@ -618,17 +666,50 @@ export function MaterialesPedido({
       </header>
 
       {aListo && editable && (
-        <div className="border-primary/30 bg-primary/[0.06] flex gap-2.5 border-b px-4 py-3 text-sm" role="status">
+        <div className="border-primary/30 bg-primary/[0.06] flex gap-2.5 border-b px-4 py-4 text-base" role="status">
           <CircleCheck className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />
           <p>
             <span className="font-medium">Para pasar a Listo, revisa lo que de verdad se usó.</span>{" "}
             <span className="text-muted-foreground">
-              Corrige lo usado si hace falta y confirma: eso se descuenta del stock en Odoo.
+              Al confirmar, se descontarán del inventario las cantidades de la columna «Usado».
             </span>
           </p>
         </div>
       )}
 
+      {editable ? (
+        <div>
+          <p role="status" className="text-muted-foreground flex items-center gap-2 border-b px-4 py-3 text-sm">
+            <Save className="size-5 shrink-0" />
+            {falloLocal ? "Este navegador no pudo guardar el borrador." : tieneCambios ? "Borrador guardado en este navegador" : "Tu borrador se guarda automáticamente en este navegador."}
+          </p>
+          {lineas.map(l => (
+            <section key={l.posicion} className="border-b">
+              <h3 className="bg-muted/50 px-4 py-3 font-semibold">Ítem {l.posicion} · {nombreDeLinea(l)}</h3>
+              {l.corte ? (planchasPorFormatoDe(l)?.map(f => ({ clave: `${l.posicion}|${f.codigo}`, ...f }))
+                ?? [{ clave: String(l.posicion), codigo: l.corte.formato.codigo, calculadas: planchasCalculadas(l) }]).map(f => {
+                const valor = borrador.planchas[f.clave] ?? "";
+                return <FilaConsumo key={f.clave} nombre={materialDeCorte(l.corte!)} codigo={f.codigo}
+                  previsto={`${n(f.calculadas)} ${unidadPlancha(String(f.calculadas))}`} unidad={unidadPlancha(valor)}
+                  usado={valor} etiqueta={`Planchas usadas (${f.codigo})`} alEditar={v => cambiarPlanchas(f.clave, v)}
+                  alQuitar={() => cambiarPlanchas(f.clave, "0")} />;
+              }) : l.terminado ? <>
+                {(borrador.materiales[l.posicion] ?? []).map(m => (
+                  <FilaConsumo key={m.productoId} nombre={m.nombre} codigo={m.codigo}
+                    previsto={m.estimado === null ? null : cantidadDeMaterial({ cantidad: m.estimado, unidad: m.unidad })}
+                    unidad={m.unidad === "plancha" ? unidadPlancha(m.usado) : m.unidad ?? "un"} usado={m.usado} etiqueta={`Cantidad usada de ${m.nombre}`} quitado={m.quitado}
+                    alEditar={usado => cambiarMaterial(l.posicion, m.productoId, { usado })}
+                    alQuitar={() => quitarMaterial(l.posicion, m)}
+                    alRestaurar={() => cambiarMaterial(l.posicion, m.productoId, { quitado: false, usado: t3(m.estimado ?? 1) })} />
+                ))}
+                <BarraAgregar soloMateriales className="px-4 py-3" alAgregar={prod => agregarMaterial(l.posicion, prod)}
+                  catalogo={catalogo} ruta="/api/terminados/materiales" sinPrecio />
+              </> : <FilaConsumo nombre={l.nombre} codigo={l.codigo} previsto={`${n(l.cantidad)} un`}
+                usado={n(l.cantidad)} unidad="un" etiqueta="Cantidad vendida" />}
+            </section>
+          ))}
+        </div>
+      ) : (
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -665,22 +746,7 @@ export function MaterialesPedido({
                             {n(f.calculadas)} {f.calculadas === 1 ? "plancha" : "planchas"}
                           </td>
                           <td className="py-1.5 pr-4 text-right align-middle whitespace-nowrap">
-                            {editable ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                <Input
-                                  inputMode="decimal"
-                                  aria-label={`Planchas usadas (${f.codigo})`}
-                                  className="tnum h-8 w-20 text-right"
-                                  value={valor}
-                                  onChange={(e) => cambiarPlanchas(f.clave, e.target.value)}
-                                />
-                                <span className="text-muted-foreground w-14 text-left text-xs">{unidadPlancha(valor)}</span>
-                              </span>
-                            ) : (
-                              <span className="tnum">
-                                {valor} {unidadPlancha(valor)}
-                              </span>
-                            )}
+                            <span className="tnum">{valor} {unidadPlancha(valor)}</span>
                           </td>
                         </tr>
                       );
@@ -706,59 +772,10 @@ export function MaterialesPedido({
                           {m.estimado === null ? "—" : cantidadDeMaterial({ cantidad: m.estimado, unidad: m.unidad })}
                         </td>
                         <td className="py-1.5 pr-4 text-right align-middle whitespace-nowrap">
-                          {!editable ? (
-                            <span className="tnum">
-                              {m.quitado ? "0" : cantidadDeMaterial({ cantidad: Number(m.usado) || 0, unidad: m.unidad })}
-                            </span>
-                          ) : m.quitado ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => cambiarMaterial(l.posicion, m.productoId, { quitado: false, usado: t3(m.estimado ?? 1) })}
-                            >
-                              <RotateCw className="size-3.5" />
-                              Volver a usar
-                            </Button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5">
-                              <Input
-                                inputMode="decimal"
-                                aria-label={`Cantidad usada de ${m.nombre}`}
-                                className="tnum h-8 w-20 text-right"
-                                value={m.usado}
-                                onChange={(e) => cambiarMaterial(l.posicion, m.productoId, { usado: e.target.value })}
-                              />
-                              <span className="text-muted-foreground w-14 truncate text-left text-xs">{m.unidad ?? "un"}</span>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Quitar ${m.nombre}`}
-                                title="No se usó"
-                                onClick={() => quitarMaterial(l.posicion, m)}
-                              >
-                                <X />
-                              </Button>
-                            </span>
-                          )}
+                          {m.quitado ? "0" : cantidadDeMaterial({ cantidad: Number(m.usado) || 0, unidad: m.unidad })}
                         </td>
                       </tr>
                     ))}
-                    {editable && (
-                      <tr className="border-b">
-                        <td className="tnum text-muted-foreground py-2 pr-3 pl-4 align-top">{filas.length === 0 ? l.posicion : ""}</td>
-                        <td colSpan={3} className="py-2 pr-4">
-                          <div className="max-w-md">
-                            <BarraAgregar
-                              alAgregar={(prod) => agregarMaterial(l.posicion, prod)}
-                              catalogo={catalogo}
-                              ruta="/api/terminados/materiales"
-                              sinPrecio
-                              etiqueta={`Agregar material usado en ${l.terminado.nombre}`}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                   </Fragment>
                 );
               }
@@ -781,6 +798,7 @@ export function MaterialesPedido({
           </tbody>
         </table>
       </div>
+      )}
 
       {conSobrantesTerminados && (
         <div className="flex flex-col gap-3 border-b px-4 py-3">
@@ -808,25 +826,23 @@ export function MaterialesPedido({
         </p>
       )}
 
-      {editable && (aListo || cambiado) && (
-        <div className="bg-muted/30 flex flex-wrap items-center justify-end gap-2 border-b px-4 py-2.5">
+      {editable && (aListo || tieneCambios) && (
+        <div className="bg-muted/30 [&_button]:min-h-11 flex flex-wrap items-center justify-end gap-2 border-b px-4 py-2.5">
           <p className="text-muted-foreground mr-auto text-xs">
-            {aListo ? "Lo usado se descuenta del stock en Odoo al confirmar." : "Cambios sin guardar."}
+            {aListo ? "Lo usado se descuenta del stock en Odoo al confirmar." : "Guarda para compartir los cambios con el equipo."}
           </p>
           {aListo ? (
             <>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  descartar();
-                  alSalirDeListo?.();
-                }}
+                onClick={alSalirDeListo}
                 disabled={ocupado}
               >
-                Cancelar
+                Salir
               </Button>
-              <Button size="sm" onClick={pasarAListo} disabled={ocupado} className="gap-1.5">
+              <Button onClick={pasarAListo} disabled={ocupado} className="h-12 gap-2 px-5 text-base">
+                {!ocupado && <CircleCheck />}
                 {ocupado && <Loader2 className="size-3.5 animate-spin" />}
                 Confirmar y pasar a Listo
               </Button>
@@ -858,7 +874,14 @@ export function MaterialesPedido({
         <DialogoPlanchas
           abierto={conSobrantes}
           alCambiar={setConSobrantes}
-          cortes={cortes}
+          claveBorrador={`${claveLocal}:cortes`}
+          cortes={cortes.map(l => {
+            const formatos = planchasPorFormatoDe(l);
+            return formatos
+              ? { ...l, planchasUsadasPorFormato: Object.fromEntries(formatos.map(f =>
+                [f.codigo, Number(borrador.planchas[`${l.posicion}|${f.codigo}`]?.replace(",", "."))])) }
+              : { ...l, planchasUsadas: Number(borrador.planchas[l.posicion]?.replace(",", ".")) };
+          })}
           alPasarAListo
           retazoMin={retazoMin}
           almacenes={almacenes}
@@ -871,6 +894,7 @@ export function MaterialesPedido({
               sobrantes: [...sobrantes, ...(typeof deTerminados === "string" ? [] : deTerminados)],
               materiales: leido.ok && leido.materiales.length ? leido.materiales : undefined,
             });
+            if (r.ok) limpiarLocal();
             return r;
           }}
         />
@@ -889,7 +913,7 @@ interface SobranteDeTerminado {
   almacenId: string | null;
 }
 
-let siguienteSobrante = 1;
+
 
 /** Una medida en cm, si es válida. */
 const medidaCm = (texto: string) => {
@@ -1006,7 +1030,7 @@ function SobrantesDeTerminadoEditor({
           alCambiar([
             ...sobrantes,
             {
-              clave: siguienteSobrante++,
+              clave: Math.max(0, ...sobrantes.map(s => s.clave)) + 1,
               grupoId: grupos.length === 1 ? grupos[0].id : (l.terminado?.material?.grupoId ?? null),
               largo: "",
               ancho: "",
@@ -1140,7 +1164,7 @@ function EstadoOdoo({
   const Icono = aviso.tono === "ok" ? CircleCheck : aviso.tono === "error" ? TriangleAlert : null;
 
   return (
-    <footer className="bg-muted/30 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-3 text-xs">
+    <footer className="bg-muted/30 [&_button]:min-h-11 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-3 text-xs">
       <p className="flex min-w-0 flex-1 items-start gap-1.5" role={aviso.tono === "error" ? "alert" : undefined}>
         {Icono && (
           <Icono

@@ -188,14 +188,15 @@ test("un estándar se arma del catálogo, reserva lo estimado y descuenta lo que
   await expect(plancha).toHaveValue("0.25");
   await plancha.fill("1");
 
-  const buscador = dialogo.getByLabel(/Agregar material usado/);
-  await buscador.fill("ac 003");
-  const opcion = dialogo.getByRole("option", { name: /ACRILICO F8 CRISTAL 3MM/ }).first();
-  await expect(opcion).toHaveAttribute("aria-selected", "true");
-  // Quien no cotiza no ve precios, tampoco en el buscador.
+  await dialogo.getByRole("button", { name: "Agregar plancha" }).click();
+  const selector = page.getByRole("dialog", { name: "Buscar plancha" });
+  await elegirMaterialPorPasos(page, selector, { material: "Acrílico ECO", color: "Cristal", espesor: "3 mm" });
+  const opcion = selector.getByRole("button", { name: /F7E024/ });
   await expect(opcion).not.toContainText("S/");
-  await buscador.press("Enter");
+  await opcion.click();
+  await page.reload();
   await expect(dialogo.getByLabel(/^Cantidad usada de /)).toHaveCount(2);
+  await expect(dialogo.getByText("Borrador guardado en este navegador")).toBeVisible();
 
   await dialogo.getByRole("button", { name: "Confirmar y pasar a Listo" }).click();
   await expect(page.getByText(`${codigo} → Listo`)).toBeVisible();

@@ -26,6 +26,7 @@ export function BarraAgregar({
   ruta = RUTA,
   sinPrecio,
   etiqueta,
+  soloMateriales = false,
   acciones,
   className,
 }: {
@@ -36,6 +37,7 @@ export function BarraAgregar({
   sinPrecio?: boolean;
   etiqueta?: string;
   /** Más botones al lado de los atajos, del mismo alto. */
+  soloMateriales?: boolean;
   acciones?: ReactNode;
   className?: string;
 }) {
@@ -47,23 +49,23 @@ export function BarraAgregar({
         <Button
           type="button"
           variant="outline"
-          className="h-10 gap-1.5"
+          className={soloMateriales ? "h-12 gap-2 text-base" : "h-10 gap-1.5"}
           onClick={() => setBuscando("plancha")}
           disabled={catalogo.length === 0}
           title={catalogo.length === 0 ? "No hay planchas en el catálogo" : undefined}
         >
           <Layers />
-          Buscar plancha
+          {soloMateriales ? "Agregar plancha" : "Buscar plancha"}
         </Button>
-        <Button type="button" variant="outline" className="h-10 gap-1.5" onClick={() => setBuscando("accesorio")}>
+        <Button type="button" variant="outline" className={soloMateriales ? "h-12 gap-2 text-base" : "h-10 gap-1.5"} onClick={() => setBuscando("accesorio")}>
           <Puzzle />
-          Buscar accesorio
+          {soloMateriales ? "Agregar accesorio" : "Buscar accesorio"}
         </Button>
         {acciones}
       </div>
       {/* Debajo de los atajos: así su lista de resultados se abre hacia las
           líneas y no tapa los botones. */}
-      <BuscadorProducto alAgregar={alAgregar} inputRef={inputRef} ruta={ruta} sinPrecio={sinPrecio} etiqueta={etiqueta} />
+      {!soloMateriales && <BuscadorProducto alAgregar={alAgregar} inputRef={inputRef} ruta={ruta} sinPrecio={sinPrecio} etiqueta={etiqueta} />}
 
       <BuscarPlancha
         abierto={buscando === "plancha"}

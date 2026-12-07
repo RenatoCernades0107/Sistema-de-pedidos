@@ -487,6 +487,30 @@ async function anotarMateriales(
   }
 
   const supabase = await clienteServidor();
+  // Los consumos históricos siguen siendo editables aunque haya cambiado el catálogo.
+  const lineas = await leerLineasDePedido(codigo);
+  const nuevos = new Set<string>();
+  for (const m of materiales) {
+    const linea = lineas.find(l => l.posicion === m.posicion);
+    if (!linea?.terminado) return fallo("El producto terminado ya no está en el pedido.");
+    const existentes = new Set([...linea.terminado.materiales, ...(linea.materialesUsados ?? [])].map(p => p.productoId));
+    for (const u of m.usados) {
+      if (existentes.has(u.productoId)) continue;
+      const referencia = productos.get(u.productoId)?.codigo;
+      if (!referencia) return fallo("Solo puedes agregar planchas o accesorios del catálogo.");
+      nuevos.add(referencia);
+    }
+  }
+  if (nuevos.size) {
+    const referencias = [...nuevos];
+    const [formatos, accesorios] = await Promise.all([
+      supabase.from("formatos_plancha").select("codigo_odoo").eq("activo", true).in("codigo_odoo", referencias),
+      supabase.from("accesorios").select("codigo_odoo").eq("activo", true).in("codigo_odoo", referencias),
+    ]);
+    if (formatos.error || accesorios.error) return fallo("No se pudo comprobar el catálogo de materiales.");
+    const permitidos = new Set([...formatos.data, ...accesorios.data].map(p => p.codigo_odoo));
+    if (referencias.some(ref => !permitidos.has(ref))) return fallo("Solo puedes agregar planchas o accesorios del catálogo.");
+  }
   for (const m of materiales) {
     const usados = [];
     for (const u of m.usados) {
