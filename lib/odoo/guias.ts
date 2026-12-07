@@ -103,12 +103,28 @@ export interface EntregaDeVenta {
   ubicacion: string | null;
 }
 
-/** La entrega de una venta: la validada si hay una; si no, la que está en curso. */
-export async function entregaDeVenta(orderId: number): Promise<EntregaDeVenta | null> {
+export type OrigenEntrega = { tipo: "venta" | "pos"; id: number };
+
+/** La entrega de la orden de venta o de la nota de caja, con preferencia por la validada. */
+export async function entregaDeVenta(origen: OrigenEntrega): Promise<EntregaDeVenta | null> {
+  const filtros: [string, string, unknown][] = [
+    ["picking_type_code", "=", "outgoing"],
+    ["state", "!=", "cancel"],
+  ];
+  if (origen.tipo === "pos") {
+    const [nota] = await ejecutar<{ picking_ids: number[] }[]>("pos.order", "read", [[origen.id]], {
+      fields: ["picking_ids"],
+    });
+    if (!nota?.picking_ids?.length) return null;
+    filtros.push(["id", "in", nota.picking_ids]);
+  } else {
+    filtros.push(["sale_id", "=", origen.id]);
+  }
+
   const filas = await ejecutar<Fila[]>(
     "stock.picking",
     "search_read",
-    [[["sale_id", "=", orderId], ["picking_type_code", "=", "outgoing"], ["state", "!=", "cancel"]]],
+    [filtros],
     { fields: ["name", "state", "location_id"], order: "id desc" },
   );
   const f = filas.find((x) => x.state === "done") ?? filas[0];

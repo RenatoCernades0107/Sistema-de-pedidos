@@ -1,5 +1,5 @@
 /**
- * La guía de remisión de un pedido a provincia, del lado del servidor: lo que
+ * La guía de remisión de un pedido, del lado del servidor: lo que
  * hace falta para llenarla (la entrega de Odoo, el peso, la factura, la nota y,
  * si la entrega todavía no bajó, qué falta en su almacén y dónde hay), emitirla
  * y guardar cómo quedó.
@@ -14,6 +14,7 @@ import { mensajeDeError } from "./errores";
 import { notaDeGuia, pesoDeLineas, referenciaDeComprobante, type EstadoSunat, type PesoDeLinea } from "./guias";
 import { cargarCatalogoPlanchas } from "./cortes-servidor";
 import { cargarDensidades } from "./densidades-servidor";
+import type { OdooDePedido } from "./pedido-lineas";
 import { leerLineasDePedido, leerOdooDePedido } from "./pedido-odoo-servidor";
 import type { Json } from "./supabase-tipos";
 import { hoyEnLima } from "./odoo/facturas";
@@ -29,6 +30,7 @@ import {
   type DatosTransporte,
   type EntregaDeVenta,
   type GuiaOdoo,
+  type OrigenEntrega,
 } from "./odoo/guias";
 import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { clienteServidor } from "./supabase-servidor";
@@ -221,14 +223,16 @@ async function ubicacionesDe(almacenes: Almacen[]) {
   return salida;
 }
 
-/** El pedido y su envío, como los ve Logística. `null` si no es a provincia (o el rol no lo ve). */
-async function pedidoProvincia(codigo: string) {
+/** El pedido y la nota sugerida a partir de los datos de su envío. */
+async function pedidoParaGuia(codigo: string) {
   const supabase = await clienteServidor();
-  const { data } = await supabase.from("pedidos_logistica").select("*").eq("codigo", codigo).maybeSingle();
-  if (!data?.es_provincia || !data.id) return null;
+  const { data } = await supabase.from("pedidos_logistica")
+    .select("id, es_provincia, nombre_agencia, departamento, provincia, distrito, nombre_persona_recoge, tipo_documento, numero_documento, telefono_persona_recoge")
+    .eq("codigo", codigo).maybeSingle();
+  if (!data?.id) return null;
   return {
     id: data.id,
-    envio: {
+    nota: data.es_provincia ? notaDeGuia({
       agencia: data.nombre_agencia,
       departamento: data.departamento ?? "",
       provincia: data.provincia,
@@ -237,20 +241,26 @@ async function pedidoProvincia(codigo: string) {
       tipoDocumento: (data.tipo_documento ?? "DNI") as "DNI" | "CE",
       numeroDocumento: data.numero_documento,
       telefono: data.telefono_persona_recoge,
-    },
+    }) : "",
   };
+}
+
+function origenDeEntrega(odoo: OdooDePedido | null): OrigenEntrega | null {
+  if (odoo?.pos) return odoo.pos.id ? { tipo: "pos", id: odoo.pos.id } : null;
+  return odoo?.orderId ? { tipo: "venta", id: odoo.orderId } : null;
 }
 
 /** Todo lo que el diálogo de la guía necesita, leído de Odoo al abrirlo. */
 export async function prepararGuia(codigo: string): Promise<PreparacionGuia | Falla> {
   if (!odooConfigurado()) return { ok: false, error: ODOO_NO_CONFIGURADO };
-  const pedido = await pedidoProvincia(codigo);
-  if (!pedido) return { ok: false, error: "La guía de remisión es para los pedidos a provincia." };
+  const pedido = await pedidoParaGuia(codigo);
+  if (!pedido) return { ok: false, error: "No se encontró el pedido." };
   const odoo = await leerOdooDePedido(codigo);
-  if (!odoo?.orderId) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
+  const origen = origenDeEntrega(odoo);
+  if (!odoo || !origen) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
 
   try {
-    const entrega = await entregaDeVenta(odoo.orderId);
+    const entrega = await entregaDeVenta(origen);
     const movimientos = entrega ? await movimientosDeEntrega(entrega) : [];
     const validada = entrega?.estado === "done";
     const almacenes = await cargarAlmacenes();
@@ -315,7 +325,7 @@ export async function prepararGuia(codigo: string): Promise<PreparacionGuia | Fa
       transporteAnterior,
       referencia: referenciaDeComprobante(odoo.facturaNombre),
       direccionLlegada,
-      nota: notaDeGuia(pedido.envio),
+      nota: pedido.nota,
       hoy: hoyEnLima(),
       guia,
     };
@@ -330,17 +340,17 @@ export type ResultadoGuia = { ok: true; guia: GuiaOdoo; aviso?: string } | Falla
 
 export async function emitirGuiaDePedido(codigo: string, datos: DatosGuia): Promise<ResultadoGuia> {
   if (!odooConfigurado()) return { ok: false, error: ODOO_NO_CONFIGURADO };
-  const pedido = await pedidoProvincia(codigo);
-  if (!pedido) return { ok: false, error: "La guía de remisión es para los pedidos a provincia." };
-  const odoo = await leerOdooDePedido(codigo);
-  if (!odoo?.orderId) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
+  const pedido = await pedidoParaGuia(codigo);
+  if (!pedido) return { ok: false, error: "No se encontró el pedido." };
+  const origen = origenDeEntrega(await leerOdooDePedido(codigo));
+  if (!origen) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
 
   // Se guarda al escribirlo, salga o no la guía: la próxima vez ya está.
   await guardarTransportista(datos.transporte.transportista);
 
   let entrega: EntregaDeVenta | null = null;
   try {
-    entrega = await entregaDeVenta(odoo.orderId);
+    entrega = await entregaDeVenta(origen);
     if (!entrega) return { ok: false, error: "La venta no tiene una entrega en Odoo." };
     const guia = await emitirGuia(entrega, datos);
     const fallo = await guardar(pedido.id, { entrega, guia, datos });
@@ -361,12 +371,12 @@ export async function emitirGuiaDePedido(codigo: string, datos: DatosGuia): Prom
 /** Vuelve a preguntarle a Odoo cómo va la guía (SUNAT puede tardar en responder). */
 export async function actualizarGuiaDePedido(codigo: string): Promise<ResultadoGuia> {
   if (!odooConfigurado()) return { ok: false, error: ODOO_NO_CONFIGURADO };
-  const pedido = await pedidoProvincia(codigo);
-  if (!pedido) return { ok: false, error: "La guía de remisión es para los pedidos a provincia." };
-  const odoo = await leerOdooDePedido(codigo);
-  if (!odoo?.orderId) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
+  const pedido = await pedidoParaGuia(codigo);
+  if (!pedido) return { ok: false, error: "No se encontró el pedido." };
+  const origen = origenDeEntrega(await leerOdooDePedido(codigo));
+  if (!origen) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo." };
   try {
-    const entrega = await entregaDeVenta(odoo.orderId);
+    const entrega = await entregaDeVenta(origen);
     if (!entrega) return { ok: false, error: "La venta no tiene una entrega en Odoo." };
     const guia = await leerGuia(entrega.pickingId);
     await guardar(pedido.id, { entrega, guia });
@@ -380,10 +390,10 @@ export async function pdfGuiaDePedido(
   codigo: string,
 ): Promise<{ ok: true; nombre: string; pdf: Uint8Array } | { ok: false; error: string; estado: number }> {
   if (!odooConfigurado()) return { ok: false, error: ODOO_NO_CONFIGURADO, estado: 503 };
-  const odoo = await leerOdooDePedido(codigo);
-  if (!odoo?.orderId) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo.", estado: 404 };
+  const origen = origenDeEntrega(await leerOdooDePedido(codigo));
+  if (!origen) return { ok: false, error: "El pedido todavía no tiene su venta en Odoo.", estado: 404 };
   try {
-    const entrega = await entregaDeVenta(odoo.orderId);
+    const entrega = await entregaDeVenta(origen);
     if (!entrega) return { ok: false, error: "La venta no tiene una entrega en Odoo.", estado: 404 };
     const { nombre, pdf } = await pdfDeGuia(entrega.pickingId);
     return { ok: true, nombre, pdf };
