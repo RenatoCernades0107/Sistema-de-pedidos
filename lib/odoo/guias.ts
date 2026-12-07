@@ -42,7 +42,7 @@ function metaDe(modelo: string): Promise<Record<string, MetaCampo>> {
   let m = metas.get(modelo);
   if (!m) {
     m = ejecutar<Record<string, MetaCampo>>(modelo, "fields_get", [], {
-      attributes: ["type", "string", "relation", "selection"],
+      attributes: ["type", "string", "relation", "selection", "readonly"],
     });
     metas.set(modelo, m);
     m.catch(() => metas.delete(modelo));
@@ -220,8 +220,90 @@ export interface DatosGuia {
   modoTransporte: string;
   vehiculoM1: boolean;
   nota: string;
+  llegada?: PuntoDeLlegada | null;
   referencia: { tipo: "FACTURA" | "BOLETA"; numero: string } | null;
   transporte: DatosTransporte;
+}
+
+interface PuntoDeLlegada {
+  direccion: string;
+  ubigeo: string;
+}
+
+const DISTRITOS_PERU = "l10n_pe.res.city.district";
+
+function camposDeLlegada(meta: Record<string, MetaCampo>, c: Partial<Record<ClaveCampoGuia, string>>) {
+  const escribible = (campo: string | undefined) => campo && meta[campo] && !meta[campo].readonly ? campo : undefined;
+  const direccion = escribible(c.direccionLlegada);
+  const candidatoUbigeo = escribible(c.ubigeoLlegada);
+  const ubigeoEsDistrito = !!candidatoUbigeo && meta[candidatoUbigeo].relation === DISTRITOS_PERU;
+  const ubigeo = candidatoUbigeo && (meta[candidatoUbigeo].type === "char" || ubigeoEsDistrito) ? candidatoUbigeo : undefined;
+  const contacto = escribible(c.contactoLlegada);
+  return {
+    direccion,
+    ubigeo,
+    ubigeoEsDistrito,
+    contacto: contacto && meta[contacto].relation === "res.partner" ? contacto : "partner_id",
+  };
+}
+
+export async function direccionDeEntrega(pickingId: number): Promise<string | null> {
+  const { meta, c } = await campos();
+  const { contacto } = camposDeLlegada(meta, c);
+  const [entrega] = await ejecutar<Fila[]>("stock.picking", "read", [[pickingId]], {
+    fields: [...new Set(["partner_id", contacto, ...(c.direccionLlegada ? [c.direccionLlegada] : [])])],
+  });
+  const direccion = c.direccionLlegada && texto(entrega?.[c.direccionLlegada]);
+  if (direccion) return direccion;
+  const contactoId = idDe(entrega?.[contacto]) ?? idDe(entrega?.partner_id);
+  if (!contactoId) return null;
+  const [cliente] = await ejecutar<Fila[]>("res.partner", "read", [[contactoId]], { fields: ["contact_address"] });
+  return texto(cliente?.contact_address);
+}
+
+/** Resuelve el ubigeo real de Odoo y guarda la dirección en la entrega. */
+async function valoresDeLlegada(pickingId: number, llegada: PuntoDeLlegada, campos: ReturnType<typeof camposDeLlegada>) {
+  const { direccion, ubigeo, ubigeoEsDistrito, contacto } = campos;
+  const [distrito] = await ejecutar<Fila[]>(DISTRITOS_PERU, "search_read", [[["code", "=", llegada.ubigeo]]], {
+    fields: ["city_id"], limit: 1,
+  });
+  if (!distrito) throw new ErrorOdoo("El ubigeo de llegada no existe en Odoo. Revisa el código de seis dígitos del distrito.");
+
+  if (direccion && ubigeo) return { [direccion]: llegada.direccion, [ubigeo]: ubigeoEsDistrito ? distrito.id : llegada.ubigeo };
+  if ((direccion || ubigeo) && contacto === "partner_id") {
+    throw new ErrorOdoo("Odoo debe tener configurados tanto la dirección como el ubigeo de llegada de la guía.");
+  }
+
+  // Una dirección hija conserva el mismo titular y deja intacta su ficha fiscal.
+  const [entrega] = await ejecutar<Fila[]>("stock.picking", "read", [[pickingId]], { fields: ["partner_id"] });
+  const clienteId = idDe(entrega?.partner_id);
+  if (!clienteId) throw new ErrorOdoo("La entrega no tiene un cliente en Odoo para registrar la dirección de llegada.");
+  const ciudadId = idDe(distrito.city_id);
+  if (!ciudadId) throw new ErrorOdoo("El distrito de llegada no tiene provincia configurada en Odoo.");
+
+  const [[cliente], [ciudad]] = await Promise.all([
+    ejecutar<Fila[]>("res.partner", "read", [[clienteId]], { fields: ["commercial_partner_id"] }),
+    ejecutar<Fila[]>("res.city", "read", [[ciudadId]], { fields: ["name", "state_id", "country_id"] }),
+  ]);
+  const titularId = idDe(cliente?.commercial_partner_id) ?? clienteId;
+  const valores = {
+    parent_id: titularId,
+    type: "delivery",
+    street: llegada.direccion,
+    street2: false,
+    l10n_pe_district: distrito.id,
+    city_id: ciudadId,
+    city: texto(ciudad?.name) ?? false,
+    state_id: idDe(ciudad?.state_id) ?? false,
+    country_id: idDe(ciudad?.country_id) ?? false,
+  };
+  const dominio = Object.entries(valores).map(([campo, valor]) => [campo, "=", valor]);
+  const [existente] = await ejecutar<number[]>("res.partner", "search", [dominio], { limit: 1 });
+  const contactoId = existente ?? await ejecutar<number>("res.partner", "create", [{
+    ...valores,
+    name: nombreDe(cliente?.commercial_partner_id) ?? nombreDe(entrega?.partner_id) ?? "Dirección de entrega",
+  }]);
+  return { [contacto]: contactoId };
 }
 
 /**
@@ -278,6 +360,9 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
     throw new ErrorOdoo(`La entrega ${e.nombre} todavía no está validada en Odoo: primero tiene que bajar el stock.`);
   }
   const previa = await leerGuia(e.pickingId);
+  if (previa.numero && datos.llegada) {
+    throw new ErrorOdoo(`La guía ${previa.numero} ya fue generada. Vuelve a abrir el formulario para consultar su estado.`);
+  }
   if (previa.estado === "aceptada") return previa;
 
   const { meta, c } = await campos();
@@ -288,6 +373,10 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
   }
 
   if (!previa.numero) {
+    const b = await botones();
+    if (!b.generar) {
+      throw new ErrorOdoo("No se encontró el botón «Generar Guía Electrónica» en la entrega. Revisa la configuración (npm run odoo:guia).");
+    }
     const valores: Record<string, unknown> = { [c.esGuia]: true };
     const poner = async (k: ClaveCampoGuia, v: unknown, comoTexto = false) => {
       const nombre = c[k];
@@ -310,13 +399,10 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
     await poner("programada", false);
     if (meta.note && datos.nota.trim()) valores.note = datos.nota.trim();
     Object.assign(valores, await valoresDeTransporte(meta, c, datos.transporte));
+    if (datos.llegada) Object.assign(valores, await valoresDeLlegada(e.pickingId, datos.llegada, camposDeLlegada(meta, c)));
     await ejecutar("stock.picking", "write", [[e.pickingId], valores]);
     await agregarReferencia(e.pickingId, meta, c, datos.referencia);
 
-    const b = await botones();
-    if (!b.generar) {
-      throw new ErrorOdoo("No se encontró el botón «Generar Guía Electrónica» en la entrega. Revisa la configuración (npm run odoo:guia).");
-    }
     await pulsar("stock.picking", e.pickingId, b.generar, "generar la guía");
   }
 

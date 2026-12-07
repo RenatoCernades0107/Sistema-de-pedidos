@@ -76,6 +76,10 @@ const esquemaGuia = z.object({
   modoTransporte: z.enum(["Transporte privado", "Transporte público"]),
   vehiculoM1: z.boolean(),
   nota: z.string().trim().max(1000, "La nota es muy larga"),
+  llegada: z.object({
+    direccion: z.string().trim().min(1, "Escribe la dirección de llegada").max(250, "La dirección de llegada es muy larga"),
+    ubigeo: z.string().trim().regex(/^\d{6}$/, "El ubigeo de llegada debe tener seis dígitos"),
+  }).nullish(),
   referencia: z
     .object({
       tipo: z.enum(["FACTURA", "BOLETA"]),

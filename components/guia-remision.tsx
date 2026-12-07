@@ -137,6 +137,9 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
   const [tipoRef, setTipoRef] = useState<"FACTURA" | "BOLETA" | "">("");
   const [numeroRef, setNumeroRef] = useState("");
   const [nota, setNota] = useState("");
+  const [otraDireccion, setOtraDireccion] = useState(false);
+  const [direccionLlegada, setDireccionLlegada] = useState("");
+  const [ubigeoLlegada, setUbigeoLlegada] = useState("");
   const [error, setError] = useState<string | null>(null);
   // El transportista (transporte público) o el conductor y el vehículo (privado).
   const [ruc, setRuc] = useState("");
@@ -153,10 +156,10 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
   const cargar = () =>
     iniciarCarga(async () => {
       setErrorCarga(null);
+      setPrep(null);
       const r = await guias.prepararGuia(p.codigo);
       if (!r.ok) {
         setErrorCarga(r.error);
-        setPrep(null);
         return;
       }
       setPrep(r);
@@ -165,6 +168,9 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
       setTipoRef(r.referencia?.tipo ?? "");
       setNumeroRef(r.referencia?.numero ?? "");
       setNota(r.nota);
+      setOtraDireccion(false);
+      setDireccionLlegada("");
+      setUbigeoLlegada("");
       setError(null);
       // Lo de la última guía: casi siempre es el mismo transportista o el mismo conductor.
       const t = r.transporteAnterior;
@@ -250,6 +256,10 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
     if (!fechaTraslado) return setError("Elige la fecha de traslado.");
     if (fechaTraslado < prep.hoy) return setError("La fecha de traslado no puede ser anterior a hoy.");
     if (numeroRef.trim() && !tipoRef) return setError("Elige si la referencia es factura o boleta.");
+    const cambiarLlegada = otraDireccion && !prep.guia?.numero;
+    if (cambiarLlegada && (!direccionLlegada.trim() || !/^\d{6}$/.test(ubigeoLlegada))) {
+      return setError("Completa la dirección de llegada y el ubigeo de seis dígitos del distrito.");
+    }
     if (publico && (!/^\d{11}$/.test(ruc.trim()) || razonSocial.trim().length < 3)) {
       return setError("Pon el RUC y la razón social del transportista.");
     }
@@ -267,15 +277,18 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
         modoTransporte: modo,
         vehiculoM1: m1,
         nota,
+        llegada: cambiarLlegada ? { direccion: direccionLlegada.trim(), ubigeo: ubigeoLlegada } : null,
         referencia: tipoRef && numeroRef.trim() ? { tipo: tipoRef, numero: numeroRef.trim().toUpperCase() } : null,
         transporte: transporte(),
       });
       if (!r.ok) {
+        if ("guia" in r && r.guia?.numero) setPrep({ ...prep, guia: r.guia });
         setError(r.error);
         toast.error("La guía no salió", { description: r.error });
         return;
       }
       const e = r.guia.estado;
+      if (r.guia.numero) setPrep({ ...prep, guia: r.guia });
       if (e === "aceptada") toast.success(`Guía ${r.guia.numero} aceptada por SUNAT`);
       else if (e === "rechazada") toast.error(`SUNAT rechazó la guía ${r.guia.numero ?? ""}`, { description: r.guia.respuesta ?? r.guia.codigoError ?? undefined });
       else toast.success(`Guía ${r.guia.numero ?? ""} enviada`, { description: "SUNAT todavía no responde: consulta el estado en un momento." });
@@ -319,6 +332,29 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
                 Esta entrega ya tiene la guía <span className="font-mono font-medium">{prep.guia.numero}</span>
                 {prep.guia.estadoTexto && ` (${prep.guia.estadoTexto})`}: no se genera otra, solo se vuelve a enviar a SUNAT.
               </p>
+            )}
+
+            {!prep.guia?.numero && prep.entrega && (
+              <fieldset className="flex flex-col gap-3 rounded-lg border p-3" disabled={enviando}>
+                <legend className="px-1 text-sm font-medium">Dirección de llegada</legend>
+                <p className="text-muted-foreground whitespace-pre-line text-sm">
+                  {prep.direccionLlegada || "La entrega de Odoo no tiene una dirección visible."}
+                </p>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={otraDireccion} onCheckedChange={(v) => setOtraDireccion(v === true)} />
+                  Usar otra dirección de llegada
+                </label>
+                {otraDireccion && (
+                  <>
+                    <Campo label="Calle, número y referencias" requerido>
+                      <Input value={direccionLlegada} onChange={(e) => setDireccionLlegada(e.target.value)} maxLength={250} placeholder="Ej. Av. Industrial 350, almacén 2" />
+                    </Campo>
+                    <Campo label="Ubigeo del distrito de llegada" requerido ayuda="Código de seis dígitos del distrito de destino.">
+                      <Input inputMode="numeric" value={ubigeoLlegada} onChange={(e) => setUbigeoLlegada(e.target.value.replace(/\D/g, ""))} maxLength={6} placeholder="Ej. 150101" />
+                    </Campo>
+                  </>
+                )}
+              </fieldset>
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
