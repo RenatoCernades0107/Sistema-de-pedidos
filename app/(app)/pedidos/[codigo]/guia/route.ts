@@ -1,5 +1,5 @@
 /**
- * El PDF de la guía de remisión electrónica de un pedido a provincia, el de SUNAT
+ * El PDF de la guía de remisión electrónica de un pedido, el de SUNAT
  * con su QR, para imprimirlo y dárselo a quien lleva la carga. Con sesión, y solo
  * para quien ve los datos del envío. `?descargar` lo baja como archivo.
  */

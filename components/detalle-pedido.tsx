@@ -120,7 +120,7 @@ export function DetallePedido({
   guia = null,
 }: {
   codigo: string;
-  /** La guía de remisión de un pedido a provincia: lo último que se supo de ella. */
+  /** Lo último que se supo de la guía de remisión del pedido. */
   guia?: GuiaGuardada | null;
   /** Dónde puede entrar un abono (Administración y Ventas). */
   cuentasCobro?: CuentaCobro[];

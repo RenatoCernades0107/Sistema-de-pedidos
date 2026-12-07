@@ -66,7 +66,7 @@ export default async function Page({ params, searchParams }: PageProps<"/pedidos
       console.error("[pedidos] cuentas", e);
       return [];
     }),
-    // La guía de remisión, si es a provincia (la RLS solo se la da a quien ve el envío).
+    // La guía de remisión (la RLS solo se la da a quien ve el envío).
     cargarGuia(codigo).catch((e) => {
       console.error("[pedidos] guía", e);
       return null;

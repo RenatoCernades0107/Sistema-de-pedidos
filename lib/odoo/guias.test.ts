@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetaCampo } from "../guias";
-import { direccionDeEntrega, emitirGuia, type DatosGuia } from "./guias";
+import { direccionDeEntrega, emitirGuia, entregaDeVenta, type DatosGuia } from "./guias";
 import { reiniciarCacheOdoo } from "./rpc";
 
 const { ejecutar } = vi.hoisted(() => ({ ejecutar: vi.fn() }));
@@ -60,6 +60,39 @@ beforeEach(() => {
 });
 
 const llamada = (modelo: string, metodo: string) => ejecutar.mock.calls.find(([m, f]) => m === modelo && f === metodo);
+
+describe("entrega para la guía", () => {
+  it("usa la salida validada de la nota de caja aunque haya otra salida en curso", async () => {
+    ejecutar.mockResolvedValueOnce([{ picking_ids: [14, 15] }]);
+    ejecutar.mockResolvedValueOnce([
+      { id: 15, state: "assigned" },
+      { id: 14, name: "A2/OUT/0014", state: "done" },
+    ]);
+
+    expect(await entregaDeVenta({ tipo: "pos", id: 9 })).toEqual(entrega);
+    expect(llamada("pos.order", "read")?.[2]).toEqual([[9]]);
+    expect(llamada("stock.picking", "search_read")?.[2]).toEqual([[
+      ["picking_type_code", "=", "outgoing"],
+      ["state", "!=", "cancel"],
+      ["id", "in", [14, 15]],
+    ]]);
+  });
+
+  it("no busca otras salidas cuando la nota de caja no tiene movimientos", async () => {
+    ejecutar.mockResolvedValueOnce([{ picking_ids: [] }]);
+
+    expect(await entregaDeVenta({ tipo: "pos", id: 9 })).toBeNull();
+    expect(llamada("stock.picking", "search_read")).toBeUndefined();
+  });
+
+  it("mantiene la búsqueda de la entrega por orden de venta", async () => {
+    ejecutar.mockResolvedValueOnce([{ id: 14, name: "A2/OUT/0014", state: "done" }]);
+
+    expect(await entregaDeVenta({ tipo: "venta", id: 9 })).toEqual(entrega);
+    expect(llamada("stock.picking", "search_read")?.[2][0]).toContainEqual(["sale_id", "=", 9]);
+    expect(llamada("pos.order", "read")).toBeUndefined();
+  });
+});
 
 describe("dirección de llegada de la guía", () => {
   it("muestra la dirección actual de la entrega", async () => {

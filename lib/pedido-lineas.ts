@@ -83,7 +83,7 @@ export interface OdooDePedido {
   enOdoo: boolean;
   confirmada: boolean;
   stockDescontado: boolean;
-  pos?: { referencia: string | null; url: string | null; error: string | null };
+  pos?: { id: number | null; referencia: string | null; url: string | null; error: string | null };
   errorStock: string | null;
   anuladaEnOdoo: boolean;
   errorAnulacion: string | null;

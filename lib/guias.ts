@@ -1,5 +1,5 @@
 /**
- * La guía de remisión electrónica de un pedido a provincia: lo que no habla con
+ * La guía de remisión electrónica de un pedido: lo que no habla con
  * Odoo (armar la nota, leer el número del comprobante, reconocer los campos y
  * botones de la localización peruana por su etiqueta). Puro, para probarlo.
  *

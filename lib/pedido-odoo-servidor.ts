@@ -81,6 +81,7 @@ export async function leerOdooDePedido(codigo: string): Promise<OdooDePedido | n
     confirmada: f.confirmada_en_odoo,
     stockDescontado: pedido?.pos_solicitud ? !!pedido.odoo_pos_id : f.stock_descontado,
     pos: pedido?.pos_solicitud ? {
+      id: pedido.odoo_pos_id,
       referencia: pedido.odoo_pos_referencia,
       url: pedido.odoo_pos_id ? enlaceOdoo("pos.order", pedido.odoo_pos_id) : null,
       error: pedido.odoo_pos_error,

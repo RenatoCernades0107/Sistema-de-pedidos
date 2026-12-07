@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * La guía de remisión electrónica de un pedido a provincia, desde el detalle del
+ * La guía de remisión electrónica de un pedido, desde el detalle del
  * pedido. La emiten Administración y Logística (`editarEnvio`), los mismos que
  * corrigen los datos de la agencia; la RLS de `guias_remision` lo vuelve a exigir.
  */

@@ -41,7 +41,7 @@ type Modo = (typeof MODOS)[number];
 
 /** La guía está disponible desde Listo y sigue disponible después de la entrega. */
 export const llevaGuia = (p: Pedido) =>
-  p.esProvincia && ["listo", "en_transito", "entregado"].includes(p.estado);
+  ["listo", "en_transito", "entregado"].includes(p.estado);
 
 /**
  * La guía de remisión electrónica del pedido: su número, cómo la ve SUNAT y su
@@ -170,7 +170,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
       setNumeroRef(r.referencia?.numero ?? "");
       setNota(r.nota);
       setOtraDireccion(false);
-      setDireccionLlegada("");
+      setDireccionLlegada(p.esProvincia ? "" : (p.direccion ?? ""));
       setUbigeoLlegada("");
       setError(null);
       // Lo de la última guía: casi siempre es el mismo transportista o el mismo conductor.
@@ -473,7 +473,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
               </Campo>
             </div>
 
-            <Campo label="Nota (agencia, destino y quién recoge)">
+            <Campo label={p.esProvincia ? "Nota (agencia, destino y quién recoge)" : "Nota del traslado"}>
               <Textarea rows={3} value={nota} onChange={(e) => setNota(e.target.value)} />
             </Campo>
 
