@@ -175,13 +175,15 @@ export function StoreProvider({
       const saldo = total - cobrado;
 
       toast.success(`Pedido ${resultado.codigo} registrado`, {
-        description: `${cliente} · ${soles(total)} · entrega ${
+        description: resultado.total === undefined ? undefined : `${cliente} · ${soles(total)} · entrega ${
           datos.esProvincia ? "a provincia" : LUGARES[datos.entrega].toLowerCase()
         } · ${saldo > 0 ? `saldo de ${soles(saldo)}` : "pagado"}`,
       });
       if (resultado.aviso) {
         toast.warning("El pedido quedó registrado, pero falta Odoo", {
-          description: `${resultado.aviso} Se reintenta desde la cotización del pedido.`,
+          description: datos.tipoDocumentoVenta === "nota_venta"
+            ? `${resultado.aviso} Se reintenta desde el detalle del pedido.`
+            : `${resultado.aviso} Se reintenta desde la cotización del pedido.`,
           duration: 12_000,
         });
       }

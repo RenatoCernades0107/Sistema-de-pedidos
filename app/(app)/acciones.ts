@@ -37,13 +37,15 @@ import {
 } from "@/lib/cotizaciones-servidor";
 import { mensajeOdoo, registrarCotizacion } from "@/lib/cotizaciones-registro";
 import { buscarClienteVarios } from "@/lib/odoo/clientes";
-import { ERROR_LIMITE_NOTA_VENTA, LIMITE_NOTA_VENTA } from "@/lib/nota-venta";
+import { enviarNotaDePedido, prepararNotaDePedido } from "@/lib/nota-venta-pos-servidor";
+import type { DestinoCobroNota } from "@/lib/nota-venta";
 import { productosPorId } from "@/lib/odoo/catalogos";
 import {
   cancelarVentaDePedido,
   descontarStockDePedido,
   facturarPedido,
   leerLineasDePedido,
+  leerOdooDePedido,
 } from "@/lib/pedido-odoo-servidor";
 import { guardarSobrantesDeCorte, guardarSobrantesDeTerminado, reservarSobrantes } from "@/lib/produccion-servidor";
 import { detalleDesdeLineas, referenciaDe, sumaLineas } from "@/lib/cotizaciones";
@@ -164,8 +166,8 @@ const redondear2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
  *   2. Se registra el pedido, enlazado en la misma transacción.
  *   3. Se confirma la orden en Odoo, que es lo que reserva el stock.
  *
- * Odoo puede fallar en 1 o en 3 sin tumbar el alta: el pedido queda registrado,
- * con el total sin impuestos si no hubo otro, y se reintenta desde la cotización.
+ * Para las notas, el Punto de Venta calcula el total antes del alta. El cobro
+ * y el movimiento de stock de la caja se sincronizan después del alta local.
  */
 export async function registrarPedido(entrada: unknown): Promise<Resultado> {
   const perfil = await exigirCrearPedido();
@@ -176,6 +178,21 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
   const v = datos.data;
 
   const esNota = v.tipoDocumentoVenta === "nota_venta";
+  const destinoPos = esNota ? (v.metodoPago === "efectivo" ? "caja" : v.destinoCobroNota) : null;
+  const supabase = await clienteServidor();
+  const buscarNotaRegistrada = async () => {
+    if (!esNota || !v.solicitudPos) return null;
+    const { data } = await supabase.from("pedidos")
+      .select("codigo, odoo_pos_id, odoo_pos_error").eq("pos_solicitud", v.solicitudPos).maybeSingle();
+    return data ? {
+      ok: true as const,
+      codigo: data.codigo,
+      aviso: data.odoo_pos_id ? undefined : data.odoo_pos_error ?? "Falta confirmar el cobro en el Punto de Venta.",
+    } : null;
+  };
+  const yaRegistrada = await buscarNotaRegistrada();
+  if (yaRegistrada) return yaRegistrada;
+
   let cotizacionId = v.cotizacionId;
   let aviso: string | undefined;
   let enOdoo = true;
@@ -192,11 +209,13 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     if (!guardada.ok) return fallo(guardada.error);
     cotizacionId = guardada.id;
 
-    const creada = await sincronizarConOdoo(cotizacionId);
-    olvidarPopularidad();
-    if (!creada.ok) {
-      enOdoo = false;
-      aviso = `No se creó en Odoo: ${creada.error} El total del pedido quedó sin los impuestos de Odoo.`;
+    if (!esNota) {
+      const creada = await sincronizarConOdoo(cotizacionId);
+      olvidarPopularidad();
+      if (!creada.ok) {
+        enOdoo = false;
+        aviso = `No se creó en Odoo: ${creada.error} El total del pedido quedó sin los impuestos de Odoo.`;
+      }
     }
   }
 
@@ -217,16 +236,18 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     indicaciones: indicacionesLineas.find((i) => i.posicion === l.posicion)?.texto ?? null,
   }));
 
-  // Lo que el pedido dice de sí mismo sale de las líneas, no del formulario.
-  const total = c.montoTotal ?? sumaLineas(c.lineas);
-  if (esNota) {
-    if (!enOdoo || c.montoTotal === null || c.sincronizacion !== "sincronizada") {
-      return fallo(`Confirma el total en Odoo antes de registrar la nota de venta. La cotización quedó guardada como ${referenciaDe(c)}.`);
+  let preparadaPos: Awaited<ReturnType<typeof prepararNotaDePedido>> | undefined;
+  if (destinoPos) {
+    try {
+      preparadaPos = await prepararNotaDePedido(c, destinoPos);
+    } catch (error) {
+      return fallo(mensajeOdoo(error));
     }
-    if (total > LIMITE_NOTA_VENTA) {
-      return fallo(`${ERROR_LIMITE_NOTA_VENTA} La cotización quedó guardada como ${referenciaDe(c)}.`);
+    if (c.montoTotal !== null && redondear2(c.montoTotal) !== redondear2(preparadaPos.total)) {
+      return fallo("El total del Punto de Venta difiere del total cotizado en Odoo. Revisa la cotización antes de cobrar.");
     }
   }
+  const total = preparadaPos?.total ?? c.montoTotal ?? sumaLineas(c.lineas);
   const unidades = c.lineas.reduce((s, l) => s + (l.corte ? totalPiezas(l.corte.piezas) : l.cantidad), 0);
   /* El tipo del pedido lo dicen las líneas. Su producto terminado es el de la
      línea ("otro" si hay de varios o es un personalizado sin tipo). */
@@ -255,10 +276,10 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
      mandarlo en null es lo mismo, así que lo que aquí no viaja se queda en null. */
   const sinValor = <T,>(valor: T | null) => valor ?? undefined;
 
-  const supabase = await clienteServidor();
   const { data, error } = await supabase.rpc("crear_pedido", {
     p_tipo_documento_venta: v.tipoDocumentoVenta,
-    p_destino_cobro_nota: esNota ? (v.metodoPago === "efectivo" ? "caja" : v.destinoCobroNota ?? undefined) : undefined,
+    p_destino_cobro_nota: destinoPos ?? undefined,
+    p_pos_solicitud: esNota ? v.solicitudPos ?? undefined : undefined,
     p_es_provincia: v.esProvincia,
     p_nombre_cliente: c.cliente.nombre,
     p_telefono_cliente: sinValor(c.cliente.telefono),
@@ -299,10 +320,19 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
   });
 
   if (error) {
+    const repetida = await buscarNotaRegistrada();
+    if (repetida) return repetida;
     // Lo cotizado no se pierde: quedó como cotización, y de ahí se puede reintentar.
     const queda = v.cotizacionId ? "" : ` Lo que armaste quedó guardado como la cotización ${referenciaDe(c)}.`;
     refresh();
     return fallo(`${mensajeDeError(error)}${queda}`);
+  }
+
+  if (destinoPos && preparadaPos && data) {
+    const r = await enviarNotaDePedido({ c, codigo: data, total, destino: destinoPos, preparada: preparadaPos });
+    if (v.responsableId) after(despacharNotificaciones);
+    refresh();
+    return { ok: true, codigo: data, total, aviso: r.ok ? undefined : `Falta sincronizar la nota con el Punto de Venta: ${r.error}` };
   }
 
   /* Con el piloto de sobrantes, el acomodo de cada corte se rehace con los
@@ -498,14 +528,36 @@ export async function anotarPlanchasUsadas(entrada: unknown): Promise<Resultado>
 
 /** Vuelve a intentar lo que Odoo no hizo al mover el pedido: descontar el stock o cancelar la venta. */
 export async function reintentarOdooDePedido(entrada: unknown): Promise<Resultado> {
-  await exigirSesion();
+  const perfil = await exigirSesion();
   const datos = esquemaCodigo.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
   const { codigo } = datos.data;
 
   const supabase = await clienteServidor();
-  const { data } = await supabase.from("pedidos").select("estado").eq("codigo", codigo).maybeSingle();
+  const { data } = await supabase.from("pedidos").select("estado, pos_solicitud, odoo_pos_id").eq("codigo", codigo).maybeSingle();
   if (!data) return fallo(ERROR_SIN_FILAS);
+
+  if (data.pos_solicitud && !data.odoo_pos_id && data.estado !== "anulado") {
+    if (!ROLES[perfil.rol].crearPedido) return fallo("Tu rol no registra cobros en el Punto de Venta.");
+    const campos = "monto_total, destino_cobro_nota";
+    const pedidoParaCobro = perfil.rol === "ventas"
+      ? supabase.from("pedidos_ventas").select(campos)
+      : supabase.from("pedidos_admin").select(campos);
+    const [odoo, { data: pedido }] = await Promise.all([
+      leerOdooDePedido(codigo),
+      pedidoParaCobro.eq("codigo", codigo).maybeSingle(),
+    ]);
+    const c = odoo && await leerCotizacion(odoo.cotizacionId);
+    if (!c || pedido?.monto_total == null || !pedido.destino_cobro_nota) return fallo(ERROR_SIN_FILAS);
+    const r = await enviarNotaDePedido({
+      c, codigo, total: pedido.monto_total, destino: pedido.destino_cobro_nota as DestinoCobroNota,
+    });
+    if (r.ok && ["listo", "en_transito", "entregado"].includes(data.estado)) {
+      await descontarStockDePedido(codigo);
+    }
+    refresh();
+    return r.ok ? { ok: true } : fallo(r.error);
+  }
 
   let r: Awaited<ReturnType<typeof descontarStockDePedido>>;
   if (data.estado === "anulado") r = await cancelarVentaDePedido(codigo);

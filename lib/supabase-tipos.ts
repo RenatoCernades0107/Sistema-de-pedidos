@@ -3154,6 +3154,10 @@ export type Database = {
           nombre_cliente: string
           notas_entrega: string | null
           destino_cobro_nota: string | null
+          pos_solicitud: string | null
+          odoo_pos_id: number | null
+          odoo_pos_referencia: string | null
+          odoo_pos_error: string | null
           orden_compra: string | null
           numero_comprobante: string | null
           observaciones: string | null
@@ -3192,6 +3196,10 @@ export type Database = {
           nombre_cliente: string
           notas_entrega?: string | null
           destino_cobro_nota?: string | null
+          pos_solicitud?: string | null
+          odoo_pos_id?: number | null
+          odoo_pos_referencia?: string | null
+          odoo_pos_error?: string | null
           orden_compra?: string | null
           numero_comprobante?: string | null
           observaciones?: string | null
@@ -3230,6 +3238,10 @@ export type Database = {
           nombre_cliente?: string
           notas_entrega?: string | null
           destino_cobro_nota?: string | null
+          pos_solicitud?: string | null
+          odoo_pos_id?: number | null
+          odoo_pos_referencia?: string | null
+          odoo_pos_error?: string | null
           orden_compra?: string | null
           numero_comprobante?: string | null
           observaciones?: string | null
@@ -4988,6 +5000,15 @@ export type Database = {
         }
         Returns: string
       }
+      anotar_pos_de_pedido: {
+        Args: {
+          p_codigo: string
+          p_error?: string
+          p_id?: number
+          p_referencia?: string
+        }
+        Returns: undefined
+      }
       crear_pedido: {
         Args: {
           p_abono_inicial?: number
@@ -5011,6 +5032,7 @@ export type Database = {
           p_nombre_persona_recoge?: string
           p_notas_entrega?: string
           p_orden_compra?: string
+          p_pos_solicitud?: string
           p_destino_cobro_nota?: string
           p_tipo_documento_venta?: string
           p_numero_documento?: string

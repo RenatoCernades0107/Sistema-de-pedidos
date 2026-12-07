@@ -21,6 +21,8 @@ export interface LineaParaOdoo {
   cantidad: number;
   precioUnitario: number;
   descripcion: string | null;
+  /** Lote explícito cuando el ítem procede de un sobrante del almacén. */
+  lote?: string;
 }
 
 /**

@@ -15,7 +15,7 @@ import { confirmarEnOdoo } from "./cotizaciones-servidor";
 import { mensajeDeError } from "./errores";
 import { cancelarPedidoDeVenta, validarEntrega } from "./odoo/entregas";
 import { emitirFactura, pdfDeFactura, pdfTicketDeFactura, type PdfFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
-import { ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
+import { enlaceOdoo, ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { cantidadesParaDescontar, type LineaDePedido, type OdooDePedido } from "./pedido-lineas";
 import {
   cancelarCortesDePedido,
@@ -65,7 +65,11 @@ export async function leerLineasDePedido(codigo: string): Promise<LineaDePedido[
 
 export async function leerOdooDePedido(codigo: string): Promise<OdooDePedido | null> {
   const supabase = await clienteServidor();
-  const { data, error } = await supabase.rpc("odoo_de_pedido", { p_codigo: codigo });
+  const [{ data, error }, { data: pedido, error: errorPos }] = await Promise.all([
+    supabase.rpc("odoo_de_pedido", { p_codigo: codigo }),
+    supabase.from("pedidos").select("pos_solicitud, odoo_pos_id, odoo_pos_referencia, odoo_pos_error").eq("codigo", codigo).maybeSingle(),
+  ]);
+  if (errorPos) throw new Error(`No se pudo leer la nota de venta: ${errorPos.message}`);
   if (error) throw new Error(`No se pudo leer cómo va el pedido en Odoo: ${error.message}`);
   const f = data?.[0];
   if (!f) return null;
@@ -75,7 +79,12 @@ export async function leerOdooDePedido(codigo: string): Promise<OdooDePedido | n
     orderName: f.odoo_order_name,
     enOdoo: f.sincronizacion === "sincronizada",
     confirmada: f.confirmada_en_odoo,
-    stockDescontado: f.stock_descontado,
+    stockDescontado: pedido?.pos_solicitud ? !!pedido.odoo_pos_id : f.stock_descontado,
+    pos: pedido?.pos_solicitud ? {
+      referencia: pedido.odoo_pos_referencia,
+      url: pedido.odoo_pos_id ? enlaceOdoo("pos.order", pedido.odoo_pos_id) : null,
+      error: pedido.odoo_pos_error,
+    } : undefined,
     errorStock: f.error_stock,
     anuladaEnOdoo: f.anulada_en_odoo,
     errorAnulacion: f.error_anulacion,
@@ -110,7 +119,21 @@ const mensaje = (e: unknown, contexto: string) => {
  */
 export async function descontarStockDePedido(codigo: string): Promise<ResultadoOdoo> {
   const odoo = await leerOdooDePedido(codigo);
-  if (!odoo || odoo.stockDescontado) return { ok: true, nada: true };
+  if (!odoo) return { ok: true, nada: true };
+  if (odoo.pos) {
+    if (!odoo.stockDescontado) return { ok: false, error: "Primero sincroniza el cobro del Punto de Venta." };
+    const lineas = await leerLineasDePedido(codigo);
+    const cortes = await cerrarCortesDePedido(codigo, odoo.cotizacionId, null, lineas);
+    const produccion = cortes.ok ? await cerrarTerminadosDePedido(codigo, odoo.cotizacionId, null, lineas) : cortes;
+    const supabase = await clienteServidor();
+    await supabase.rpc("anotar_stock_de_pedido", {
+      p_codigo: codigo,
+      p_descontado: false,
+      p_error: produccion.ok ? undefined : produccion.error,
+    });
+    return produccion;
+  }
+  if (odoo.stockDescontado) return { ok: true, nada: true };
 
   let resultado: ResultadoOdoo;
   if (!odooConfigurado()) {
@@ -162,6 +185,14 @@ export async function descontarStockDePedido(codigo: string): Promise<ResultadoO
  */
 export async function cancelarVentaDePedido(codigo: string): Promise<ResultadoOdoo> {
   const odoo = await leerOdooDePedido(codigo);
+  if (odoo?.pos) {
+    return {
+      ok: false,
+      error: odoo.stockDescontado
+        ? `La nota ya se cobró. Registra la devolución en el Punto de Venta (${odoo.pos.referencia ?? codigo}).`
+        : "Revisa en el Punto de Venta si el cobro llegó antes de anularlo.",
+    };
+  }
   if (!odoo || odoo.anuladaEnOdoo || !odoo.orderId) return { ok: true, nada: true };
 
   let resultado: ResultadoOdoo;

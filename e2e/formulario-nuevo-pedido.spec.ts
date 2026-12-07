@@ -214,6 +214,7 @@ test("la nota de venta usa Cliente Varios y limita el total con impuestos", asyn
   const cantidad = page.getByLabel(/Cantidad de ACRILICO F8 CRISTAL 3MM/);
   await cantidad.fill("8");
   await expect(page.getByTestId("total-pedido")).toHaveText("S/ 960.00");
+  const cantidadOrdenes = (await estado()).ordenes.length;
   await page.getByRole("button", { name: "Registrar nota de venta" }).click();
   await expect(page.getByText(/El total de la nota de venta no puede superar/).first()).toBeVisible();
   await expect(page).toHaveURL(/\/pedidos\/nuevo$/);
@@ -235,4 +236,10 @@ test("la nota de venta usa Cliente Varios y limita el total con impuestos", asyn
     monto_pagado: 141.60,
   });
   expect((await page.request.get(`/pedidos/${codigo}/ticket`)).headers()["content-type"]).toBe("application/pdf");
+  const odoo = await (await fetch(`${ODOO}/__estado`)).json();
+  expect(odoo.ordenes).toHaveLength(cantidadOrdenes);
+  expect(odoo.notasPos).toHaveLength(1);
+  expect(odoo.notasPos[0]).toMatchObject({ state: "paid", to_invoice: false });
+  expect(odoo.cobrosPos[0]).toMatchObject({ name: "Yape/Plin · Zarela", amount: 141.60 });
+  expect(odoo.notasPos[0].picking_ids).toHaveLength(1);
 });

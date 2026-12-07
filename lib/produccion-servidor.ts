@@ -160,6 +160,7 @@ async function asegurarProduccion(
 export async function reservarSobrantes(
   cotizacionId: string,
   lineas: { posicion: number; corte: CorteGuardado | null; terminado?: TerminadoGuardado | null }[],
+  conservarCortes = false,
 ): Promise<Resultado> {
   const supabase = await clienteServidor();
   const config = await cargarConfigCortes();
@@ -167,6 +168,16 @@ export async function reservarSobrantes(
 
   for (const l of lineas.filter(conPiloto)) {
     const corte = l.corte!;
+    if (conservarCortes) {
+      const codigos = sobrantesUsados(corte);
+      if (!codigos.length) continue;
+      const { error } = await supabase.rpc("reservar_sobrantes_de_corte", {
+        p_cotizacion: cotizacionId, p_posicion: l.posicion,
+        p_corte: corte as unknown as Json, p_codigos: codigos,
+      });
+      if (error) return { ok: false, error: `No se reservaron los sobrantes de la nota: ${mensajeDeError(error)}` };
+      continue;
+    }
     // Un corte que mezcla formatos sale solo de planchas nuevas: su acomodo se
     // queda como se cotizó y no reserva sobrantes.
     if ((corte.formatos?.length ?? 0) > 1) continue;
@@ -410,7 +421,7 @@ async function anotarLotes(filas: { id: string; codigo: string }[], lotes: Map<s
 export async function cerrarCortesDePedido(
   codigoPedido: string,
   cotizacionId: string,
-  orderId: number,
+  orderId: number | null,
   lineas: LineaDePedido[],
 ): Promise<Resultado> {
   const pendientes = lineas.filter((l) => conPiloto(l) && !l.produccionCerrada);
@@ -598,7 +609,7 @@ export async function reservarTerminados(
 export async function cerrarTerminadosDePedido(
   codigoPedido: string,
   cotizacionId: string,
-  orderId: number,
+  orderId: number | null,
   lineas: LineaDePedido[],
 ): Promise<Resultado> {
   const pendientes = lineas.filter((x) => x.terminado && !x.produccionCerrada);
