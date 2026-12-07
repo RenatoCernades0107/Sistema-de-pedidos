@@ -233,11 +233,10 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
     });
 
   const transporte = () => {
-    const hayConductor = [docConductor, nombresConductor, apellidosConductor, licencia].some((x) => x.trim());
     return {
       transportista: publico ? { ruc: ruc.trim(), razonSocial: razonSocial.trim(), registroMtc: mtc.trim() || null } : null,
       conductor:
-        !publico && (pideConductor || hayConductor)
+        pideConductor
           ? {
               tipoDocumento: tipoDocConductor,
               numero: docConductor.trim(),
@@ -246,7 +245,7 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
               licencia: licencia.trim() || null,
             }
           : null,
-      placa: !publico && placa.trim() ? placa.trim().toUpperCase() : null,
+      placa: pideConductor ? placa.trim().toUpperCase() : null,
     };
   };
 
@@ -417,13 +416,12 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
                     <Input value={mtc} onChange={(e) => setMtc(e.target.value)} />
                   </Campo>
                 </div>
+              ) : m1 ? (
+                <p className="text-muted-foreground text-xs">La guía se emitirá sin los datos del conductor ni la placa.</p>
               ) : (
                 <>
-                  {m1 && (
-                    <p className="text-muted-foreground text-xs">Con vehículo M1 o L, SUNAT no pide conductor ni placa: llénalos solo si quieres que salgan.</p>
-                  )}
                   <div className="grid gap-3 sm:grid-cols-[6rem_1fr]">
-                    <Campo label="Documento" requerido={pideConductor}>
+                    <Campo label="Documento" requerido>
                       <Select value={tipoDocConductor} onValueChange={(v) => v && setTipoDocConductor(v as "DNI" | "CE")}>
                         <SelectTrigger className="w-full">
                           <SelectValue>{tipoDocConductor}</SelectValue>
@@ -434,21 +432,21 @@ function EmitirGuia({ pedido: p, reintento }: { pedido: Pedido; reintento: boole
                         </SelectContent>
                       </Select>
                     </Campo>
-                    <Campo label="Número" requerido={pideConductor}>
+                    <Campo label="Número" requerido>
                       <Input value={docConductor} onChange={(e) => setDocConductor(e.target.value.trim())} className="font-mono" maxLength={12} />
                     </Campo>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Campo label="Nombres" requerido={pideConductor}>
+                    <Campo label="Nombres" requerido>
                       <Input value={nombresConductor} onChange={(e) => setNombresConductor(e.target.value)} />
                     </Campo>
-                    <Campo label="Apellidos" requerido={pideConductor}>
+                    <Campo label="Apellidos" requerido>
                       <Input value={apellidosConductor} onChange={(e) => setApellidosConductor(e.target.value)} />
                     </Campo>
-                    <Campo label="Licencia de conducir" requerido={pideConductor}>
+                    <Campo label="Licencia de conducir" requerido>
                       <Input value={licencia} onChange={(e) => setLicencia(e.target.value.toUpperCase())} className="font-mono" placeholder="Q12345678" />
                     </Campo>
-                    <Campo label="Placa del vehículo" requerido={pideConductor}>
+                    <Campo label="Placa del vehículo" requerido>
                       <Input value={placa} onChange={(e) => setPlaca(e.target.value.toUpperCase())} className="font-mono" placeholder="ABC-123" maxLength={8} />
                     </Campo>
                   </div>
