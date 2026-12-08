@@ -124,6 +124,7 @@ function dependencias(parcial: Partial<DependenciasCad> = {}) {
     guardarVersion: vi.fn(async () => ({ version: 4 })),
     obtenerDisenoActual: vi.fn(async (): Promise<DisenoActual | null> => null),
     obtenerMaterial: vi.fn(async (): Promise<MaterialDiseno | null> => null),
+    cargarAccesorios: vi.fn(async () => [{ codigo: "ACC-001", nombre: "Bisagra dorada" }]),
     cargarPlanchas: vi.fn(async () => PLANCHAS),
     cargarConfigCortes: vi.fn(async () => CONFIG_CORTES_DEFECTO),
     ...parcial,
@@ -395,6 +396,13 @@ describe("ver_diseno_actual", () => {
 });
 
 /* ── buscar_planchas ───────────────────────────────────────────────────────── */
+
+describe("buscar_accesorios", () => {
+  it.each(["bisagra", "ACC-001"])("encuentra el accesorio por %s", async (consulta) => {
+    const r = await ejecutarHerramienta("buscar_accesorios", { consulta }, dependencias());
+    expect(leer(r.contenido).accesorios).toEqual([{ codigo: "ACC-001", nombre: "Bisagra dorada" }]);
+  });
+});
 
 describe("buscar_planchas", () => {
   it("convierte los centímetros del catálogo a milímetros", async () => {
@@ -769,6 +777,15 @@ describe("diseño libre", () => {
     expect(datos.aviso).toMatch(/aprob/);
     expect(r.contenido).not.toContain(GLB);
     expect(r.resumen).toContain("borrador");
+  });
+
+  it.each(["ACC-001", "INEXISTENTE"])("comprueba el accesorio %s antes de guardar", async (codigo) => {
+    const accesorios = [{ codigo, nombre: "Bisagra dorada", cantidad: 2 }];
+    const l = depsLibre({ ejecutarCodigo: async () => ({ ...libre(), accesorios }) });
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias({ libre: l }));
+    expect(l.guardarVersionLibre).toHaveBeenCalledTimes(codigo === "ACC-001" ? 1 : 0);
+    if (r.ok) expect(leer(r.contenido).accesorios).toEqual(accesorios);
+    else expect(leer(r.contenido).error.codigo).toBe("accesorios_invalidos");
   });
 
   it("rechaza errores del sandbox antes de guardar o cambiar el visor", async () => {

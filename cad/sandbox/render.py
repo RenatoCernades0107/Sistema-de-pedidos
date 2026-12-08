@@ -47,8 +47,8 @@ class ErrorRender(ValueError):
     pass
 
 
-def leer_mallas(glb: bytes) -> list[np.ndarray]:
-    """Triángulos de cada malla del GLB, en mm y ejes CAD: lista de arrays (n, 3, 3)."""
+def leer_mallas(glb: bytes) -> list[tuple[np.ndarray, tuple[int, int, int]]]:
+    """Triángulos en mm y ejes CAD, con el color de cada malla."""
     if len(glb) > MAX_GLB:
         raise ErrorRender("El GLB es demasiado grande.")
     if len(glb) < 20:
@@ -69,9 +69,14 @@ def leer_mallas(glb: bytes) -> list[np.ndarray]:
 
     accesores = gltf.get("accessors", [])
     vistas = gltf.get("bufferViews", [])
-    mallas: list[np.ndarray] = []
+    herrajes = {
+        n["mesh"] for n in gltf.get("nodes", [])
+        if isinstance(n, dict) and isinstance(n.get("mesh"), int)
+        and isinstance(n.get("extras"), dict) and n["extras"].get("accesorio")
+    }
+    mallas = []
     total_tri = 0
-    for malla in gltf.get("meshes", []):
+    for indice, malla in enumerate(gltf.get("meshes", [])):
         partes = []
         for prim in malla.get("primitives", []):
             if prim.get("mode", 4) != 4 or "indices" in prim:
@@ -92,7 +97,10 @@ def leer_mallas(glb: bytes) -> list[np.ndarray]:
             v = np.column_stack([v[:, 0], -v[:, 2], v[:, 1]]) * 1000.0
             partes.append(v.reshape(-1, 3, 3))
         if partes:
-            mallas.append(np.concatenate(partes))
+            color = COLORES[indice % len(COLORES)]
+            if herrajes:
+                color = (245, 158, 11) if indice in herrajes else COLORES[0]
+            mallas.append((np.concatenate(partes), color))
     if not mallas:
         raise ErrorRender("El GLB no tiene mallas de triángulos.")
     return mallas
@@ -138,7 +146,7 @@ def _base(direccion: tuple, arriba: tuple) -> tuple[np.ndarray, np.ndarray, np.n
 def _dibujar_vista(
     dibujo: ImageDraw.ImageDraw,
     caja: tuple[int, int, int, int],
-    mallas: list[tuple[np.ndarray, np.ndarray, list[list[int]]]],
+    mallas: list[tuple[np.ndarray, np.ndarray, list[list[int]], np.ndarray]],
     direccion: tuple,
     arriba: tuple,
     titulo: str,
@@ -158,8 +166,7 @@ def _dibujar_vista(
     cy = (y0 + y1 + 16) / 2 + (py.min() + py.max()) / 2 * escala
 
     elementos = []
-    for indice, (tri, normales, vivas) in enumerate(mallas):
-        color = np.array(COLORES[indice % len(COLORES)], dtype=float)
+    for tri, normales, vivas, color in mallas:
         profundidad = (tri @ d).mean(axis=1)
         brillo = 0.45 + 0.55 * np.abs(normales @ luz)
         for t in range(len(tri)):
@@ -185,13 +192,13 @@ def renderizar_glb(glb: bytes, lado: int = LADO) -> bytes:
     """PNG 2×2 (isométrica, frente, planta, lateral) del GLB."""
     mallas_crudas = leer_mallas(glb)
     mallas = []
-    for tri in mallas_crudas:
+    for tri, color in mallas_crudas:
         normales = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         largo = np.linalg.norm(normales, axis=1)
         validos = largo > 1e-12
         tri, normales = tri[validos], normales[validos] / largo[validos][:, None]
         if len(tri):
-            mallas.append((tri, normales, _aristas_vivas(tri, normales)))
+            mallas.append((tri, normales, _aristas_vivas(tri, normales), np.array(color)))
     if not mallas:
         raise ErrorRender("El GLB no tiene triángulos válidos.")
 

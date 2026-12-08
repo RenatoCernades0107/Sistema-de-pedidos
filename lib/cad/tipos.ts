@@ -88,7 +88,10 @@ export type ValidacionCad = {
   pieza?: string;
 };
 
+export type AccesorioCad = { codigo: string; nombre: string; cantidad: number };
+
 export type ResultadoGeneracion = {
+  accesorios?: AccesorioCad[];
   plantilla: string;
   version_plantilla: number;
   parametros: ParametrosCad;
@@ -168,6 +171,7 @@ export const PLANTILLA_LIBRE = "libre";
 
 /** Lo que devuelve `POST /ejecutar` del sandbox (la forma de `/generar`, más el código). */
 export type ResultadoLibre = {
+  accesorios?: AccesorioCad[];
   codigo: string;
   nombre?: string | null;
   dimensiones: { x: number; y: number; z: number };

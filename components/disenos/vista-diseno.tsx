@@ -129,16 +129,24 @@ export function VistaDiseno({
   const [nombre, setNombre] = useState(nombreDiseno ?? "");
   const { plantilla, plantillas, resultado, vistaPrevia, alAbrirHistorial } = useDiseno();
   const resumen = useResumenDiseno();
+  const esLibre = plantilla === PLANTILLA_LIBRE;
+  const verModelo = !modo && !esLibre;
+  const verParametros = modo !== "chat" && !esLibre;
+  const pestanaInicial = modo === "plantilla" ? (verParametros ? "parametros" : "piezas") : "chat";
   const pideHistorial = conHistorial && (abrirHistorial || verVersion !== null);
   // Siempre se arranca conversando (o en el historial, si lo pide la URL): el agente elige el modelo.
-  const [pestana, setPestana] = useState<PestanaDiseno>(pideHistorial ? "historial" : modo === "plantilla" ? "parametros" : "chat");
+  const [pestana, setPestana] = useState<PestanaDiseno>(pideHistorial ? "historial" : pestanaInicial);
   const { archivos, archivo, actualizar, abrir, cerrar } = useArchivosConversacion();
   const { ancho, setAncho, estilo } = useAnchoPaneles();
   const [lado, setLado] = useState<"izquierda" | "derecha">("derecha");
   const adjunto = pestana === "historial" ? null : archivo;
   const verArchivos = archivos.length > 0 || adjunto !== null;
   const archivoALaIzquierda = !!adjunto && lado === "izquierda";
-  const pestanaBase = pestana === "archivos" && !verArchivos ? "chat" : pestana;
+  const pestanaOculta =
+    (pestana === "archivos" && !verArchivos) ||
+    (pestana === "modelo" && !verModelo) ||
+    (pestana === "parametros" && !verParametros);
+  const pestanaBase = pestanaOculta ? pestanaInicial : pestana;
   const pestanaVisible = adjunto ? (archivoALaIzquierda ? "archivos" : "chat") : pestanaBase;
 
   const abrirAdjunto: AbrirAdjunto = (seleccionado, boton) => {
@@ -169,10 +177,10 @@ export function VistaDiseno({
   // En celular y tablet el 3D tiene su propia pestaña. En escritorio vuelve al panel lateral.
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 64rem)");
-    const revisar = () => mq.matches && setPestana((p) => (p === "3d" ? (modo === "plantilla" ? "parametros" : "chat") : p));
+    const revisar = () => mq.matches && setPestana((p) => (p === "3d" ? pestanaInicial : p));
     mq.addEventListener("change", revisar);
     return () => mq.removeEventListener("change", revisar);
-  }, [modo]);
+  }, [pestanaInicial]);
 
   const en3d = pestanaVisible === "3d";
   // Ocultar el 3D (solo en pantallas anchas) deja todo el ancho al chat; el visor sigue montado.
@@ -202,7 +210,7 @@ export function VistaDiseno({
             size="sm"
             className={BOTON_CABECERA}
             aria-pressed={pestana === "historial"}
-            onClick={() => cambiarPestana(pestana === "historial" ? (modo === "plantilla" ? "parametros" : "chat") : "historial")}
+            onClick={() => cambiarPestana(pestana === "historial" ? pestanaInicial : "historial")}
           >
             <History />
             <span className="hidden sm:inline">Historial</span>
@@ -242,11 +250,11 @@ export function VistaDiseno({
                 <Box aria-hidden className="size-3.5 max-sm:hidden" />
                 3D
               </TabsTrigger>
-              {!modo && (<TabsTrigger value="modelo" className={tab}>
+              {verModelo && (<TabsTrigger value="modelo" className={tab}>
                 <LayoutGrid aria-hidden className="size-3.5 max-sm:hidden" />
                 Modelo
               </TabsTrigger>)}
-              {modo !== "chat" && (<TabsTrigger value="parametros" className={tab}>
+              {verParametros && (<TabsTrigger value="parametros" className={tab}>
                 <SlidersHorizontal aria-hidden className="size-3.5 max-sm:hidden" />
                 Parámetros
               </TabsTrigger>)}
@@ -333,7 +341,7 @@ export function VistaDiseno({
                 className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col data-[hidden]:hidden"
               >
                 {modo !== "plantilla" && <PanelChat
-                  personalizado={modo === "chat" || !plantilla || plantilla === PLANTILLA_LIBRE}
+                  personalizado={modo === "chat" || !plantilla || esLibre}
                   borrador={borradorChat}
                   disenoId={disenoId}
                   onNombre={setNombre}
@@ -341,17 +349,21 @@ export function VistaDiseno({
                   onAbrirAdjunto={conArchivos ? abrirAdjunto : undefined}
                 />}
               </TabsContent>
-              <TabsContent value="modelo" keepMounted className={panel}>
-                {plantillas.length === 0 ? (
-                  <AvisoMotor avisoMotor={avisoMotor} />
-                ) : (
-                  (modelo ?? <SelectorPlantilla alElegir={() => setPestana("parametros")} />)
-                )}
-              </TabsContent>
-              <TabsContent value="parametros" keepMounted className={panel}>
-                {medidas}
-                <PestanaParametros campos={borradorCampos} alEscribir={alEscribirCampos} />
-              </TabsContent>
+              {verModelo && (
+                <TabsContent value="modelo" keepMounted className={panel}>
+                  {plantillas.length === 0 ? (
+                    <AvisoMotor avisoMotor={avisoMotor} />
+                  ) : (
+                    (modelo ?? <SelectorPlantilla alElegir={() => setPestana("parametros")} />)
+                  )}
+                </TabsContent>
+              )}
+              {verParametros && (
+                <TabsContent value="parametros" keepMounted className={panel}>
+                  {medidas}
+                  <PestanaParametros campos={borradorCampos} alEscribir={alEscribirCampos} />
+                </TabsContent>
+              )}
               <TabsContent value="piezas" keepMounted className={panel}>
                 <PestanaPiezas />
               </TabsContent>

@@ -29,7 +29,7 @@ import math
 import re
 import struct
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 import ezdxf
 import numpy as np
@@ -82,7 +82,9 @@ def _triangulos(solido: Any, tolerancia: float, angular: float) -> tuple[np.ndar
     return posiciones, normales
 
 
-def exportar_glb(diseno: Diseno, tolerancia: float = 0.05, angular: float = 0.3) -> bytes:
+def exportar_glb(
+    diseno: Diseno, tolerancia: float = 0.05, angular: float = 0.3, *, accesorios: Sequence[tuple[str, str, Any]] = (),
+) -> bytes:
     """
     glTF binario del conjunto armado: un nodo con nombre por instancia de pieza
     (`<id>` o `<id>_<n>`), todos hijos de la escena.
@@ -111,30 +113,29 @@ def exportar_glb(diseno: Diseno, tolerancia: float = 0.05, angular: float = 0.3)
         accesores.append(accesor)
         return len(accesores) - 1
 
-    for inst in diseno.instancias:
-        posiciones, normales = _triangulos(inst.solido, tolerancia, angular)
+    def agregar_malla(solido, nombre: str, extras: dict, material: int) -> None:
+        posiciones, normales = _triangulos(solido, tolerancia, angular)
         if len(posiciones) == 0:
-            raise ValueError(f"No se pudo teselar la pieza «{inst.nombre}».")
-        a_pos = agregar(posiciones, True)
-        a_nor = agregar(normales, False)
-        mallas.append(
-            {
-                "name": inst.nombre,
-                "primitives": [{"attributes": {"POSITION": a_pos, "NORMAL": a_nor}, "material": 0, "mode": 4}],
-            }
-        )
-        nodos.append(
-            {
-                "name": inst.nombre,
-                "mesh": len(mallas) - 1,
-                "extras": {
-                    "pieza": inst.pieza.id,
-                    "origen": inst.pieza.origen or inst.pieza.id,
-                    "nodo": inst.nombre,
-                    "espesor_mm": inst.pieza.espesor_mm,
-                },
-            }
-        )
+            raise ValueError(f"No se pudo teselar «{nombre}».")
+        atributos = {"POSITION": agregar(posiciones, True), "NORMAL": agregar(normales, False)}
+        mallas.append({"name": nombre, "primitives": [{"attributes": atributos, "material": material, "mode": 4}]})
+        nodos.append({"name": nombre, "mesh": len(mallas) - 1, "extras": extras})
+
+    for inst in diseno.instancias:
+        agregar_malla(inst.solido, inst.nombre, {
+            "pieza": inst.pieza.id,
+            "origen": inst.pieza.origen or inst.pieza.id,
+            "nodo": inst.nombre,
+            "espesor_mm": inst.pieza.espesor_mm,
+        }, 0)
+
+    materiales = [MATERIAL_GLB]
+    if accesorios:
+        materiales.append({"name": "accesorio", "pbrMetallicRoughness": {
+            "baseColorFactor": [0.95, 0.46, 0.06, 1.0], "metallicFactor": 0.25, "roughnessFactor": 0.5,
+        }})
+        for numero, (codigo, nombre, solido) in enumerate(accesorios, 1):
+            agregar_malla(solido, f"accesorio_{numero}", {"accesorio": codigo, "nombre": nombre}, 1)
 
     gltf = {
         "asset": {"version": "2.0", "generator": "motor-cad Plexiacril"},
@@ -142,7 +143,7 @@ def exportar_glb(diseno: Diseno, tolerancia: float = 0.05, angular: float = 0.3)
         "scenes": [{"name": diseno.plantilla.codigo, "nodes": list(range(len(nodos)))}],
         "nodes": nodos,
         "meshes": mallas,
-        "materials": [MATERIAL_GLB],
+        "materials": materiales,
         "accessors": accesores,
         "bufferViews": vistas,
         "buffers": [{"byteLength": len(binario)}],

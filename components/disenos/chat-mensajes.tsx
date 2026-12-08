@@ -45,6 +45,7 @@ const ETIQUETAS: Record<string, { enCurso: string; hecho: string }> = {
   generar_diseno: { enCurso: "Generando diseño…", hecho: "Diseño generado" },
   ver_diseno_actual: { enCurso: "Revisando el diseño actual…", hecho: "Diseño revisado" },
   buscar_planchas: { enCurso: "Buscando planchas…", hecho: "Planchas consultadas" },
+  buscar_accesorios: { enCurso: "Buscando accesorios…", hecho: "Accesorios consultados" },
   preguntar_usuario: { enCurso: "Esperando tu respuesta…", hecho: "Respondiste" },
   listar_disenos_proyecto: { enCurso: "Revisando los diseños…", hecho: "Diseños revisados" },
   crear_disenos_en_proyecto: { enCurso: "Creando diseños…", hecho: "Diseños creados" },

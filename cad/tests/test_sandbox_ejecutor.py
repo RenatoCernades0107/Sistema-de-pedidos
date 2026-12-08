@@ -21,6 +21,7 @@ from build123d import GeomType, Plane
 from motor.exportar import leer_json_glb
 from sandbox.diseno import rectangulo_redondeado, ubicar_vertical
 from sandbox.ejecutor import Limites, ejecutar
+from sandbox.render import leer_mallas
 
 from conftest import leer_dxf
 
@@ -60,6 +61,28 @@ RAPIDO = Limites(tiempo_s=20, cpu_s=15, memoria_mb=3072, archivo_mb=64)
 @lru_cache(maxsize=None)
 def _ejecutar(codigo: str, modo: str = "generar"):
     return ejecutar(codigo, modo, limites=RAPIDO)
+
+
+def test_accesorios_en_glb_y_fuera_del_despiece():
+    codigo = SOPORTE + """
+from build123d import Box, Pos
+from diseno import accesorio
+for x in (15, 65):
+    accesorio("B-01", "Bisagra", Pos(x, 30, 5) * Box(10, 8, 4))
+"""
+    r = _ejecutar(codigo)
+    assert r.ok, r.datos
+    assert r.datos["accesorios"] == [{"codigo": "B-01", "nombre": "Bisagra", "cantidad": 2}]
+    assert [p["id"] for p in r.datos["piezas"]] == ["base", "respaldo"]
+    binario = base64.b64decode(r.datos["glb_base64"])
+    mallas = leer_mallas(binario)
+    assert [color for _, color in mallas].count((245, 158, 11)) == 2
+    glb = leer_json_glb(binario)
+    herrajes = [n for n in glb["nodes"] if n["extras"].get("accesorio") == "B-01"]
+    assert len(herrajes) == 2
+    for nodo in herrajes:
+        material = glb["meshes"][nodo["mesh"]]["primitives"][0]["material"]
+        assert glb["materials"][material]["name"] == "accesorio"
 
 
 def test_diseno_valido_ida_y_vuelta():

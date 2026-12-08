@@ -25,6 +25,7 @@
  */
 
 import { cargarCatalogoPlanchas, cargarConfigCortes } from "@/lib/cortes-servidor";
+import { cargarAccesorios } from "@/lib/stock-servidor";
 import { productosPorCodigo } from "@/lib/odoo/catalogos";
 import { perfilDeDiseno, perfilRapido } from "@/lib/llm/modelos-servidor";
 import type { GrupoPlancha } from "@/lib/cortes/catalogo";
@@ -386,6 +387,12 @@ function dependenciasDiseno(
     obtenerDisenoActual: () => disenoActual(disenoId),
     obtenerMaterial: () => obtenerMaterialDiseno(disenoId),
     obtenerMaterialesPorCopia: () => obtenerMaterialesPorCopia(disenoId),
+    cargarAccesorios: async () => {
+      const activos = (await cargarAccesorios()).filter((a) => a.activo);
+      if (!activos.length) return [];
+      const productos = await productosPorCodigo(activos.map((a) => a.codigo_odoo));
+      return Array.from(productos, ([codigo, p]) => ({ codigo, nombre: p.nombre }));
+    },
     cargarPlanchas: () => cargarCatalogoPlanchas(true),
     cargarConfigCortes,
     ...(conPrecios ? { cargarPrecios: preciosDePlanchas } : {}),

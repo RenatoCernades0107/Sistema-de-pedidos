@@ -19,7 +19,7 @@
  */
 
 import { z } from "zod";
-import { palabras } from "@/lib/busqueda-inteligente";
+import { Buscador, palabras } from "@/lib/busqueda-inteligente";
 import { colorDe, espesorTexto, type GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { ConfigCortes } from "@/lib/cortes/config";
 import type { HerramientaLlm } from "@/lib/llm/inferhub";
@@ -103,6 +103,7 @@ export interface DependenciasCad {
   /** El material propio de cada copia en la versión vigente. Sin ella, ninguno. */
   obtenerMaterialesPorCopia?(): Promise<MaterialesPorCopia>;
   /** Los grupos con formatos activos. */
+  cargarAccesorios(): Promise<{ codigo: string; nombre: string }[]>;
   cargarPlanchas(): Promise<PlanchaCatalogo[]>;
   /** La configuración de cortes (kerf y margen en cm, láser, cobro). */
   cargarConfigCortes(): Promise<ConfigCortes>;
@@ -242,6 +243,7 @@ export const NOMBRES_HERRAMIENTA = [
   "generar_diseno",
   "ver_diseno_actual",
   "buscar_planchas",
+  "buscar_accesorios",
   "elegir_material",
   "cambiar_piezas",
   "ver_costo",
@@ -334,6 +336,16 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
         espesor_mm: { type: "number", description: "El espesor exacto, en milímetros." },
         color: { type: "string", description: 'El color o acabado: "cristal", "blanco lechoso", "negro".' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    nombre: "buscar_accesorios",
+    descripcion: "Busca accesorios activos del almacén por nombre o código de Odoo. Devuelve códigos y nombres, sin stock ni precios.",
+    parametros: {
+      type: "object",
+      properties: { consulta: { type: "string", description: "Nombre o código, por ejemplo bisagra o cerradura." } },
+      required: ["consulta"],
       additionalProperties: false,
     },
   },
@@ -558,6 +570,7 @@ export const HERRAMIENTAS_SOLO_LECTURA: ReadonlySet<string> = new Set([
   "ver_plantilla",
   "ver_diseno_actual",
   "buscar_planchas",
+  "buscar_accesorios",
   "ver_costo",
   "leer_referencia_cad",
   // Las del agente del proyecto.
@@ -582,7 +595,7 @@ export function lotesDeLlamadas<T extends { nombre: string }>(llamadas: readonly
 /** Las herramientas que se le ofrecen al modelo en este turno. */
 export const herramientasDisponibles = (libreActivo: boolean, personalizado = false): HerramientaLlm[] =>
   personalizado ? [
-    ...HERRAMIENTAS_CAD.filter(h => ["ver_diseno_actual", "buscar_planchas", "elegir_material", "cambiar_piezas", "ver_costo", "extraer_contorno_pdf"].includes(h.nombre)),
+    ...HERRAMIENTAS_CAD.filter(h => ["ver_diseno_actual", "buscar_planchas", "buscar_accesorios", "elegir_material", "cambiar_piezas", "ver_costo", "extraer_contorno_pdf"].includes(h.nombre)),
     ...(libreActivo ? HERRAMIENTAS_LIBRE : []),
   ] : libreActivo ? [...HERRAMIENTAS_CAD, ...HERRAMIENTAS_LIBRE, HERRAMIENTA_PREGUNTAR] : [...HERRAMIENTAS_CAD, HERRAMIENTA_PREGUNTAR];
 
@@ -1816,6 +1829,7 @@ function resumenDeLibre(r: ResultadoLibre) {
   const piezas: PiezaCad[] = r.piezas ?? [];
   return {
     nombre: r.nombre ?? null,
+    accesorios: r.accesorios ?? [],
     dimensiones_mm: r.dimensiones,
     piezas: piezas.map((p) => ({
       id: p.id,
@@ -1874,6 +1888,20 @@ async function ejecutarBuild123d(args: unknown, deps: DependenciasCad): Promise<
   }
 
   const resumen = resumenDeLibre(generado);
+  if (resumen.accesorios.length) {
+    const catalogo = new Map((await deps.cargarAccesorios()).map((a) => [a.codigo, a.nombre]));
+    const desconocidos = resumen.accesorios.filter((a) => catalogo.get(a.codigo) !== a.nombre);
+    if (desconocidos.length) {
+      return fallo(
+        {
+          codigo: "accesorios_invalidos",
+          accesorios: desconocidos,
+          mensaje: "Busca los accesorios con buscar_accesorios y copia el código y nombre exactos del catálogo activo.",
+        },
+        "Revisa los accesorios",
+      );
+    }
+  }
   if (
     (["x", "y", "z"] as const).some((eje) => {
       const real = generado.dimensiones[eje];
@@ -2055,6 +2083,14 @@ export async function ejecutarHerramienta(
         return await generarDiseno(argumentos, deps);
       case "ver_diseno_actual":
         return await verDisenoActual(deps);
+      case "buscar_accesorios": {
+        const a = z.object({ consulta: z.string().trim().min(1).max(150) }).safeParse(argumentos);
+        if (!a.success) return argumentosInvalidos(a.error);
+        const catalogo = await deps.cargarAccesorios();
+        const buscador = new Buscador(catalogo, (p) => ({ nombre: p.nombre, codigos: [p.codigo] }));
+        const accesorios = buscador.buscar(a.data.consulta, { limite: 20 }).map((r) => r.item);
+        return exito({ accesorios }, `${accesorios.length} accesorios encontrados`);
+      }
       case "buscar_planchas":
         return await buscarPlanchas(argumentos, deps);
       case "elegir_material":

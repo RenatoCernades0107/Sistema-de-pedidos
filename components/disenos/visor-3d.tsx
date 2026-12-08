@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 
 /** Una instancia de pieza: un nodo del GLB con sus mallas, ya en mm. */
 interface Instancia {
+  accesorio: { codigo: string; nombre: string } | null;
   clave: string;
   /** El `id` de la pieza en el despiece, o `null` si el nodo no casa con ninguna. */
   pieza: string | null;
@@ -90,10 +91,14 @@ function liberar(raiz: THREE.Object3D) {
  */
 function nodoDePieza(malla: THREE.Object3D, ids: readonly string[]) {
   for (let o: THREE.Object3D | null = malla; o; o = o.parent) {
+    if (typeof o.userData.accesorio === "string") {
+      const accesorio = { codigo: o.userData.accesorio, nombre: String(o.userData.nombre ?? o.userData.accesorio) };
+      return { objeto: o, pieza: null, nodo: o.name, origen: null, espesorMm: null, accesorio };
+    }
     const copia = copiaDeNodo(o.name, o.userData, ids);
-    if (copia) return { objeto: o, ...copia };
+    if (copia) return { objeto: o, ...copia, accesorio: null };
   }
-  return { objeto: malla, pieza: null, nodo: malla.name, origen: null, espesorMm: null };
+  return { objeto: malla, pieza: null, nodo: malla.name, origen: null, espesorMm: null, accesorio: null };
 }
 
 function armarModelo(escena: THREE.Object3D, ids: readonly string[]): Modelo | null {
@@ -113,9 +118,10 @@ function armarModelo(escena: THREE.Object3D, ids: readonly string[]): Modelo | n
     }
     caja.union(geometria.boundingBox);
 
-    const { objeto, pieza, nodo, origen, espesorMm } = nodoDePieza(o, ids);
+    const { objeto, pieza, nodo, origen, espesorMm, accesorio } = nodoDePieza(o, ids);
     const instancia = porNodo.get(objeto) ?? {
       clave: objeto.uuid,
+      accesorio,
       pieza,
       nodo,
       origen,
@@ -465,21 +471,25 @@ function Pieza({
             se ven todas las paredes, y `depthWrite` apagado evita que una tape a
             otra según el orden en que se dibujen.
           */}
-          <meshPhysicalMaterial
-            color={activa || elegida ? tema.activo : (tinte?.color ?? tema.acrilico)}
-            transparent
-            opacity={
-              elegida ? 0.85 : activa ? Math.max(0.7, tinte?.opacidad ?? tema.opacidad) : (tinte?.opacidad ?? tema.opacidad)
-            }
-            roughness={0.06}
-            metalness={0}
-            ior={1.49}
-            clearcoat={1}
-            clearcoatRoughness={0.08}
-            reflectivity={0.5}
-            side={THREE.DoubleSide}
-            depthWrite={false}
-          />
+          {instancia.accesorio ? (
+            <meshStandardMaterial color="#f59e0b" metalness={0.25} roughness={0.5} />
+          ) : (
+            <meshPhysicalMaterial
+              color={activa || elegida ? tema.activo : (tinte?.color ?? tema.acrilico)}
+              transparent
+              opacity={
+                elegida ? 0.85 : activa ? Math.max(0.7, tinte?.opacidad ?? tema.opacidad) : (tinte?.opacidad ?? tema.opacidad)
+              }
+              roughness={0.06}
+              metalness={0}
+              ior={1.49}
+              clearcoat={1}
+              clearcoatRoughness={0.08}
+              reflectivity={0.5}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          )}
           <Edges
             threshold={20}
             color={activa || elegida ? tema.aristaActiva : tema.arista}
@@ -555,7 +565,7 @@ function Escena({
             describirCara(cara, geometria.getAttribute("position").array, geometria.index?.array, {
               id: instancia.pieza,
               nodo: instancia.nodo,
-              nombre: (instancia.pieza && nombresPiezas[instancia.pieza]) || instancia.pieza || "Pieza",
+              nombre: instancia.accesorio?.nombre || (instancia.pieza && nombresPiezas[instancia.pieza]) || instancia.pieza || "Pieza",
               copia: instancia.copia,
               de: instancia.de,
             }),
@@ -804,7 +814,7 @@ export default function Visor3D({
   const datosFicha = fichaVisible
     ? {
         nombre:
-          (fichaVisible.pieza && nombresPiezas[fichaVisible.pieza]) || fichaVisible.pieza || "Pieza",
+          fichaVisible.accesorio?.nombre || (fichaVisible.pieza && nombresPiezas[fichaVisible.pieza]) || fichaVisible.pieza || "Pieza",
         copia: fichaVisible.de > 1 ? `${fichaVisible.copia} de ${fichaVisible.de}` : null,
         ...medidasDePieza(fichaVisible.tamano, fichaVisible.espesorMm),
       }
@@ -904,10 +914,16 @@ export default function Visor3D({
             {datosFicha.nombre}
             {datosFicha.copia && <span className="text-muted-foreground font-normal"> · {datosFicha.copia}</span>}
           </p>
-          <p className="text-foreground/80 font-mono tabular-nums">
-            {medida(datosFicha.largo)} × {medida(datosFicha.ancho)} mm
-          </p>
-          <p className="text-muted-foreground font-mono tabular-nums">espesor {medida(datosFicha.espesor)} mm</p>
+          {fichaVisible?.accesorio ? (
+            <p className="text-muted-foreground">Accesorio · {fichaVisible.accesorio.codigo}</p>
+          ) : (
+            <>
+              <p className="text-foreground/80 font-mono tabular-nums">
+                {medida(datosFicha.largo)} × {medida(datosFicha.ancho)} mm
+              </p>
+              <p className="text-muted-foreground font-mono tabular-nums">espesor {medida(datosFicha.espesor)} mm</p>
+            </>
+          )}
         </div>
       )}
 

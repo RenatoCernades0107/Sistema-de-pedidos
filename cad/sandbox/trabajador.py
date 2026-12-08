@@ -56,6 +56,8 @@ def main() -> int:
     contornos: dict = entrada.get("contornos") or {}
 
     # 2. Imports pesados, antes de restringir nada.
+    from collections import Counter
+
     import base64
     import builtins
     import math
@@ -89,6 +91,7 @@ def main() -> int:
         # Los logos del diseño: quedan en el módulo `diseno` (el código del usuario no
         # puede tocar nombres con guion bajo; solo los pide con `caras_de_contorno`).
         modulo_diseno._fijar_contornos(contornos)
+        modulo_diseno._ACCESORIOS.clear()
 
         # 4. Revisión estática (el padre ya la hizo; se repite por si se llama directo).
         rechazo = revisar(codigo)
@@ -279,7 +282,9 @@ def main() -> int:
                 f.write(contenido)
             _escribir({"ok": True, "nombre": nombre})
         else:
-            glb = exportar_glb(diseno)
+            accesorios = modulo_diseno._ACCESORIOS
+            cantidades = Counter((codigo, nombre) for codigo, nombre, _ in accesorios)
+            glb = exportar_glb(diseno, accesorios=accesorios)
             _escribir(
                 {
                     "ok": True,
@@ -287,6 +292,10 @@ def main() -> int:
                     "dimensiones": diseno.dimensiones(),
                     "glb_base64": base64.b64encode(glb).decode("ascii"),
                     "piezas": diseno.despiece(),
+                    "accesorios": [
+                        {"codigo": codigo, "nombre": etiqueta, "cantidad": n}
+                        for (codigo, etiqueta), n in cantidades.items()
+                    ],
                     "validaciones": validar(diseno),
                     "salida": salida_impresa_texto,
                 }

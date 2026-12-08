@@ -185,7 +185,6 @@ export function PestanaParametros({
   if (plantilla === null) {
     return <p className="text-muted-foreground text-sm">Elige un modelo para ver sus parámetros.</p>;
   }
-  if (plantilla === PLANTILLA_LIBRE) return <DisenoLibre />;
   if (!actual) {
     return (
       <p className="text-muted-foreground text-sm">
@@ -268,10 +267,13 @@ function MaterialesPiezas() {
 
 export function PestanaPiezas() {
   const { resultado, piezaActiva, setPiezaActiva, plantilla } = useDiseno();
+  const esLibre = plantilla === PLANTILLA_LIBRE;
+  if (esLibre && !resultado) return <DisenoLibre />;
   if (!resultado) return <p className="text-muted-foreground text-sm">El despiece aparece al generar el diseño.</p>;
   return (
     <div className="flex flex-col gap-4">
-      <div className="sm:hidden">{plantilla === PLANTILLA_LIBRE ? <DescargasLibre /> : <Descargas />}</div>
+      {esLibre && <DisenoLibre />}
+      <div className="sm:hidden">{esLibre ? <DescargasLibre /> : <Descargas />}</div>
       {resultado.validaciones.length > 0 && (
         <ListaValidaciones
           validaciones={resultado.validaciones}
@@ -279,6 +281,19 @@ export function PestanaPiezas() {
           piezaActiva={piezaActiva}
           alCambiarPieza={setPiezaActiva}
         />
+      )}
+      {!!resultado.accesorios?.length && (
+        <section aria-label="Accesorios">
+          <h3 className="mb-1 text-sm font-medium">Accesorios</h3>
+          <ul className="divide-y text-sm">
+            {resultado.accesorios.map((a) => (
+              <li key={a.codigo} className="flex justify-between gap-2 py-1">
+                <span>{a.nombre} <small className="text-muted-foreground">{a.codigo}</small></span>
+                <span className="shrink-0 tabular-nums">× {a.cantidad}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <MaterialesPiezas />
       <ListaPiezas
@@ -427,6 +442,12 @@ export function VisorDiseno({ nombre, avisoMotor }: { nombre?: string | null; av
                 </span>
               )}
             </p>
+            {!!resultado?.accesorios?.length && (
+              <p className="flex items-center gap-1.5 text-xs">
+                <span aria-hidden className="size-2.5 rounded-full bg-amber-500" />
+                Accesorios · forma aproximada
+              </p>
+            )}
             {grupo && <p className="text-muted-foreground truncate text-xs">{nombreDeGrupo(grupo)}</p>}
           </div>
           {/* En el celular no caben sobre el modelo: van arriba de la pestaña Piezas. */}
