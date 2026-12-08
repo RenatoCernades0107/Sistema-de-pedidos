@@ -33,6 +33,8 @@ test("Administración cambia la tarifa del corte manual y el recargo de una frac
   await page.getByRole("link", { name: "Configuración" }).click();
   await expect(page.getByRole("heading", { name: "Configuración" })).toBeVisible();
 
+  await expect(page.getByRole("tab", { name: "Precios de corte" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Ver precios de corte" }).click();
   const guardar = page.getByRole("button", { name: "Guardar cambios" });
   await expect(guardar).toBeDisabled();
 
@@ -64,7 +66,8 @@ test("Administración cambia la tarifa del corte manual y el recargo de una frac
 
 test("un número que no sirve se rechaza diciendo cuál", async ({ page }) => {
   await entrar(page, "administracion");
-  await page.goto("/configuracion");
+  await page.goto("/configuracion?tab=cortes");
+  await expect(page).toHaveURL(/costos-precios\?tab=cortes/);
 
   await page.getByLabel("Velocidad, fila 2 de corte láser").fill("0");
   await page.getByRole("button", { name: "Guardar cambios" }).click();

@@ -174,7 +174,7 @@ export function FormConfigCortes({ config }: { config: ConfigCortes }) {
         />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Numero
-            label="Costo por minuto"
+            label="Tarifa de venta por minuto"
             prefijo="S/"
             valor={b.laser.costoPorMinuto}
             alCambiar={(v) => cambiar((p) => ({ ...p, laser: { ...p.laser, costoPorMinuto: v } }))}
@@ -182,7 +182,7 @@ export function FormConfigCortes({ config }: { config: ConfigCortes }) {
           <Numero
             label="IGV sobre el servicio"
             sufijo="%"
-            ayuda="0 si el costo por minuto ya lo incluye."
+            ayuda="Usa 0 si la tarifa de venta ya incluye IGV."
             valor={b.laser.igvPct}
             alCambiar={(v) => cambiar((p) => ({ ...p, laser: { ...p.laser, igvPct: v } }))}
           />

@@ -37,7 +37,7 @@ const ETIQUETAS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^laser\.tabla\.(\d+)\.pierce$/, "Corte láser, fila $1: la perforación"],
   [/^laser\.tabla\.(\d+)\.pasadas$/, "Corte láser, fila $1: las pasadas"],
   [/^laser\.tabla$/, "La tabla del corte láser"],
-  [/^laser\.costoPorMinuto$/, "El costo por minuto del láser"],
+  [/^laser\.costoPorMinuto$/, "La tarifa de venta por minuto del láser"],
   [/^laser\.igvPct$/, "El IGV sobre el servicio"],
   [/^laser\.factorVelocidad$/, "El rendimiento real del láser"],
   [/^laser\.overheadPorPieza$/, "El tiempo extra por pieza"],

@@ -33,11 +33,13 @@ import { GastosMes } from "./gastos-mes";
 import { GraficoCostos } from "./grafico-costos";
 import { ListaOrdenesCosteo } from "./lista-ordenes-costeo";
 
+import { CosteoLaser, CosteoLote } from "./costeo-taller";
+
 const REDONDEO_TEXTO: Record<Redondeo, string> = { centimo: "al céntimo", decimo: "a S/ 0.10", sol: "al sol" };
 const pct = (n: number | null) => (n === null ? "—" : `${n.toFixed(1)}%`);
 const fx = (n: number | null) => (n === null ? "—" : `× ${n.toFixed(2)}`);
 
-type Vista = "ordenes" | "planchas" | "grafico" | "operar" | "factores";
+type Vista = "cortes" | "ordenes" | "planchas" | "grafico" | "operar" | "factores" | "laser" | "terminados";
 
 /**
  * Costos y precios de las planchas, en dos costeos:
@@ -47,23 +49,28 @@ type Vista = "ordenes" | "planchas" | "grafico" | "operar" | "factores";
  */
 export function PantallaCostos({
   datos,
+  preciosCortes, preciosTerminados, inicial, laser,
   compras,
   hoy,
 }: {
   datos: DatosCostosPrecios;
+  inicial: Vista;
+  preciosCortes: React.ReactNode;
+  preciosTerminados: React.ReactNode;
+  laser: import("@/lib/cortes/config").ConfigCortes["laser"];
   /** Las compras que se pueden costear (recibidas) o revisar (costeadas). */
   compras: CompraResumen[];
   /** AAAA-MM-DD en Lima. */
   hoy: string;
 }) {
-  const [vista, setVista] = useState<Vista>("ordenes");
+  const [vista, setVista] = useState<Vista>(inicial);
   return (
     <div className="px-4 py-5 md:px-6 md:py-6">
       <header className="mb-4 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold tracking-tight">Costos y precios</h1>
           <p className="text-muted-foreground mt-0.5 text-sm">
-            1er costo: la compra puesta en el almacén. 2do costo: más los gastos de operar. Precio: 2do costo × factor.
+            Compras, precios de planchas y costos de fabricación del taller.
           </p>
         </div>
       </header>
@@ -71,13 +78,25 @@ export function PantallaCostos({
         <p className="border-st-en_proceso/30 bg-st-en_proceso-soft/40 mb-4 rounded-xl border px-4 py-3 text-sm">Sin precios de Odoo: {datos.errorOdoo}</p>
       )}
       <Tabs value={vista} onValueChange={(v) => setVista(v as Vista)}>
-        <TabsList className="mb-4">
+        <div className="mb-4 max-w-full overflow-x-auto"><TabsList>
           <TabsTrigger value="ordenes">Órdenes de compra</TabsTrigger>
           <TabsTrigger value="planchas">Planchas</TabsTrigger>
           <TabsTrigger value="grafico">Gráfico</TabsTrigger>
           <TabsTrigger value="operar">Gastos de operar</TabsTrigger>
           <TabsTrigger value="factores">Factores y tarifas</TabsTrigger>
-        </TabsList>
+          <TabsTrigger value="cortes">Precios de corte</TabsTrigger>
+          <TabsTrigger value="laser">Corte láser</TabsTrigger>
+          <TabsTrigger value="terminados">Productos terminados</TabsTrigger>
+        </TabsList></div>
+        <TabsContent value="cortes">{preciosCortes}</TabsContent>
+        <TabsContent value="laser" keepMounted><CosteoLaser mes={hoy.slice(0, 7)} /></TabsContent>
+        <TabsContent value="terminados" keepMounted>
+          <details className="mb-4 max-w-5xl rounded-xl border p-4">
+            <summary className="cursor-pointer font-medium">Factores y extras del catálogo</summary>
+            <div className="mt-4">{preciosTerminados}</div>
+          </details>
+          <CosteoLote datos={datos} laser={laser} />
+        </TabsContent>
         <TabsContent value="ordenes">
           <ListaOrdenesCosteo compras={compras} />
         </TabsContent>
