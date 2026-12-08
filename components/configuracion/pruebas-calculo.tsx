@@ -507,7 +507,7 @@ function Desglose({ resultado: r }: { resultado: ResultadoPrueba }) {
               ["Kerf / margen", `${num(e.kerfMm)} mm / ${num(e.margenMm)} mm`],
               [`Láser a ${num(l.espesorMm)} mm`, `${num(l.velocidad)} mm/s · perforación ${num(l.pierce)} s · ${l.pasadas} pasada(s)`],
               ["Rendimiento real / extra por pieza", `× ${num(l.factorVelocidad)} / ${num(l.overheadPorPieza)} s`],
-              ["Costo por minuto / IGV", `${money(l.costoPorMinuto)} / ${num(l.igvPct)} %`],
+              ["Tarifa de venta por minuto / IGV", `${money(l.costoPorMinuto)} / ${num(l.igvPct)} %`],
               ["Redondear al sol", e.redondearAlSol ? "Sí" : "No"],
               ["Fracciones de plancha", e.fracciones.join(", ") || "—"],
               ["Factor del tipo", `${r.producto.tipo}: × ${num(r.producto.factor)}`],

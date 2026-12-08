@@ -66,7 +66,7 @@ function aplanar(r: ResultadoPrueba): Map<string, Valor> {
   poner("laser.pasadas", `Láser ${l.espesorMm} mm: pasadas`, "entrada", l.pasadas);
   poner("laser.factorVelocidad", "Rendimiento real del láser", "entrada", l.factorVelocidad);
   poner("laser.overhead", "Tiempo extra por pieza (s)", "entrada", l.overheadPorPieza);
-  poner("laser.costoPorMinuto", "Costo por minuto del láser", "entrada", l.costoPorMinuto, SOLES, soles);
+  poner("laser.costoPorMinuto", "Tarifa de venta por minuto del láser", "entrada", l.costoPorMinuto, SOLES, soles);
   poner("laser.igv", "IGV sobre el servicio (%)", "entrada", l.igvPct);
   poner("cobro.redondear", "Redondear al sol", "entrada", e.redondearAlSol);
   poner("cobro.fracciones", "Fracciones de plancha", "entrada", e.fracciones.join(", "));

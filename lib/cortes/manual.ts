@@ -4,7 +4,7 @@
  *
  * Cada fila de la tabla vale "hasta tantos mm": un espesor paga la primera fila
  * que lo alcanza. Más grueso que la última fila significa "esto no se corta a
- * mano"; las excepciones se resuelven agregando la fila en Configuración.
+ * mano"; las excepciones se resuelven agregando la fila en Costos y precios.
  */
 
 import type { TarifaManual } from "./config";
@@ -16,4 +16,4 @@ export function tarifaManual(tarifas: TarifaManual[], espesorMm: number): number
 }
 
 export const mensajeSinPrecioManual = (espesorMm: number) =>
-  `No hay tarifa de corte manual para ${espesorMm} mm. Agrégala en Configuración o elige corte láser.`;
+  `No hay tarifa de corte manual para ${espesorMm} mm. Agrégala en Costos y precios o elige corte láser.`;

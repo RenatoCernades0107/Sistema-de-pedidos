@@ -39,6 +39,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      costeos_taller: {
+        Row: { id: string; creado_en: string; ficha: Json }
+        Insert: { id?: string; creado_en?: string; ficha: Json }
+        Update: { id?: string; creado_en?: string; ficha?: Json }
+        Relationships: []
+      }
       agente_documentos: {
         Row: {
           actualizado_en: string

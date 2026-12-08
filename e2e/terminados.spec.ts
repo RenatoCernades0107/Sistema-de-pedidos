@@ -315,6 +315,9 @@ test("Administración pone el factor y los extras, y el precio sugerido los usa"
   }
   await page.getByRole("tab", { name: /Productos terminados/ }).click();
 
+  await expect(page.getByLabel("Extra de Grabado láser")).toHaveCount(0);
+  await page.getByRole("link", { name: "Ver factores y extras en Costos y precios" }).click();
+  await page.getByText("Factores y extras del catálogo", { exact: true }).click();
   const factor = page.getByRole("group", { name: "Factor de fabricación por tipo" }).getByLabel("Caja");
   const extra = page.getByLabel("Extra de Grabado láser");
   const guardarExtra = page.getByRole("listitem").filter({ hasText: "Grabado láser" }).getByRole("button", { name: "Guardar" });
@@ -327,6 +330,7 @@ test("Administración pone el factor y los extras, y el precio sugerido los usa"
     await guardarExtra.click();
     await expect(guardarExtra).toBeDisabled();
 
+    await page.goto("/configuracion?tab=terminados");
     // Un producto del catálogo se edita: cambia cómo se estima su material.
     await page.getByLabel("Filtrar productos terminados").fill("CAJ-002");
     await page.getByRole("button", { name: "Editar CAJ-002" }).click();

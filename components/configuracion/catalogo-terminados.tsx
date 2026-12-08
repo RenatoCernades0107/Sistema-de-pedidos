@@ -71,8 +71,6 @@ export function CatalogoTerminados({ catalogo }: { catalogo: Catalogo }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Ajustes catalogo={catalogo} />
-
       <section className="flex flex-col gap-3" aria-labelledby="pt-productos">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="pt-productos" className="text-sm font-semibold">
@@ -141,8 +139,6 @@ export function CatalogoTerminados({ catalogo }: { catalogo: Catalogo }) {
         </ul>
       </section>
 
-      <OpcionesDelCatalogo opciones={catalogo.opciones} />
-
       {editando !== null && (
         <EditorProducto
           catalogo={catalogo}
@@ -154,9 +150,16 @@ export function CatalogoTerminados({ catalogo }: { catalogo: Catalogo }) {
   );
 }
 
+export function PreciosDelCatalogo({ config, tipos, opciones }: Pick<Catalogo, "config" | "tipos" | "opciones">) {
+  return <div className="grid gap-6">
+    <Ajustes catalogo={{ config, tipos }} />
+    <OpcionesDelCatalogo opciones={opciones} />
+  </div>;
+}
+
 /* ── Merma y factores ──────────────────────────────────────────────────────── */
 
-function Ajustes({ catalogo }: { catalogo: Catalogo }) {
+function Ajustes({ catalogo }: { catalogo: Pick<Catalogo, "config" | "tipos"> }) {
   const router = useRouter();
   const [merma, setMerma] = useState(String(catalogo.config.mermaPct));
   const [letra, setLetra] = useState(String(catalogo.config.anchoDeLetra));
@@ -177,7 +180,7 @@ function Ajustes({ catalogo }: { catalogo: Catalogo }) {
     <section className="bg-card flex flex-col gap-4 rounded-xl border p-4" aria-labelledby="pt-ajustes">
       <div>
         <h2 id="pt-ajustes" className="text-sm font-semibold">
-          Cómo se calcula el precio sugerido
+          Precio sugerido en cotizaciones de catálogo
         </h2>
         <p className="text-muted-foreground mt-0.5 text-xs">
           Costo del material estimado (con la merma) × factor del tipo + el extra de cada opción elegida. Quien cotiza
