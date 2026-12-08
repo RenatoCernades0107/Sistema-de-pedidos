@@ -25,6 +25,17 @@ describe("lineaDeDiseno", () => {
     expect(l.notas).toBe("");
   });
 
+  it("lleva a la línea las unidades compradas de todo el lote con su precio de Odoo", () => {
+    const accesorio = { codigo: "BIS", nombre: "Bisagra", cantidad: 2, precio: 1.25, unidad: "Unidad", productoId: 3 };
+    const l = lineaDeDiseno({
+      disenoId: id, nombre: "Vitrina", version: 1, versionId: id, areaPiezasMm2: 1000,
+      grupo: null, color: null, accesorios: [accesorio],
+    }, { cantidad: 3, precioUnitario: 75 });
+    expect(l.accesorios).toEqual([{ ...accesorio, cantidad: 6 }]);
+    expect(l.calculo.costoMaterial).toBe(7.5);
+    expect(l.precioUnitario).toBe(75);
+  });
+
   it("sin acomodo guardado, el área queda para escribirla a mano", () => {
     const l = lineaDeDiseno({
       disenoId: id,

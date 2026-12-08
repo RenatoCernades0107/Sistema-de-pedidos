@@ -51,7 +51,7 @@ export default async function Page({ searchParams }: PageProps<"/cotizaciones/nu
   // así que `?diseno=` (que queda en la URL) no se vuelve a agregar.
   const borrador = typeof borradorParam === "string" ? await abrirBorrador(borradorParam, "cotizacion") : null;
   const borradorPerdido = typeof borradorParam === "string" && !borrador;
-  const desdeDiseno = disenoId && !borrador ? await disenoParaCotizar(disenoId, catalogo) : null;
+  const desdeDiseno = disenoId && !borrador ? await disenoParaCotizar(disenoId, catalogo, ROLES[perfil.rol].verPrecios) : null;
 
   return (
     <>

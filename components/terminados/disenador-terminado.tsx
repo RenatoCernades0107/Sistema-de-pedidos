@@ -844,7 +844,7 @@ function PieTerminado({
     return () => clearTimeout(t);
   }, [unidades, setUnidades]);
   // El costo/u es el del lote repartido; mientras se acomoda, el que hay.
-  const costoUnidad = costo ? costo.porUnidad : null;
+  const costoUnidad = costo?.unidades === unidades ? costo.porUnidad : null;
   const sugerido = costoUnidad !== null ? Math.round(costoUnidad * (factor > 0 ? factor : 1) * 100) / 100 : null;
   const precioFinal = precio.trim() === "" ? sugerido : Number(precio.replace(",", "."));
   const precioValido = precioFinal !== null && Number.isFinite(precioFinal) && precioFinal >= 0;
@@ -954,7 +954,7 @@ function PieTerminado({
               )}
             />
           </div>
-          <div className={cn(celda, "hidden @md:flex")} title="Material y corte láser de una unidad.">
+          <div className={cn(celda, "hidden @md:flex")} title="Planchas, corte láser y accesorios de una unidad.">
             <span className={etiqueta}>Costo/u</span>
             <span className="text-muted-foreground flex h-9 items-center text-sm tabular-nums" data-testid="costo-unidad">
               {costoUnidad !== null ? money(costoUnidad) : "—"}

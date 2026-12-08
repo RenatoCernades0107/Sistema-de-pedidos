@@ -11,7 +11,7 @@
 
 import { nombreDeGrupo, type GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { LineaTerminado } from "@/lib/lineas-cotizacion";
-import { calcularTerminado } from "@/lib/terminados/calcular";
+import { calcularTerminado, type Accesorio } from "@/lib/terminados/calcular";
 
 export interface DisenoParaCotizar {
   disenoId: string;
@@ -21,6 +21,8 @@ export interface DisenoParaCotizar {
   versionId: string;
   /** De la foto del acomodo guardada con la versión. `null` si no hay. */
   areaPiezasMm2: number | null;
+  /** Accesorios de una unidad del diseño. */
+  accesorios?: Accesorio[];
   grupo: GrupoPlancha | null;
   color: string | null;
   /**
@@ -43,7 +45,7 @@ function notasDeOtras(otras: DisenoParaCotizar["otrasPlanchas"]): string {
 /** Lo que el pedido ya sabe al agregar: cuántas, a cuánto y de qué tipo. */
 export interface ExtrasLineaDiseno {
   cantidad?: number;
-  /** `null` o sin dar: el sugerido. */
+  /** Precio confirmado en el editor CAD, si ya se eligió. */
   precioUnitario?: number | null;
   nombre?: string | null;
   tipoCodigo?: string | null;
@@ -58,13 +60,14 @@ export function lineaDeDiseno(
     d.areaPiezasMm2 && d.areaPiezasMm2 > 0
       ? Math.max(0.0001, redondear4(d.areaPiezasMm2 / 1e6))
       : null;
+  const accesorios = (d.accesorios ?? []).map((a) => ({ ...a, cantidad: a.cantidad * cantidad }));
   const calculo = calcularTerminado({
     geometria: "manual",
     medidas: {},
     areaManualM2,
     cantidad,
     plancha: null,
-    accesorios: [],
+    accesorios,
     factor: 1,
     extras: [],
     mermaPct: 0,
@@ -85,12 +88,12 @@ export function lineaDeDiseno(
     notas: notasDeOtras(d.otrasPlanchas),
     disenoVersionId: d.versionId,
     areaManualM2,
-    accesorios: [],
+    accesorios,
     cantidad,
     precioUnitario:
       typeof extras.precioUnitario === "number" && extras.precioUnitario >= 0
         ? Math.round(extras.precioUnitario * 100) / 100
-        : calculo.precioSugerido,
+        : 0, // El material aún no se ha valorizado en esta línea inicial.
     reservar: false,
     calculo,
   };

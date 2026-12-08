@@ -14,6 +14,7 @@
 
 import { z } from "zod";
 import { refresh } from "next/cache";
+import { ROLES } from "@/lib/dominio";
 import { exigirAdmin, exigirCad } from "@/lib/sesion";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import { mensajeDeError } from "@/lib/errores";
@@ -275,9 +276,9 @@ export async function aprobarDisenoLibre(disenoId: string, version: number): Pro
  * cotización": con material, y si es libre, aprobado.
  */
 export async function disenoParaPedido(disenoId: string): Promise<DisenoCotizable> {
-  await exigirCad();
+  const perfil = await exigirCad();
   const id = validar(esquemaId, disenoId);
-  return disenoParaCotizar(id, await cargarCatalogoPlanchas(true));
+  return disenoParaCotizar(id, await cargarCatalogoPlanchas(true), ROLES[perfil.rol].verPrecios);
 }
 
 /** Lo que hace falta para volver a abrir un diseño fuera de `/disenos` (al editar una línea del pedido). */

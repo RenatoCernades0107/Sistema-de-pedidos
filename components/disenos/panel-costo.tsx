@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { FilePlus2, TriangleAlert } from "lucide-react";
-import { costoDiseno } from "@/lib/cad/costo";
+import { costoConAccesorios, costoDiseno } from "@/lib/cad/costo";
 import { costoPorGrupos } from "@/lib/cad/materiales";
 import { PLANTILLA_LIBRE } from "@/lib/cad/tipos";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,10 @@ export function useCostoDiseno() {
       precios: costos.precios,
       config: costos.config,
     });
-    return c ? { ...c, unidades, porUnidad: Math.round((c.total / unidades) * 100) / 100 } : null;
+    if (!c) return null;
+    const accesorios = costoConAccesorios(c.total, resultado.accesorios ?? [], costos.precios, unidades);
+    const total = accesorios.total;
+    return { ...c, accesorios, unidades, total, porUnidad: total === null ? null : Math.round((total / unidades) * 100) / 100 };
   }, [costos, resultado, gruposPlanchas, unidades]);
 }
 
@@ -57,7 +60,7 @@ export function useBloqueoDiseno(): string | null {
 }
 
 /**
- * Lo que cuesta fabricar el diseño: material y corte láser. No es el precio al
+ * Lo que cuesta fabricar el diseño: material, corte láser y accesorios. No es el precio al
  * cliente —ese lo pone quien cotiza— y no incluye plegado ni armado.
  *
  * Los montos solo los ve Administración (`costos` llega `null` a los demás),
@@ -121,15 +124,44 @@ export function PanelCosto({
                 {costo.unidades > 1 ? `Total (${costo.unidades} u)` : "Total"}
               </dt>
               <dd className="font-semibold tabular-nums">
-                {soles(costo.total)}
+                {costo.total === null ? "Pendiente" : soles(costo.total)}
               </dd>
-              {costo.unidades > 1 && (
+              {costo.unidades > 1 && costo.porUnidad !== null && (
                 <dd className="text-muted-foreground text-xs tabular-nums">
                   {soles(costo.porUnidad)} por unidad
                 </dd>
               )}
             </div>
           </dl>
+          {costo.accesorios.detalle.length > 0 && (
+            <table className="w-full text-sm">
+              <caption className="mb-1 text-left font-medium">Accesorios</caption>
+              <thead className="text-muted-foreground text-xs">
+                <tr>
+                  <th scope="col" className="text-left">Accesorio</th>
+                  <th scope="col">Cantidad</th>
+                  <th scope="col">Precio/u</th>
+                  <th scope="col" className="text-right">Importe</th>
+                </tr>
+              </thead>
+              <tbody>
+                {costo.accesorios.detalle.map((a) => (
+                  <tr key={a.codigo} className="border-t">
+                    <th scope="row" className="py-1 text-left font-normal">{a.nombre} · {a.codigo}</th>
+                    <td className="text-center">{a.cantidad}</td>
+                    <td className="text-center">{a.precio === null ? "Sin precio" : soles(a.precio)}</td>
+                    <td className="text-right">{a.subtotal === null ? "Pendiente" : soles(a.subtotal)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t font-medium">
+                  <th scope="row" colSpan={3} className="text-left">Subtotal de accesorios</th>
+                  <td className="text-right">{costo.accesorios.subtotal === null ? "Pendiente" : soles(costo.accesorios.subtotal)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
           {costo.grupos.length > 1 && (
             <table className="w-full text-sm">
               <caption className="text-muted-foreground mb-1 text-left text-xs">
@@ -167,9 +199,7 @@ export function PanelCosto({
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            Es el costo de material y corte láser (con el perímetro real de cada
-            pieza), no el precio al cliente: no incluye plegado, pegado ni
-            armado.
+            El total incluye planchas, corte láser y los accesorios del diseño. El plegado, el pegado y el armado se cotizan aparte.
           </p>
         </>
       )}

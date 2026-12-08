@@ -34,7 +34,7 @@ import {
 } from "./contornos";
 import { HERRAMIENTA_PREGUNTAR } from "./pregunta";
 import { MAX_DISENOS_POR_LLAMADA } from "./proyectos";
-import { costoDiseno } from "./costo";
+import { costoConAccesorios, costoDiseno } from "./costo";
 import { conEspesor, conservarEspesores, espesoresDe, ESPESOR_MAX_MM, ESPESOR_MIN_MM } from "./espesores";
 import {
   acomodoParaGuardar,
@@ -49,6 +49,7 @@ import {
 } from "./materiales";
 import {
   PLANTILLA_LIBRE,
+  type AccesorioCad,
   type ErrorCodigoLibre,
   type EstadoDisenoLibre,
   type MaterialDiseno,
@@ -412,7 +413,7 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
     nombre: "ver_costo",
     descripcion:
       "Calcula lo que cuesta fabricar el diseño actual en el material elegido: planchas, minutos de láser y, solo si quien pregunta es Administración, " +
-      "los montos de material, servicio de corte y total. No es el precio al cliente (no incluye plegado, pegado ni armado). " +
+      "los montos de material, accesorios, servicio de corte y total. No es el precio al cliente (no incluye plegado, pegado ni armado). " +
       "Necesita que el diseño tenga material (elegir_material).",
     parametros: SIN_ARGUMENTOS,
   },
@@ -1609,6 +1610,7 @@ async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion)
 
   // Las piezas no se guardan: se recalculan con el motor o el sandbox.
   let piezas: PiezaCad[];
+  let accesorios: AccesorioCad[] = [];
   let parametros: ParametrosCad = {};
   let validaciones: ValidacionCad[];
   const avisos: string[] = [];
@@ -1616,6 +1618,7 @@ async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion)
     if (!deps.libre || !actual.codigo) return sinLibre("ver_costo");
     const r = await deps.libre.ejecutarCodigo(actual.codigo);
     piezas = r.piezas ?? [];
+    accesorios = r.accesorios ?? [];
     validaciones = r.validaciones ?? [];
     if (actual.estado !== "aprobado") {
       avisos.push("Es un diseño personalizado en borrador: Administración tiene que aprobarlo antes de cotizarlo.");
@@ -1623,6 +1626,7 @@ async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion)
   } else {
     const r = yaGenerado ?? (await deps.generarDiseno(actual.plantilla, actual.parametros));
     piezas = r.piezas ?? [];
+    accesorios = r.accesorios ?? [];
     parametros = r.parametros;
     validaciones = r.validaciones ?? [];
   }
@@ -1631,7 +1635,10 @@ async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion)
   }
 
   const { planchas } = await planchasDe(deps, catalogo, material, parametros, piezas, corteDe(config));
-  const codigos = [...new Set(planchas.grupos.flatMap((g) => g.grupo.formatos.map((f) => f.codigo)))];
+  const codigos = [...new Set([
+    ...planchas.grupos.flatMap((g) => g.grupo.formatos.map((f) => f.codigo)),
+    ...accesorios.map((a) => a.codigo),
+  ])];
   const conMontos = !!deps.cargarPrecios;
   let precios: Record<string, number>;
   if (deps.cargarPrecios) {
@@ -1661,12 +1668,17 @@ async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion)
     );
   }
 
+  const compra = costoConAccesorios(costo.total, accesorios, precios, 1);
+  if (conMontos && compra.pendientes.length) {
+    avisos.push(`Falta el precio de ${compra.pendientes.join(", ")} en Odoo. El total está pendiente.`);
+  }
   const problemas = [...planchas.problemas, ...(costo.problema ? [costo.problema] : [])];
   const fuera = planchas.grupos.flatMap((g) => piezasFueraDe(g.acomodo, piezas));
   const varios = planchas.grupos.length > 1;
   const formato = varios ? null : formatoDe(planchas.grupos[0].grupo, planchas.grupos[0].acomodo);
   const datos = {
     material: nombre,
+    accesorios: conMontos ? compra.detalle : accesorios,
     planchas: +costo.planchas.toFixed(2),
     ...(varios
       ? {
@@ -1685,17 +1697,18 @@ async function verCosto(deps: DependenciasCad, yaGenerado?: ResultadoGeneracion)
           moneda: "PEN (soles)",
           costo_material: costo.material,
           servicio_corte: costo.servicio,
-          total: costo.total,
+          costo_accesorios: compra.subtotal,
+          total: compra.total,
         }
       : { montos: "Solo Administración ve los montos. No des ni estimes precios: da planchas y minutos de láser." }),
     piezas_que_no_entran: fuera,
     problemas,
     ...(avisos.length ? { avisos } : {}),
-    nota: "Es el costo de material y corte láser, no el precio al cliente: no incluye plegado, pegado ni armado.",
+    nota: "El costo incluye planchas, corte láser y accesorios. El armado y los acabados se cotizan aparte.",
   };
 
   const partes = [
-    ...(conMontos ? [`S/ ${costo.total.toFixed(2)}`] : []),
+    ...(conMontos ? [compra.total === null ? "Total pendiente" : `S/ ${compra.total.toFixed(2)}`] : []),
     `${num(costo.planchas)} ${costo.planchas === 1 ? "plancha" : "planchas"}${formato ? ` ${formato.codigo}` : ""}`,
     `${num(+costo.minutosLaser.toFixed(1))} min de láser`,
   ];
