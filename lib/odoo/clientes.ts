@@ -15,6 +15,7 @@ import {
   texto,
 } from "./rpc";
 import type { ClienteOdoo, ContactoOdoo } from "./tipos";
+import { buscarDistritoPorUbigeo } from "./ubigeo";
 
 const MODELO = "res.partner";
 
@@ -287,6 +288,8 @@ export interface DatosClienteNuevo {
   documento: string | null;
   /** Calle y número, tal como lo da SUNAT. Va a `street` del contacto. */
   direccion?: string | null;
+  /** Código INEI del distrito, incluidos los ceros iniciales. */
+  ubigeo?: string | null;
   /** El teléfono del cliente. De una empresa conviene darlo en `contacto`, que es de una persona. */
   telefono: string | null;
   email: string | null;
@@ -321,8 +324,8 @@ export async function crearCliente(datos: DatosClienteNuevo): Promise<ClienteCre
     if (existente) return { cliente: existente, existia: true };
   }
 
-  const [pais, tipoDoc, conNumeroDoc] = await Promise.all([
-    idPeru(),
+  const [ubicacion, tipoDoc, conNumeroDoc] = await Promise.all([
+    datos.ubigeo ? direccionPorUbigeo(datos.ubigeo) : idPeru().then((pais) => pais ? { country_id: pais } : {}),
     tipo ? tipoDocumentoOdoo(tipo) : null,
     datos.documento ? camposExistentes(MODELO, [CAMPO_NUMERO_DOC]).then((c) => c.length > 0) : false,
   ]);
@@ -331,6 +334,7 @@ export async function crearCliente(datos: DatosClienteNuevo): Promise<ClienteCre
   const esEmpresa = tipo === "RUC" && datos.documento!.startsWith("20");
   const contacto = esEmpresa && datos.contacto?.nombre.trim() ? datos.contacto : null;
   const valores: Record<string, unknown> = {
+    ...ubicacion,
     name: datos.nombre.trim(),
     is_company: esEmpresa,
   };
@@ -340,7 +344,6 @@ export async function crearCliente(datos: DatosClienteNuevo): Promise<ClienteCre
   // Con contacto, el teléfono y el correo son de la persona: la empresa no los lleva.
   if (datos.telefono && !contacto) valores.phone = datos.telefono;
   if (datos.email && !contacto) valores.email = datos.email;
-  if (pais) valores.country_id = pais;
   if (tipoDoc) valores.l10n_latam_identification_type_id = tipoDoc;
 
   /* Sin la localización, `base_vat` valida todo `vat` de un cliente peruano como
@@ -366,4 +369,30 @@ export async function crearCliente(datos: DatosClienteNuevo): Promise<ClienteCre
     const motivo = e instanceof Error ? e.message : "Odoo no lo aceptó.";
     return { cliente, existia: false, contacto: null, errorContacto: motivo };
   }
+}
+
+async function direccionPorUbigeo(ubigeo: string) {
+  const distrito = await buscarDistritoPorUbigeo(ubigeo);
+  if (!distrito) throw new ErrorOdoo("El ubigeo no existe en Odoo. Revisa el código de seis dígitos del distrito.");
+
+  const provinciaId = idDe(distrito.city_id);
+  if (!provinciaId) throw new ErrorOdoo("El distrito no tiene provincia configurada en Odoo.");
+  const [provincia] = await ejecutar<Fila[]>("res.city", "read", [[provinciaId]], {
+    fields: ["name", "state_id", "country_id"],
+  });
+  const departamentoId = idDe(provincia?.state_id);
+  const paisId = idDe(provincia?.country_id);
+  const nombreProvincia = texto(provincia?.name);
+  if (!departamentoId || !paisId || !nombreProvincia) {
+    throw new ErrorOdoo("La provincia no tiene una ubicación completa en el catálogo de Odoo.");
+  }
+
+  return {
+    l10n_pe_district: distrito.id,
+    city_id: provinciaId,
+    city: nombreProvincia,
+    state_id: departamentoId,
+    country_id: paisId,
+    zip: ubigeo,
+  };
 }

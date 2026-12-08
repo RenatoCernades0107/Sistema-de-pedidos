@@ -26,6 +26,7 @@ import {
 import { crearCliente } from "./clientes";
 import { esPdf, pdfDeRegistro } from "./facturas";
 import { ejecutar, ErrorOdoo, idDe, nombreDe, registrarReinicio, texto } from "./rpc";
+import { buscarDistritoPorUbigeo, DISTRITOS_PERU } from "./ubigeo";
 
 type Fila = Record<string, unknown>;
 
@@ -246,7 +247,6 @@ interface PuntoDeLlegada {
   ubigeo: string;
 }
 
-const DISTRITOS_PERU = "l10n_pe.res.city.district";
 
 function camposDeLlegada(meta: Record<string, MetaCampo>, c: Partial<Record<ClaveCampoGuia, string>>) {
   const escribible = (campo: string | undefined) => campo && meta[campo] && !meta[campo].readonly ? campo : undefined;
@@ -280,9 +280,7 @@ export async function direccionDeEntrega(pickingId: number): Promise<string | nu
 /** Resuelve el ubigeo real de Odoo y guarda la dirección en la entrega. */
 async function valoresDeLlegada(pickingId: number, llegada: PuntoDeLlegada, campos: ReturnType<typeof camposDeLlegada>) {
   const { direccion, ubigeo, ubigeoEsDistrito, contacto } = campos;
-  const [distrito] = await ejecutar<Fila[]>(DISTRITOS_PERU, "search_read", [[["code", "=", llegada.ubigeo]]], {
-    fields: ["city_id"], limit: 1,
-  });
+  const distrito = await buscarDistritoPorUbigeo(llegada.ubigeo);
   if (!distrito) throw new ErrorOdoo("El ubigeo de llegada no existe en Odoo. Revisa el código de seis dígitos del distrito.");
 
   if (direccion && ubigeo) return { [direccion]: llegada.direccion, [ubigeo]: ubigeoEsDistrito ? distrito.id : llegada.ubigeo };

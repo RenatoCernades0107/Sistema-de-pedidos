@@ -207,7 +207,7 @@ test("un cliente que no está se crea en Odoo desde el buscador, sin duplicar", 
         estado: "ACTIVO",
         condicion: "HABIDO",
         direccion: "AV. PRUEBA 123",
-        ubigeo: "150101",
+        ubigeo: "020101",
         source: "SUNAT",
         as_of: "2026-05-30",
       },
@@ -227,11 +227,15 @@ test("un cliente que no está se crea en Odoo desde el buscador, sin duplicar", 
   // El RUC va primero y, al estar completo, trae la razón social y la dirección.
   await expect(dialogo.getByLabel("Nombre o razón social")).toHaveValue("E2E EMPRESA SUNAT SAC");
   await expect(dialogo.getByLabel("Dirección")).toHaveValue("AV. PRUEBA 123");
+  await expect(dialogo.getByLabel("Ubigeo del distrito")).toHaveValue("020101");
   await dialogo.getByLabel("Nombre o razón social").fill("E2E Nueva Empresa SAC");
   await dialogo.getByRole("button", { name: "Crear cliente" }).click();
 
   await expect(page.getByTestId("cliente-elegido")).toContainText("E2E Nueva Empresa SAC");
-  expect((await estado()).partners.find((p) => p.vat === "20512345671")?.name).toBe("E2E Nueva Empresa SAC");
+  expect((await estado()).partners.find((p) => p.vat === "20512345671")).toMatchObject({
+    name: "E2E Nueva Empresa SAC", street: "AV. PRUEBA 123", zip: "020101",
+    l10n_pe_district: 85, city_id: 8, state_id: 1150, country_id: 173,
+  });
 
   // Con un RUC que ya existe no se crea otro: se elige el que había.
   await page.getByRole("button", { name: "Cambiar", exact: true }).click();
