@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
-import { ChevronLeft, ChevronRight, GripVertical, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, GripVertical, Layers, MapPin, Package, Puzzle, RotateCcw, Scissors, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
@@ -17,6 +17,7 @@ import {
   type Alcance,
   type Estado,
   type Pedido,
+  type TipoPedido,
 } from "@/lib/dominio";
 import {
   ETIQUETA_SEMAFORO,
@@ -30,6 +31,13 @@ import { ResumenItems } from "@/components/resumen-items";
 import { DialogoCambioEstado, pideDatosAlCambiar } from "@/components/acciones-pedido";
 
 const PUNTO: Record<Estado, string> = BARRA_ESTADO;
+
+const INDICADORES: { tipos: TipoPedido[]; etiqueta: string; icono: LucideIcon }[] = [
+  { tipos: ["CL", "CM"], etiqueta: "Corte", icono: Scissors },
+  { tipos: ["PT"], etiqueta: "Producto terminado", icono: Package },
+  { tipos: ["SP"], etiqueta: "Planchas", icono: Layers },
+  { tipos: ["AC"], etiqueta: "Accesorio", icono: Puzzle },
+];
 
 /** Verde a tiempo, naranja la víspera, rojo el día prometido en adelante. */
 const SEMAFORO: Record<Semaforo, string> = {
@@ -311,8 +319,14 @@ export function PedidosKanban({
                           arrastrandoEste && "opacity-40",
                         )}
                       >
-                        <p className="text-primary text-2xs font-medium tabular-nums">
+                        <p className="text-primary flex flex-wrap items-center justify-between gap-1 text-2xs font-medium tabular-nums">
                           {p.codigo}
+                          {p.esProvincia && (
+                            <span className="bg-st-en_transito/10 text-st-en_transito inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold">
+                              <MapPin aria-hidden className="size-3" />
+                              Provincia
+                            </span>
+                          )}
                         </p>
                         {permisos.verCliente && (
                           <p className="mt-1 line-clamp-2 text-xs font-medium">
@@ -362,6 +376,16 @@ export function PedidosKanban({
                             {diaMes(p.fechaPrometida)}
                           </span>
                         </p>
+                        <div className="mt-2 flex flex-wrap gap-1 empty:hidden">
+                          {INDICADORES.filter(({ tipos }) => tipos.some((tipo) => p.tipos.includes(tipo))).map(
+                            ({ etiqueta, icono: Icono }) => (
+                              <span key={etiqueta} className="bg-muted text-foreground/80 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-2xs">
+                                <Icono aria-hidden className="size-3 shrink-0" />
+                                {etiqueta}
+                              </span>
+                            ),
+                          )}
+                        </div>
                       </Link>
                     </motion.div>
                   );
