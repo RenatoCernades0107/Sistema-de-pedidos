@@ -47,6 +47,7 @@ export async function POST(request: Request) {
       dimensiones: r.dimensiones,
       glb_base64: r.glb_base64,
       piezas: r.piezas,
+      accesorios: r.accesorios ?? [],
       validaciones: r.validaciones,
       libre,
     });

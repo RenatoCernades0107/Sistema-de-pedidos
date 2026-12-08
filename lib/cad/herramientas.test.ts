@@ -124,6 +124,7 @@ function dependencias(parcial: Partial<DependenciasCad> = {}) {
     guardarVersion: vi.fn(async () => ({ version: 4 })),
     obtenerDisenoActual: vi.fn(async (): Promise<DisenoActual | null> => null),
     obtenerMaterial: vi.fn(async (): Promise<MaterialDiseno | null> => null),
+    cargarAccesorios: vi.fn(async () => [{ codigo: "ACC-001", nombre: "Bisagra dorada" }]),
     cargarPlanchas: vi.fn(async () => PLANCHAS),
     cargarConfigCortes: vi.fn(async () => CONFIG_CORTES_DEFECTO),
     ...parcial,
@@ -396,6 +397,13 @@ describe("ver_diseno_actual", () => {
 
 /* ── buscar_planchas ───────────────────────────────────────────────────────── */
 
+describe("buscar_accesorios", () => {
+  it.each(["bisagra", "ACC-001"])("encuentra el accesorio por %s", async (consulta) => {
+    const r = await ejecutarHerramienta("buscar_accesorios", { consulta }, dependencias());
+    expect(leer(r.contenido).accesorios).toEqual([{ codigo: "ACC-001", nombre: "Bisagra dorada" }]);
+  });
+});
+
 describe("buscar_planchas", () => {
   it("convierte los centímetros del catálogo a milímetros", async () => {
     const r = await ejecutarHerramienta("buscar_planchas", { material: "eco", color: "cristal", espesor_mm: 3 }, dependencias());
@@ -646,6 +654,22 @@ describe("ver_costo", () => {
     expect(r.resumen).toMatch(/^S\/ /);
   });
 
+  it("incluye los herrajes del diseño libre en el total y respeta la visibilidad de montos", async () => {
+    const accesorios = [{ codigo: "BIS", nombre: "Bisagra", cantidad: 2 }];
+    const deps = conMaterial({
+      obtenerDisenoActual: async () => ({ ...ACTUAL_CAJA, plantilla: "libre", codigo: CODIGO }),
+      libre: depsLibre({ ejecutarCodigo: async () => ({ ...libre(), accesorios }) }),
+    });
+    const precios = { F7E024: 300, F7E099: 90, BIS: 4.5 };
+    const conMontos = await ejecutarHerramienta("ver_costo", {}, { ...deps, cargarPrecios: async () => precios });
+    const datos = leer(conMontos.contenido);
+    expect(datos.costo_accesorios).toBe(9);
+    expect(datos.total).toBeCloseTo(datos.costo_material + datos.servicio_corte + 9);
+    const sinMontos = leer((await ejecutarHerramienta("ver_costo", {}, deps)).contenido);
+    expect(sinMontos.accesorios).toEqual(accesorios);
+    expect(sinMontos).not.toHaveProperty("total");
+  });
+
   it("a los demás solo planchas y minutos, sin montos", async () => {
     const r = await ejecutarHerramienta("ver_costo", {}, conMaterial());
     expect(r.ok).toBe(true);
@@ -769,6 +793,15 @@ describe("diseño libre", () => {
     expect(datos.aviso).toMatch(/aprob/);
     expect(r.contenido).not.toContain(GLB);
     expect(r.resumen).toContain("borrador");
+  });
+
+  it.each(["ACC-001", "INEXISTENTE"])("comprueba el accesorio %s antes de guardar", async (codigo) => {
+    const accesorios = [{ codigo, nombre: "Bisagra dorada", cantidad: 2 }];
+    const l = depsLibre({ ejecutarCodigo: async () => ({ ...libre(), accesorios }) });
+    const r = await ejecutarHerramienta("ejecutar_build123d", ARGUMENTOS_CODIGO, dependencias({ libre: l }));
+    expect(l.guardarVersionLibre).toHaveBeenCalledTimes(codigo === "ACC-001" ? 1 : 0);
+    if (r.ok) expect(leer(r.contenido).accesorios).toEqual(accesorios);
+    else expect(leer(r.contenido).error.codigo).toBe("accesorios_invalidos");
   });
 
   it("rechaza errores del sandbox antes de guardar o cambiar el visor", async () => {
@@ -1002,6 +1035,22 @@ describe("espesor y material por copia", () => {
     // Dos planchas: cristal 3 mm para la base y un lado, blanco 3 mm para el otro lado.
     expect(guardado.acomodo?.grupos.map((g) => g.grupoPlanchaId)).toEqual(["eco-cristal-3", "eco-blanco-3"]);
     expect(r.diseno?.materiales).toEqual(guardado.materiales);
+  });
+
+  it("guarda el material de una pieza personalizada y lo devuelve al editor", async () => {
+    const guardar = vi.fn(async () => ({ version: 8 }));
+    const material = { grupoPlanchaId: "eco-cristal-3", color: null };
+    const deps = dependencias({
+      obtenerDisenoActual: async () => ({ ...ACTUAL_CAJA, plantilla: "libre", codigo: CODIGO }),
+      obtenerMaterial: async () => material,
+      libre: depsLibre({ guardarVersionLibreConMaterial: guardar }),
+    });
+    const r = await ejecutarHerramienta("cambiar_piezas", {
+      nodos: ["base"], material: { material: "eco", color: "blanco lechoso" },
+    }, deps);
+    const materiales = { base: { material: "Acrílico ECO", variante: "Blanco", detalle: "Lechoso", color: null } };
+    expect(guardar).toHaveBeenCalledWith(CODIGO, material, expect.anything(), materiales);
+    expect(r.diseno).toMatchObject({ plantilla: "libre", material, materiales });
   });
 
   it("cambiar_piezas con corte_aparte guarda un material fuera del catálogo, sin buscarlo ni dar error", async () => {

@@ -255,6 +255,7 @@ async def ejecutar_codigo(solicitud: SolicitudCodigo) -> dict[str, Any]:
         "dimensiones": d.get("dimensiones"),
         "glb_base64": d.get("glb_base64"),
         "piezas": d.get("piezas"),
+        "accesorios": d.get("accesorios", []),
         "validaciones": d.get("validaciones"),
         "salida": d.get("salida") or "",
     }

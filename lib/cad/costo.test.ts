@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_CORTES_DEFECTO } from "@/lib/cortes/config";
 import { tiempoLaser, tiempoLaserPorPerimetro } from "@/lib/cortes/laser";
 import { acomodar, formatosDeGrupo } from "./acomodo";
-import { costoDiseno } from "./costo";
+import { costoConAccesorios, costoDiseno } from "./costo";
 import type { PiezaCad } from "./tipos";
 
 const config = CONFIG_CORTES_DEFECTO;
@@ -123,5 +123,21 @@ describe("costoDiseno", () => {
         config,
       }),
     ).toBeNull();
+  });
+});
+
+describe("costoConAccesorios", () => {
+  const accesorios = [{ codigo: "BIS", nombre: "Bisagra", cantidad: 2 }];
+
+  it("multiplica las unidades de montaje por el lote y suma el corte una sola vez", () => {
+    const r = costoConAccesorios(20, accesorios, { BIS: 1.25 }, 3);
+    expect(r.detalle[0]).toMatchObject({ cantidad: 6, precio: 1.25, subtotal: 7.5 });
+    expect(r.total).toBe(27.5);
+  });
+
+  it("distingue un precio cero de un precio pendiente y admite diseños anteriores", () => {
+    expect(costoConAccesorios(20, accesorios, {}, 1)).toMatchObject({ total: null, pendientes: ["BIS"] });
+    expect(costoConAccesorios(20, accesorios, { BIS: 0 }, 1).total).toBe(20);
+    expect(costoConAccesorios(20, [], {}, 3).total).toBe(20);
   });
 });

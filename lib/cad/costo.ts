@@ -16,7 +16,7 @@ import type { GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { ConfigCortes } from "@/lib/cortes/config";
 import { tiempoLaserPorPerimetro } from "@/lib/cortes/laser";
 import type { ResultadoAcomodo } from "./acomodo";
-import type { PiezaCad } from "./tipos";
+import type { AccesorioCad, PiezaCad } from "./tipos";
 
 export interface CostoDiseno {
   /** La plancha con la que se calculó. */
@@ -53,6 +53,20 @@ function precioDe(
   return precios instanceof Map
     ? precios.get(codigo)
     : (precios as Record<string, number>)[codigo];
+}
+
+/** Suma los accesorios comprados al costo de corte del lote. Las cantidades CAD son por unidad. */
+export function costoConAccesorios(
+  costoCorte: number, accesorios: readonly AccesorioCad[], precios: Record<string, number>, unidades: number,
+) {
+  const detalle = accesorios.map((a) => {
+    const cantidad = a.cantidad * unidades;
+    const precio = Object.hasOwn(precios, a.codigo) ? precios[a.codigo] : null;
+    return { ...a, cantidad, precio, subtotal: precio === null ? null : redondear2(cantidad * precio) };
+  });
+  const pendientes = detalle.filter((a) => a.subtotal === null).map((a) => a.codigo);
+  const subtotal = pendientes.length ? null : redondear2(detalle.reduce((s, a) => s + (a.subtotal ?? 0), 0));
+  return { detalle, subtotal, pendientes, total: subtotal === null ? null : redondear2(costoCorte + subtotal) };
 }
 
 /** `null` si falta el acomodo o el formato ya no está en el grupo. */

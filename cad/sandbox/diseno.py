@@ -31,6 +31,8 @@ from typing import Iterable as _Iterable, Sequence as _Sequence
 
 from build123d import Edge as _Edge, Face as _Face, Location as _Location, Vector as _Vector, Wire as _Wire
 
+from build123d import Part as _Part, Solid as _Solid
+
 from motor.plantillas.contorno import caras_de_trazos as _caras_de_trazos
 from motor.plantillas.base import (
     Pieza,
@@ -44,6 +46,7 @@ from motor.plantillas.formas import cara_poligono_boleada as _cara_poligono_bole
 __all__ = [
     "Pieza",
     "pieza",
+    "accesorio",
     "rectangulo",
     "rectangulo_redondeado",
     "poligono",
@@ -58,6 +61,23 @@ __all__ = [
     "caras_de_contorno",
     "medidas_de_contorno",
 ]
+
+
+# Instancias compradas del diseño en curso, en coordenadas de armado.
+_ACCESORIOS: list[tuple[str, str, _Part | _Solid]] = []
+
+
+def accesorio(codigo: str, nombre: str, solido: _Part | _Solid) -> None:
+    """Añade al visor una unidad del catálogo con su geometría aproximada, ya ubicada."""
+    if not isinstance(codigo, str) or not codigo.strip() or len(codigo) > 128:
+        raise ValueError("El accesorio necesita su código de catálogo.")
+    if not isinstance(nombre, str) or not nombre.strip() or len(nombre) > 512:
+        raise ValueError("El accesorio necesita su nombre de catálogo.")
+    if not isinstance(solido, (_Part, _Solid)) or not solido.solids():
+        raise ValueError("El accesorio necesita un sólido 3D ubicado en el conjunto.")
+    if len(_ACCESORIOS) >= 500:
+        raise ValueError("El diseño admite hasta 500 unidades de accesorios.")
+    _ACCESORIOS.append((codigo.strip(), nombre.strip(), solido))
 
 
 def pieza(

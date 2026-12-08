@@ -7,6 +7,7 @@
 import { cargarCatalogoPlanchas, cargarConfigCortes } from "@/lib/cortes-servidor";
 import type { GrupoPlancha } from "@/lib/cortes/catalogo";
 import type { PoliticaSugerencia } from "@/lib/cortes/config";
+import { cargarAccesorios } from "@/lib/stock-servidor";
 import { productosPorCodigo } from "@/lib/odoo/catalogos";
 import type { CostosDiseno } from "@/components/disenos/diseno-contexto";
 import { ErrorMotorCad, listarPlantillas } from "@/lib/cad/motor";
@@ -45,7 +46,12 @@ export async function catalogoParaDiseno(conPrecios: boolean): Promise<{
     let costos: CostosDiseno | null = null;
     if (conPrecios) {
       try {
-        const productos = await productosPorCodigo(grupos.flatMap((g) => g.formatos.map((f) => f.codigo)));
+        const accesorios = await cargarAccesorios().catch((e) => {
+          console.error("[cad] catálogo de accesorios", e);
+          return [];
+        });
+        const codigos = grupos.flatMap((g) => g.formatos.map((f) => f.codigo));
+        const productos = await productosPorCodigo([...codigos, ...accesorios.map((a) => a.codigo_odoo)]);
         costos = { config, precios: Object.fromEntries([...productos].map(([c, p]) => [c, p.precio])) };
       } catch (e) {
         // Sin Odoo el diseño se usa igual; el panel de costo dice que no hay precios.

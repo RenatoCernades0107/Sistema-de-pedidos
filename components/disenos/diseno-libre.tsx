@@ -1,13 +1,8 @@
 "use client";
 
 /**
- * Lo propio de un diseño libre (hecho con código por el asistente) en el panel
- * de la derecha: la insignia de borrador/aprobado, el código de solo lectura,
- * el botón «Aprobar» y las descargas, con el DXF (suelto o por plancha) bloqueado
- * hasta la aprobación.
- *
- * `panel-diseno.tsx` los pinta en vez del formulario y de `Descargas` cuando la
- * plantilla vigente es `libre`.
+ * En Piezas se muestran el estado, la aprobación y el código del diseño libre.
+ * Sus descargas bloquean el DXF (suelto o por plancha) hasta la aprobación.
  */
 
 import { useState } from "react";
@@ -42,7 +37,7 @@ export function InsigniaLibre() {
   );
 }
 
-/** El contenido de la pestaña de parámetros para un diseño libre. */
+/** Estado y acciones del diseño libre en la pestaña Piezas. */
 export function DisenoLibre() {
   const { resultado, disenoId, aplicar, cargando, usuario, vistaPrevia } = useDiseno();
   const [aprobando, setAprobando] = useState(false);
@@ -78,8 +73,7 @@ export function DisenoLibre() {
         <span className="text-muted-foreground text-xs">Versión {libre.version}</span>
       </div>
       <p className="text-muted-foreground">
-        Este diseño no sale de una plantilla: lo escribió el asistente con código. No tiene parámetros que editar; para
-        cambiarlo, pídeselo en el chat.
+        Para cambiar este diseño, pídeselo al asistente en el chat.
         {libre.estado === "borrador" &&
           " Antes de mandarlo a producción, Administración tiene que revisarlo y aprobarlo."}
       </p>
