@@ -74,9 +74,12 @@ export async function POST(request: Request) {
       avisos: leidos.avisos,
     } satisfies RespuestaContorno);
   } catch (x) {
-    if (x instanceof ErrorContorno || x instanceof Error) {
-      if (!(x instanceof ErrorContorno)) console.error("[cortes] contorno", x);
-      return error(x instanceof ErrorContorno || /DXF|contorno|dibujo|detalle|tamaño|líneas/i.test(x.message) ? x.message : "No se pudo leer el archivo.", 422);
+    if (x instanceof Error) {
+      // Sin encadenar dos `instanceof`: ErrorContorno tiene la misma forma que Error y TypeScript
+      // descartaría los dos en la rama falsa (`never`).
+      const propio = x instanceof ErrorContorno;
+      if (!propio) console.error("[cortes] contorno", x);
+      return error(propio || /DXF|contorno|dibujo|detalle|tamaño|líneas/i.test(x.message) ? x.message : "No se pudo leer el archivo.", 422);
     }
     return error("No se pudo leer el archivo.", 500);
   }
