@@ -1174,6 +1174,24 @@ describe("extraer_contorno_pdf", () => {
     expect(r.aviso).toBeUndefined();
   });
 
+  it("un dibujo de líneas: dice cuántas líneas trae, las marcas que dejó fuera y que use el frontal por partes", async () => {
+    const extraerContorno = vi.fn(async () => ({ ...bien, lineasAbiertas: 14, marcasDescartadas: 4 }));
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", { ...args, incluir_trazos: true }, dependencias({ extraerContorno }));
+    expect(extraerContorno).toHaveBeenCalledWith(expect.objectContaining({ incluirTrazos: true }));
+    const datos = leer(r.contenido);
+    expect(datos).toMatchObject({ lineas_abiertas: 14, marcas_descartadas: 4 });
+    expect(datos.nota).toContain("por_partes");
+    expect(datos.nota).toContain("4 marca(s) sueltas");
+  });
+
+  it("un logo de rellenos no habla de líneas", async () => {
+    const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ extraerContorno: vi.fn(async () => bien) }));
+    const datos = leer(r.contenido);
+    expect(datos.lineas_abiertas).toBeUndefined();
+    expect(datos.marcas_descartadas).toBeUndefined();
+    expect(datos.nota).not.toContain("por_partes");
+  });
+
   it("sin imágenes lo dice, para que no lo dé por revisado", async () => {
     const extraerContorno = vi.fn(async () => ({ ...bien, imagenes: [], imagenRuta: null }));
     const r = await ejecutarHerramienta("extraer_contorno_pdf", args, dependencias({ extraerContorno }));

@@ -24,7 +24,18 @@ describe("logos de un plano", () => {
   it("con o sin diseño libre: extraer, revisar la superposición y usar la plantilla logo", () => {
     for (const libre of [false, true]) {
       const p = promptDeTurno(null, { disenoLibre: libre });
-      for (const clave of ["extraer_contorno_pdf", "alto_mm", "ROJO", "`logo`", "parametros.contorno", "incluir_trazos"]) {
+      for (const clave of [
+        "extraer_contorno_pdf",
+        "alto_mm",
+        "ROJO",
+        "`logo`",
+        "parametros.contorno",
+        "incluir_trazos",
+        // Un frente de varios colores: mosaico por zonas, y no cambiar el logo por un óvalo.
+        "por_partes",
+        "lineas_sueltas",
+        "No reemplaces el logo por un óvalo",
+      ]) {
         expect(p).toContain(clave);
       }
     }
