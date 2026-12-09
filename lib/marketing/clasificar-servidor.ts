@@ -12,10 +12,10 @@
  */
 
 import { comprasDePartner } from "@/lib/odoo/marketing";
-import { LLM_NO_CONFIGURADO, llmConfigurado, transmitirChat } from "@/lib/llm/inferhub";
-import { perfilRapido } from "@/lib/llm/modelos-servidor";
+import { transmitirChat } from "@/lib/llm/inferhub";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import type { Database } from "@/lib/supabase-tipos";
+import { MARKETING_NO_CONFIGURADO, marketingConfigurado, perfilDeMarketing } from "./config-llm";
 import { buscadorConfigurado, buscarEnGoogle, FALTA_BUSCADOR } from "./buscador";
 import {
   aUrl,
@@ -100,7 +100,7 @@ async function reunirDatos(f: FilaContacto): Promise<DatosClasificacion> {
 }
 
 async function preguntarAlModelo(contenido: string): Promise<string> {
-  const perfil = await perfilRapido();
+  const perfil = await perfilDeMarketing();
   let texto = "";
   for await (const e of transmitirChat({
     sistema: SISTEMA_CLASIFICACION,
@@ -137,7 +137,7 @@ export async function analizarContacto(id: string): Promise<Resultado<ContactoMa
 
   let cambios: CambioContacto;
   try {
-    if (!llmConfigurado()) throw new Error(LLM_NO_CONFIGURADO);
+    if (!marketingConfigurado()) throw new Error(MARKETING_NO_CONFIGURADO);
     const datos = await reunirDatos(f);
     if (datos.resultados.length === 0 && datos.paginas.length === 0 && datos.compras.length === 0) {
       throw new Error("No hay de dónde sacar información: no tiene RUC, ni web, ni compras en Odoo. Clasifícalo a mano.");
@@ -187,7 +187,7 @@ export type AvanceAnalisis = { analizados: number; conError: number; quedan: num
  * Los que fallan quedan en `error` y no se repiten solos (se reintentan uno por uno).
  */
 export async function analizarPendientes(limite = 3): Promise<Resultado<AvanceAnalisis>> {
-  if (!llmConfigurado()) return { ok: false, error: LLM_NO_CONFIGURADO };
+  if (!marketingConfigurado()) return { ok: false, error: MARKETING_NO_CONFIGURADO };
   const supabase = await clienteServidor();
   const { data, error } = await supabase
     .from("marketing_contactos")
