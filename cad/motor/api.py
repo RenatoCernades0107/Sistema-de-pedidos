@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hmac
 import os
+import re
 from typing import Any
 
 import structlog
@@ -168,7 +169,7 @@ async def _fallo(request: Request, error: Exception) -> JSONResponse:
     registro.exception("fallo_no_previsto", metodo=request.method, ruta=request.url.path)
     return JSONResponse(
         status_code=500,
-        content={"detail": {"codigo": "geometria", "mensaje": f"Fallo al generar la geometría: {error}"}},
+        content={"detail": {"codigo": "geometria", "mensaje": f"Fallo al generar la geometría: {explicar_fallo(error)}"}},
     )
 
 
@@ -193,6 +194,26 @@ protegido = [Depends(exigir_clave)]
 # --------------------------------------------------------------------------
 
 
+#: Los mensajes de OpenCascade, que solo nombran la clase que falló («TopoDS::Face», «StdFail_NotDone»…).
+_FALLO_OCC = re.compile(r"^(TopoDS::\w+|Standard_\w+|StdFail_\w+|BRep\w*|Geom\w*|gp_\w+|BOPAlgo\w*)\b")
+
+
+def explicar_fallo(error: Exception) -> str:
+    """
+    El motivo de un fallo de geometría, en palabras. OpenCascade solo dice la
+    clase que falló (`TopoDS::Face`), que no le sirve a nadie para corregir.
+    """
+    texto = str(error).strip()
+    if not texto or _FALLO_OCC.match(texto) or type(error).__module__.startswith("OCP"):
+        return (
+            "OpenCascade no pudo armar una pieza. Suele ser una forma cuyo borde no cierra o se cruza consigo "
+            "mismo, o una pieza demasiado angosta para la operación. Si el diseño usa un contorno sacado de un "
+            "PDF, vuelve a extraerlo (con `incluir_trazos` si el logo está dibujado con líneas) y revisa la "
+            f"imagen. (Detalle técnico: {texto or type(error).__name__})"
+        )
+    return texto
+
+
 def _plantilla(codigo: str):
     plantilla = obtener(codigo)
     if plantilla is None:
@@ -210,7 +231,7 @@ def _disenar(solicitud: Solicitud) -> Diseno:
         # Sin los datos de un contorno: pueden ser megas.
         parametros = {k: v for k, v in solicitud.parametros.items() if k != "contorno_datos"}
         registro.exception("fallo_geometria", plantilla=solicitud.plantilla, parametros=parametros)
-        raise _error(500, "geometria", f"No se pudo construir la geometría: {e}") from e
+        raise _error(500, "geometria", f"No se pudo construir la geometría: {explicar_fallo(e)}") from e
 
 
 def _geometria(funcion, *args: Any, **kwargs: Any):
@@ -218,7 +239,7 @@ def _geometria(funcion, *args: Any, **kwargs: Any):
         return funcion(*args, **kwargs)
     except Exception as e:
         registro.exception("fallo_geometria", funcion=getattr(funcion, "__name__", repr(funcion)))
-        raise _error(500, "geometria", f"Fallo al generar la geometría: {e}") from e
+        raise _error(500, "geometria", f"Fallo al generar la geometría: {explicar_fallo(e)}") from e
 
 
 # --------------------------------------------------------------------------

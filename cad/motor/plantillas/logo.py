@@ -18,6 +18,15 @@ en mm. Cada forma exterior (con sus agujeros) da tres piezas:
   - **Fondo** (`fondo_<n>`, con `con_fondo`): la misma forma, de `espesor_fondo`
     (el MDF que va atornillado a la pared). Va abajo.
 
+Con `frontal = "por_partes"` el frontal no es una pieza sino un MOSAICO: cada
+zona que encierran las líneas del dibujo (una franja, una letra, el ®) es una
+pieza `frontal_<n>_<k>` y juntas llenan la silueta, sin huecos. Es el frente de
+un letrero transiluminado de acrílicos de colores: a cada zona se le pone su
+color con `cambiar_piezas`. La tira lateral y el fondo siguen el borde de afuera.
+
+Un logo dibujado solo con líneas (sin relleno; ver `contorno.py`) también sale:
+su silueta es el borde de afuera de las zonas que encierran sus líneas.
+
 Convención de armado: acostado, como se lee (X a la derecha, Y hacia arriba), el
 fondo en z ∈ [0, espesor_fondo], la pared encima por `profundidad` y el frontal
 sobre la pared. El conjunto mide lo que el contorno × (fondo + profundidad +
@@ -42,7 +51,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from .base import Parametros, Pieza, Plantilla, cara_rectangulo, orientar, ubicar
 from .formas import cara_redondeada
-from .contorno import ContornoInvalido, caras_de_trazos, leer_contorno
+from .contorno import ContornoInvalido, Particion, caras_de_trazos, leer_contorno, particion_de_trazos
 from .registro import registrar
 
 #: El valor de `contorno` que dibuja la forma de ejemplo.
@@ -86,6 +95,15 @@ class ParametrosLogo(Parametros):
         ge=0,
         le=1200,
     )
+    frontal: Literal["entero", "por_partes"] = Field(
+        "entero",
+        title="Frontal",
+        description=(
+            "Solo con logo. «entero»: el frontal es una sola pieza con la forma. «por_partes»: cada zona que "
+            "encierran las líneas del logo (franjas, letras, ®) es una pieza aparte, para armar el frente con "
+            "acrílicos de colores; el color de cada zona se pone con cambiar_piezas."
+        ),
+    )
     contorno: str = Field(
         MUESTRA,
         title="Contorno",
@@ -126,7 +144,15 @@ class ParametrosLogo(Parametros):
             "`extraer_contorno_pdf` y usa el nombre que te devuelva."
         )
 
+    def por_partes(self) -> bool:
+        return self.forma == "logo" and self.frontal == "por_partes"
+
+    def particion(self) -> Particion:
+        return _particion_cache(self.datos())
+
     def caras(self) -> list[Face]:
+        if self.por_partes():
+            return list(self.particion().siluetas)
         if self.forma == "rectangulo":
             return [cara_redondeada(self.ancho, self.alto, min(self.radio_esquinas, self.ancho / 2, self.alto / 2))]
         if self.forma == "ovalo":
@@ -154,7 +180,14 @@ class ParametrosLogo(Parametros):
 
 @lru_cache(maxsize=8)
 def _caras_cache(datos: str) -> tuple[Face, ...]:
+    if _tiene_lineas(datos):
+        return tuple(_particion_cache(datos).siluetas)
     return tuple(caras_de_trazos(leer_contorno(datos)["trazos"]))
+
+
+@lru_cache(maxsize=8)
+def _particion_cache(datos: str) -> Particion:
+    return particion_de_trazos(leer_contorno(datos)["trazos"])
 
 
 def _caras(datos: str) -> list[Face]:
@@ -217,12 +250,29 @@ def construir(p: ParametrosLogo) -> list[Pieza]:
     z_frontal = ef + p.profundidad
     varias = len(caras) > 1
 
+    zonas = p.particion().zonas if p.por_partes() else None
+
     piezas: list[Pieza] = []
     for i, cara in enumerate(caras, 1):
         sufijo = f" {i}" if varias else ""
-        piezas.append(
-            Pieza(f"frontal_{i}", f"Frontal{sufijo}", cara, p.espesor_frontal, [ubicar((ox, oy, z_frontal), (1, 0, 0), (0, 0, 1))])
-        )
+        if zonas is None:
+            piezas.append(
+                Pieza(f"frontal_{i}", f"Frontal{sufijo}", cara, p.espesor_frontal, [ubicar((ox, oy, z_frontal), (1, 0, 0), (0, 0, 1))])
+            )
+        else:
+            for k, zona in enumerate(zonas[i - 1], 1):
+                # Dónde está la zona en el conjunto (desde la esquina de abajo a la izquierda): para ubicarla.
+                b = zona.bounding_box()
+                cx, cy = (b.min.X + b.max.X) / 2 - x0, (b.min.Y + b.max.Y) / 2 - y0
+                piezas.append(
+                    Pieza(
+                        f"frontal_{i}_{k}",
+                        f"Frontal{sufijo} · zona {k} (centro en x {cx:.0f}, y {cy:.0f} mm)",
+                        zona,
+                        p.espesor_frontal,
+                        [ubicar((ox, oy, z_frontal), (1, 0, 0), (0, 0, 1))],
+                    )
+                )
         largo = _perimetro(cara)
         piezas.append(
             Pieza(
@@ -241,6 +291,12 @@ def construir(p: ParametrosLogo) -> list[Pieza]:
     return piezas
 
 
+@lru_cache(maxsize=8)
+def _tiene_lineas(datos: str) -> bool:
+    """Si el contorno trae líneas abiertas (un dibujo hecho con trazos)."""
+    return any(not t.rstrip().endswith("Z") for t in leer_contorno(datos)["trazos"])
+
+
 def medidas(p: ParametrosLogo) -> tuple[float, float, float]:
     x0, y0, x1, y1 = _caja(p.caras())
     return (x1 - x0, y1 - y0, (p.espesor_fondo if p.con_fondo else 0) + p.profundidad + p.espesor_frontal)
@@ -248,6 +304,20 @@ def medidas(p: ParametrosLogo) -> tuple[float, float, float]:
 
 def avisos(p: ParametrosLogo) -> list[dict[str, str]]:
     salida = []
+    if p.forma == "logo" and (p.por_partes() or _tiene_lineas(p.datos())):
+        sueltas = p.particion().lineas_sueltas
+        if sueltas:
+            salida.append(
+                {
+                    "nivel": "aviso",
+                    "codigo": "lineas_sueltas",
+                    "mensaje": (
+                        f"{sueltas} línea(s) del dibujo no cierran ninguna zona y no se usaron (cotas, marcas o "
+                        "trazos que no llegan a otra línea). Si alguna debía separar dos zonas, el plano no la "
+                        "cierra: revísalo en el render."
+                    ),
+                }
+            )
     for i, cara in enumerate(p.caras(), 1):
         largo = _perimetro(cara)
         if largo > LARGO_PLANCHA_MM:
@@ -270,10 +340,12 @@ LOGO = registrar(
         codigo="logo",
         nombre="Figura encajonada",
         familia="letreros",
-        version=1,
+        version=2,
         descripcion=(
             "Figura encajonada, con logo (contorno sacado del plano PDF) o sin logo (rectángulo u óvalo): "
-            "frontal con la forma, tira lateral curvada por el borde y fondo opcional (p. ej. MDF)."
+            "frontal con la forma, tira lateral curvada por el borde y fondo opcional (p. ej. MDF). "
+            "Con frontal «por_partes», el frente es un mosaico: una pieza por zona del logo (franjas, letras), "
+            "cada una de su color."
         ),
         modelo=ParametrosLogo,
         construir=construir,

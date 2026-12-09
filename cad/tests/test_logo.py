@@ -151,3 +151,79 @@ def test_por_la_api(sin_clave):
     r = cliente.post("/generar", json={"plantilla": "logo", "parametros": {"contorno": "abc"}})
     assert r.status_code == 422
     assert r.json()["detail"]["errores"][0]["campo"] == "contorno"
+
+
+# --- Frontal por partes y logos dibujados con líneas ---------------------------------------------
+
+# Un círculo de franjas: un cuadrado de 300 con dos líneas verticales que lo parten en tres franjas,
+# una letra rellena en la del medio y una marca suelta afuera. Todo con líneas abiertas.
+FRANJAS = {
+    "ancho_mm": 300,
+    "alto_mm": 300,
+    "trazos": [
+        "M 0 0 L 300 0 L 300 300",
+        "M 300 300 L 0 300 L 0 0",
+        "M 100 0 L 100 300",
+        "M 200 0 L 200 300",
+        "M 130 100 L 170 100 L 170 200 L 130 200 Z",
+        "M -40 -40 L -20 -40",
+    ],
+}
+
+
+def test_por_partes_da_una_pieza_por_zona_y_las_paredes_siguen_el_borde():
+    d = logo(FRANJAS, frontal="por_partes")
+    ids = [p.id for p in d.piezas]
+    assert ids == ["frontal_1_1", "frontal_1_2", "frontal_1_3", "frontal_1_4", "lateral_1", "fondo_1"]
+    frontales = [p for p in d.piezas if p.id.startswith("frontal_")]
+    # El mosaico llena el cuadrado: 3 franjas de 100 × 300, la del medio con el hueco de la letra, y la letra.
+    assert sum(p.contorno.area for p in frontales) == pytest.approx(300 * 300, rel=1e-6)
+    assert sorted(round(p.contorno.area) for p in frontales) == [4000, 26000, 30000, 30000]
+    # Cada zona dice dónde está, para ponerle su color.
+    assert all("zona" in p.nombre and "centro en x" in p.nombre for p in frontales)
+    # La tira lateral y el fondo son del borde de afuera (sin el hueco de la letra).
+    lateral = next(p for p in d.piezas if p.id == "lateral_1")
+    assert lateral.ancho_mm == pytest.approx(1200, abs=0.1)
+    fondo = next(p for p in d.piezas if p.id == "fondo_1")
+    assert fondo.contorno.area == pytest.approx(90000, rel=1e-6) and not fondo.contorno.inner_wires()
+    # Todas las zonas van a la misma altura, sin encimarse.
+    validaciones = validar(d)
+    assert not [v for v in validaciones if v["nivel"] == "error"]
+    sueltas = [v for v in validaciones if v["codigo"] == "lineas_sueltas"]
+    assert sueltas and sueltas[0]["mensaje"].startswith("1 línea")
+
+
+def test_entero_con_lineas_da_un_frontal_con_la_silueta():
+    d = logo(FRANJAS)
+    assert [p.id for p in d.piezas] == ["frontal_1", "lateral_1", "fondo_1"]
+    assert d.piezas[0].contorno.area == pytest.approx(90000, rel=1e-6)
+    assert d.dimensiones() == {"x": 300.0, "y": 300.0, "z": 12 + 50 + 3}
+
+
+def test_por_partes_con_un_logo_de_rellenos_tambien_es_mosaico():
+    # El anillo: por partes, el hueco de la «o» es una pieza más del frente (no un agujero).
+    d = logo(ANILLO, frontal="por_partes")
+    frontales = [p for p in d.piezas if p.id.startswith("frontal_")]
+    assert sorted(round(p.contorno.area) for p in frontales) == [10000, 30000]
+    assert next(p for p in d.piezas if p.id == "lateral_1").ancho_mm == pytest.approx(800, abs=0.01)
+
+
+def test_por_partes_y_por_la_api_con_dxf(sin_clave):
+    cuerpo = {
+        "plantilla": "logo",
+        "parametros": {"contorno": "abc", "contorno_datos": json.dumps(FRANJAS), "frontal": "por_partes"},
+    }
+    r = cliente.post("/generar", json=cuerpo)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["piezas"]) == 6
+    r = cliente.post("/dxf", json=cuerpo)
+    assert r.status_code == 200, r.text
+    assert leer_dxf(r.content)
+
+
+def test_lineas_que_no_cierran_nada_son_un_error_del_contorno():
+    datos = {"ancho_mm": 100, "alto_mm": 10, "trazos": ["M 0 0 L 100 0", "M 0 10 L 100 10"]}
+    with pytest.raises(ErrorParametros) as e:
+        logo(datos)
+    (error,) = e.value.errores
+    assert error["campo"] == "contorno" and "no encierran ninguna zona" in error["mensaje"]

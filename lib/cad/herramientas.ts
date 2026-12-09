@@ -178,6 +178,10 @@ export type ResultadoExtraerContorno =
       altoMm: number;
       trazos: number;
       segmentos: number;
+      /** Cuántos trazos son líneas abiertas (un dibujo de líneas, con `incluirTrazos`). */
+      lineasAbiertas?: number;
+      /** Cuántas marcas sueltas (esquinas de cotas, rayitas) se dejaron fuera. */
+      marcasDescartadas?: number;
       imagenes: string[];
       imagenRuta?: string | null;
     }
@@ -500,7 +504,10 @@ export const HERRAMIENTAS_CAD: HerramientaLlm[] = [
         },
         incluir_trazos: {
           type: "boolean",
-          description: "Solo si el logo está dibujado con líneas (sin relleno): cuenta también los trazos. Por defecto no.",
+          description:
+            "Solo si el logo está dibujado con líneas (sin relleno, o con franjas o bordes que son líneas): cuenta también los trazos. " +
+            "Las líneas abiertas no se cierran: el motor arma las zonas que encierran todas las líneas juntas (aunque se crucen " +
+            "o terminen una contra otra) y las líneas que no cierran nada (marcas, cotas) se ignoran. Por defecto no.",
         },
       },
       required: ["adjunto", "pagina", "region", "nombre", "ancho_mm"],
@@ -2008,6 +2015,8 @@ async function extraerContornoPdf(args: unknown, deps: DependenciasCad): Promise
       ...(aviso ? { aviso } : {}),
       trazos: r.trazos,
       segmentos: r.segmentos,
+      ...(r.lineasAbiertas ? { lineas_abiertas: r.lineasAbiertas } : {}),
+      ...(r.marcasDescartadas ? { marcas_descartadas: r.marcasDescartadas } : {}),
       uso: {
         plantilla_logo: `generar_diseno con plantilla "${PLANTILLA_LOGO}" y parametros.${PARAMETRO_CONTORNO} = "${nombre}"`,
         ...(deps.libre ? { diseno_libre: `from diseno import caras_de_contorno
@@ -2020,7 +2029,17 @@ caras = caras_de_contorno("${nombre}")` } : {}),
             ? "La imagen que sigue es el contorno extraído. "
             : "No hay imagen del contorno: no lo des por bueno sin comprobar las medidas. ") +
         "Comprueba que el rojo cubre el logo entero y nada más (ni cotas, ni textos). Si no, vuelve a llamar con otra región y OTRO nombre " +
-        `(p. ej. «${nombre}_2»). Un logo de varias formas (como «)(») da varias piezas.`,
+        `(p. ej. «${nombre}_2»). Un logo de varias formas (como «)(») da varias piezas.` +
+        (r.lineasAbiertas
+          ? ` Trae ${r.lineasAbiertas} línea(s) abiertas (un dibujo de líneas): en la imagen se ven como líneas rojas, sin relleno. ` +
+            "Eso está bien: el motor arma la silueta y las zonas con las líneas que se cierran entre sí. Para un frente de " +
+            `colores (franjas, letras), genera con la plantilla "${PLANTILLA_LOGO}" y frontal = "por_partes"; si el diseño avisa ` +
+            "«lineas_sueltas», mira el render: una línea que debía separar dos zonas no llega."
+          : "") +
+        (r.marcasDescartadas
+          ? ` Se dejaron fuera ${r.marcasDescartadas} marca(s) sueltas (líneas chicas que no tocan el dibujo, como las esquinas ` +
+            "de la caja de una cota): no cuentan para la medida. Si alguna era parte del logo, achica la región o pide el vectorial."
+          : ""),
     },
     `Contorno «${nombre}»: ${r.anchoMm} × ${r.altoMm} mm` + (aviso ? ` · el plano dice ${cota} de alto` : ""),
     {
