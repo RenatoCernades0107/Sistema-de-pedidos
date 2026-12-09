@@ -31,6 +31,29 @@ export type PartnerPc = {
   empresaId: number | null;
   /** Números en orden de preferencia (mobile, phone), tal como están en Odoo. */
   telefonos: (string | null)[];
+  /** RUC o DNI (`vat`), correo, web y ciudad, tal como están en Odoo. */
+  documento?: string | null;
+  email?: string | null;
+  web?: string | null;
+  ciudad?: string | null;
+};
+
+/** El RUC (11 dígitos) de un `vat` de Odoo ("20123456789", "PE20123456789", "20-123…"). */
+export function rucDe(vat: string | null | undefined): string | null {
+  const digitos = (vat ?? "").replace(/\D/g, "");
+  return /^(10|15|17|20)\d{9}$/.test(digitos) ? digitos : null;
+}
+
+/** El primer valor no vacío entre la empresa y el contacto. */
+const primero = <K extends "documento" | "email" | "web" | "ciudad">(
+  clave: K,
+  ...ps: (PartnerPc | undefined)[]
+): string | null => {
+  for (const p of ps) {
+    const v = p?.[clave];
+    if (v) return v;
+  }
+  return null;
 };
 
 const primerTelefono = (p: PartnerPc | undefined): string | null => {
@@ -92,11 +115,18 @@ export function agruparLineasPorPartner(lineas: LineaVentaPc[], partners: Map<nu
     const nombre = principal?.nombre ?? empresa?.nombre ?? `Cliente ${g.clave}`;
     const nombreEmpresa = esContactoDeEmpresa ? (empresa?.nombre ?? null) : empresa?.esEmpresa ? empresa.nombre : null;
 
+    let ruc: string | null = null;
+    for (const p of [empresa, principal]) ruc ??= rucDe(p?.documento);
+
     resultado.push({
       partnerId: g.clave,
       nombre,
       empresa: nombreEmpresa,
       telefono,
+      ruc,
+      email: primero("email", principal, empresa),
+      sitioWeb: primero("web", empresa, principal),
+      ciudad: primero("ciudad", empresa, principal),
       ultimaCompra: g.ultimaCompra,
       unidades: Math.round(g.unidades * 1000) / 1000,
       productos: [...g.productos].sort(),
@@ -169,7 +199,18 @@ export async function clientesQueCompraronPolicarbonato(): Promise<ClienteOdooPc
     return [{ partnerId, cantidad: numero(f.product_uom_qty), fecha: fecha(f.create_date), codigo: codigoDe(f.product_id) }];
   });
 
-  const camposPartner = await camposExistentes("res.partner", ["name", "phone", "mobile", "is_company", "parent_id", "commercial_partner_id"]);
+  const camposPartner = await camposExistentes("res.partner", [
+    "name",
+    "phone",
+    "mobile",
+    "is_company",
+    "parent_id",
+    "commercial_partner_id",
+    "vat",
+    "email",
+    "website",
+    "city",
+  ]);
   const aPartner = (f: Fila): PartnerPc => {
     const empresaId = idDe(f.commercial_partner_id) ?? idDe(f.parent_id);
     return {
@@ -178,6 +219,10 @@ export async function clientesQueCompraronPolicarbonato(): Promise<ClienteOdooPc
       esEmpresa: f.is_company === true,
       empresaId: empresaId && empresaId !== f.id ? empresaId : null,
       telefonos: [texto(f.mobile), texto(f.phone)],
+      documento: texto(f.vat),
+      email: texto(f.email),
+      web: texto(f.website),
+      ciudad: texto(f.city),
     };
   };
 
@@ -188,4 +233,39 @@ export async function clientesQueCompraronPolicarbonato(): Promise<ClienteOdooPc
   for (const f of await leerPorIds("res.partner", empresas, camposPartner)) partners.set(f.id as number, aPartner(f));
 
   return agruparLineasPorPartner(lineas, partners);
+}
+
+/** Un producto que compró un cliente, con las unidades y su categoría. */
+export type CompraDeCliente = { producto: string; categoria: string | null; unidades: number };
+
+/**
+ * Lo que compró un partner (y sus contactos) en ventas confirmadas: los productos
+ * con más unidades primero. Para clasificar a quien no tiene web (personas naturales).
+ */
+export async function comprasDePartner(partnerId: number, limite = 15): Promise<CompraDeCliente[]> {
+  const filas = await ejecutar<Fila[]>(
+    "sale.order.line",
+    "search_read",
+    [[["state", "in", ["sale", "done"]], ["order_id.partner_id", "child_of", partnerId]]],
+    { fields: ["product_id", "product_uom_qty"], order: "id desc", limit: 500 },
+  );
+  const porProducto = new Map<number, { nombre: string; unidades: number }>();
+  for (const f of filas) {
+    const id = idDe(f.product_id);
+    if (!id) continue;
+    const previo = porProducto.get(id) ?? { nombre: nombreDe(f.product_id) ?? `Producto ${id}`, unidades: 0 };
+    previo.unidades += numero(f.product_uom_qty);
+    porProducto.set(id, previo);
+  }
+  const top = [...porProducto.entries()].sort((a, b) => b[1].unidades - a[1].unidades).slice(0, limite);
+  if (top.length === 0) return [];
+  const categorias = new Map<number, string | null>();
+  for (const p of await leerPorIds("product.product", top.map(([id]) => id), ["categ_id"])) {
+    categorias.set(p.id as number, nombreDe(p.categ_id));
+  }
+  return top.map(([id, p]) => ({
+    producto: p.nombre,
+    categoria: categorias.get(id) ?? null,
+    unidades: Math.round(p.unidades * 1000) / 1000,
+  }));
 }

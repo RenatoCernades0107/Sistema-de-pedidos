@@ -471,6 +471,16 @@ El proceso de compras (nacional e importación, con sus costos) está en
   sin él). La entrega de la venta los saca por lote; al terminar el pedido quedan consumidos y, si
   el pedido se anula, vuelven a estar disponibles. `pedido_id` dice de qué corte nació un sobrante;
   `reserva_pedido_id`, quién lo tiene reservado o lo consumió.
+- **Segmentos de marketing** (`/marketing`, pestaña *Contactos*; migración `20270202000100`;
+  `lib/marketing/clasificar*.ts`): el botón ✨ de un contacto (o *Analizar no clasificados*, de a 3
+  mientras la pestaña siga abierta) propone su rubro entre segmentos fijos (`SEGMENTOS` en
+  `lib/marketing/tipos.ts`). Con RUC, busca en Google por Serper (`SERPER_API_KEY`) su web y sus
+  redes y lee hasta dos webs; las redes no se abren, basta lo que muestra Google. Si viene de Odoo
+  suma lo que compró, que es lo único que hay para una persona natural. El modelo rápido
+  (`perfilRapido`) elige el segmento y solo puede devolver enlaces que salieron de lo leído. Queda
+  *por revisar* hasta que una persona lo confirma en el diálogo, y una campaña con segmentos
+  elegidos solo llega a contactos confirmados. La importación de Odoo trae RUC, correo, web y ciudad
+  sin pisar lo que ya se editó.
 
 ## Agente de WhatsApp: mensajes partidos
 

@@ -1,4 +1,11 @@
-import type { EstadoEnvio, EstadoPlantilla, TipoContacto } from "@/lib/marketing/tipos";
+import {
+  ETIQUETA_SEGMENTO,
+  type EstadoClasificacion,
+  type EstadoEnvio,
+  type EstadoPlantilla,
+  type Segmento,
+  type TipoContacto,
+} from "@/lib/marketing/tipos";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -55,5 +62,38 @@ export function BadgeEstadoEnvio({ estado, className }: { estado: EstadoEnvio; c
 export function Vacio({ children }: { children: React.ReactNode }) {
   return (
     <div className="text-muted-foreground rounded-lg border border-dashed px-4 py-10 text-center text-sm">{children}</div>
+  );
+}
+
+/**
+ * El segmento de un contacto: lleno si está confirmado, punteado si es una
+ * sugerencia de la IA por revisar, rojo si el análisis falló.
+ */
+export function BadgeSegmento({
+  segmento,
+  estado,
+  className,
+}: {
+  segmento: Segmento | null;
+  estado: EstadoClasificacion;
+  className?: string;
+}) {
+  if (estado === "error" && !segmento) {
+    return <Badge className={cn("bg-red-500/15 text-red-900 dark:text-red-200", className)}>Error al analizar</Badge>;
+  }
+  if (!segmento) return <span className={cn("text-muted-foreground text-xs", className)}>Sin analizar</span>;
+  return (
+    <Badge
+      className={cn(
+        estado === "confirmado"
+          ? "bg-indigo-500/15 text-indigo-900 dark:text-indigo-200"
+          : "border-muted-foreground/40 text-muted-foreground border border-dashed bg-transparent",
+        className,
+      )}
+      title={estado === "confirmado" ? "Confirmado" : "Sugerido por la IA: por revisar"}
+    >
+      {ETIQUETA_SEGMENTO[segmento]}
+      {estado !== "confirmado" && " ?"}
+    </Badge>
   );
 }

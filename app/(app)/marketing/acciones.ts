@@ -12,6 +12,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { exigirMarketing } from "@/lib/sesion";
 import {
+  SEGMENTOS,
   TIPOS_CONTACTO,
   type CampanaMarketing,
   type ContactoMarketing,
@@ -22,6 +23,12 @@ import {
   type ResumenImportacion,
 } from "@/lib/marketing/tipos";
 import { guardarContacto, importarContactosOdoo } from "@/lib/marketing/contactos-servidor";
+import {
+  analizarContacto,
+  analizarPendientes,
+  confirmarClasificacion,
+  type AvanceAnalisis,
+} from "@/lib/marketing/clasificar-servidor";
 import { enviarAAprobacion, guardarPlantilla, sincronizarPlantillas, urlFirmadaMedia } from "@/lib/marketing/plantillas-servidor";
 import {
   contarAudiencia,
@@ -83,6 +90,48 @@ export async function guardarContactoAccion(entrada: unknown): Promise<Resultado
 export async function importarOdooAccion(): Promise<Resultado<ResumenImportacion>> {
   await exigirMarketing();
   const r = await seguro(() => importarContactosOdoo());
+  if (r.ok) revalidatePath(RUTA);
+  return r;
+}
+
+/* ── Clasificación por segmento ─────────────────────────────────────────────── */
+
+const segmento = z.enum(SEGMENTOS, "Elige un segmento");
+
+/** Busca la web y las redes del contacto y propone su segmento (queda por revisar). */
+export async function analizarContactoAccion(entrada: unknown): Promise<Resultado<ContactoMarketing>> {
+  await exigirMarketing();
+  const datos = id.safeParse(entrada);
+  if (!datos.success) return fallo(primerError(datos.error));
+  const r = await seguro(() => analizarContacto(datos.data));
+  revalidatePath(RUTA); // también si falló: el contacto queda con el error a la vista
+  return r;
+}
+
+/**
+ * Analiza los siguientes contactos sin analizar (unos pocos por llamada). La
+ * pantalla la repite mientras queden y refresca al final, para no redibujar
+ * toda la vista en cada vuelta.
+ */
+export async function analizarPendientesAccion(): Promise<Resultado<AvanceAnalisis>> {
+  await exigirMarketing();
+  return seguro(() => analizarPendientes(3));
+}
+
+const esquemaConfirmacion = z.object({
+  id,
+  segmento,
+  sitioWeb: textoOpcional(500),
+  facebook: textoOpcional(500),
+  instagram: textoOpcional(500),
+  tiktok: textoOpcional(500),
+});
+
+export async function confirmarClasificacionAccion(entrada: unknown): Promise<Resultado<ContactoMarketing>> {
+  await exigirMarketing();
+  const datos = esquemaConfirmacion.safeParse(entrada);
+  if (!datos.success) return fallo(primerError(datos.error));
+  const r = await seguro(() => confirmarClasificacion(datos.data));
   if (r.ok) revalidatePath(RUTA);
   return r;
 }
@@ -151,18 +200,26 @@ export async function urlMediaAccion(entrada: unknown): Promise<string | null> {
 /* ── Campañas ──────────────────────────────────────────────────────────────── */
 
 const audiencia = z.array(tipoContacto).min(1, "Elige al menos un tipo de contacto");
+const segmentos = z.array(segmento).default([]);
 
 const esquemaCampana = z.object({
   nombre: z.string().trim().min(1, "Escribe el nombre de la campaña").max(200, "El nombre es demasiado largo"),
   plantillaId: z.uuid("Elige una plantilla aprobada"),
   audiencia,
+  segmentos,
 });
 
 export async function crearCampanaAccion(entrada: unknown): Promise<Resultado<CampanaMarketing>> {
   await exigirMarketing();
   const datos = esquemaCampana.safeParse(entrada);
   if (!datos.success) return fallo(primerError(datos.error));
-  const r = await seguro(() => crearCampana({ ...datos.data, audiencia: [...new Set(datos.data.audiencia)] }));
+  const r = await seguro(() =>
+    crearCampana({
+      ...datos.data,
+      audiencia: [...new Set(datos.data.audiencia)],
+      segmentos: [...new Set(datos.data.segmentos)],
+    }),
+  );
   if (r.ok) revalidatePath(RUTA);
   return r;
 }
@@ -171,10 +228,13 @@ export type ConteoAudiencia = Awaited<ReturnType<typeof contarAudiencia>>;
 
 export async function contarAudienciaAccion(entrada: unknown): Promise<Resultado<ConteoAudiencia>> {
   await exigirMarketing();
-  const datos = audiencia.safeParse(entrada);
+  const datos = z.object({ audiencia, segmentos }).safeParse(entrada);
   if (!datos.success) return fallo(primerError(datos.error));
   try {
-    return { ok: true, data: await contarAudiencia([...new Set(datos.data)]) };
+    return {
+      ok: true,
+      data: await contarAudiencia([...new Set(datos.data.audiencia)], [...new Set(datos.data.segmentos)]),
+    };
   } catch (e) {
     return fallo(mensajeDeError(e));
   }

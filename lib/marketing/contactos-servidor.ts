@@ -11,9 +11,14 @@ import { clientesQueCompraronPolicarbonato } from "@/lib/odoo/marketing";
 import { ErrorOdoo } from "@/lib/odoo/rpc";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import type { Database } from "@/lib/supabase-tipos";
+import type { ClienteOdooPc } from "./tipos";
 import {
+  SEGMENTOS,
   TIPOS_CONTACTO,
   type ContactoMarketing,
+  type EstadoClasificacion,
+  type FuenteClasificacion,
+  type Segmento,
   type EntradaContactoManual,
   type OrigenContacto,
   type Resultado,
@@ -24,10 +29,13 @@ import {
 type FilaContacto = Database["public"]["Tables"]["marketing_contactos"]["Row"];
 type CambioContacto = Database["public"]["Tables"]["marketing_contactos"]["Update"];
 
-const COLUMNAS =
-  "id, nombre, empresa, telefono, origen, tipo, odoo_partner_id, ultima_compra_pc, unidades_pc, notas, no_contactar, created_at, updated_at";
+// Un solo literal: Supabase deduce el tipo de la fila a partir de este texto.
+export const COLUMNAS_CONTACTO =
+  "id, nombre, empresa, telefono, origen, tipo, odoo_partner_id, ultima_compra_pc, unidades_pc, notas, no_contactar, created_at, updated_at, ruc, email, sitio_web, ciudad, facebook, instagram, tiktok, segmento, clasificacion_estado, clasificacion_resumen, clasificacion_confianza, clasificacion_fuentes, clasificacion_error, clasificado_en";
+const COLUMNAS = COLUMNAS_CONTACTO;
 
 const DUPLICADO = "23505";
+const COLUMNAS_IMPORTACION = "id, telefono, odoo_partner_id, empresa, ruc, email, sitio_web, ciudad";
 
 export function deContacto(f: FilaContacto): ContactoMarketing {
   return {
@@ -43,7 +51,29 @@ export function deContacto(f: FilaContacto): ContactoMarketing {
     notas: f.notas,
     noContactar: f.no_contactar,
     creadoEn: f.created_at,
+    ruc: f.ruc,
+    email: f.email,
+    sitioWeb: f.sitio_web,
+    ciudad: f.ciudad,
+    facebook: f.facebook,
+    instagram: f.instagram,
+    tiktok: f.tiktok,
+    segmento: (SEGMENTOS as readonly string[]).includes(f.segmento ?? "") ? (f.segmento as Segmento) : null,
+    clasificacionEstado: f.clasificacion_estado as EstadoClasificacion,
+    clasificacionResumen: f.clasificacion_resumen,
+    clasificacionConfianza: f.clasificacion_confianza === null ? null : Number(f.clasificacion_confianza),
+    clasificacionFuentes: fuentesDe(f.clasificacion_fuentes),
+    clasificacionError: f.clasificacion_error,
+    clasificadoEn: f.clasificado_en,
   };
+}
+
+function fuentesDe(v: unknown): FuenteClasificacion[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    return typeof o.url === "string" ? [{ titulo: typeof o.titulo === "string" ? o.titulo : o.url, url: o.url }] : [];
+  });
 }
 
 const limpio = (s: string | null | undefined): string | null => s?.replace(/\s+/g, " ").trim() || null;
@@ -115,7 +145,8 @@ export async function guardarContacto(e: EntradaContactoManual): Promise<Resulta
  *   - si no, pero su teléfono ya es de otro contacto (un prospecto cargado a
  *     mano), le pega el `odoo_partner_id` a ese contacto en vez de duplicarlo;
  *   - si no, lo crea con origen `odoo`.
- * Nunca toca `no_contactar` ni `notas`.
+ * Completa RUC, correo, web y ciudad solo donde faltan. Nunca toca `no_contactar`,
+ * `notas` ni la clasificación.
  */
 export async function importarContactosOdoo(): Promise<Resultado<ResumenImportacion>> {
   let clientes;
@@ -128,10 +159,26 @@ export async function importarContactosOdoo(): Promise<Resultado<ResumenImportac
   const supabase = await clienteServidor();
   const { data: existentes, error } = await supabase
     .from("marketing_contactos")
-    .select("id, telefono, odoo_partner_id, empresa");
+    .select(COLUMNAS_IMPORTACION);
   if (error) return { ok: false, error: `No se pudieron leer los contactos: ${error.message}` };
 
-  type Existente = { id: string; telefono: string | null; odoo_partner_id: number | null; empresa: string | null };
+  type Existente = {
+    id: string;
+    telefono: string | null;
+    odoo_partner_id: number | null;
+    empresa: string | null;
+    ruc: string | null;
+    email: string | null;
+    sitio_web: string | null;
+    ciudad: string | null;
+  };
+  /** RUC, correo, web y ciudad de Odoo, solo donde el contacto no tiene (no pisa lo editado). */
+  const datosQueFaltan = (previo: Existente, c: ClienteOdooPc): CambioContacto => ({
+    ...(!previo.ruc && c.ruc ? { ruc: c.ruc } : {}),
+    ...(!previo.email && c.email ? { email: c.email } : {}),
+    ...(!previo.sitio_web && c.sitioWeb ? { sitio_web: c.sitioWeb } : {}),
+    ...(!previo.ciudad && c.ciudad ? { ciudad: c.ciudad } : {}),
+  });
   const porPartner = new Map<number, Existente>();
   const porTelefono = new Map<string, Existente>();
   for (const f of existentes ?? []) {
@@ -152,7 +199,7 @@ export async function importarContactosOdoo(): Promise<Resultado<ResumenImportac
     const previo = porPartner.get(c.partnerId);
 
     if (previo) {
-      const cambios: CambioContacto = { ...compra, tipo: "cliente_pc" };
+      const cambios: CambioContacto = { ...compra, tipo: "cliente_pc", ...datosQueFaltan(previo, c) };
       if (!previo.empresa && c.empresa) cambios.empresa = c.empresa;
       if (!previo.telefono && telefonoLibre) cambios.telefono = telefonoLibre;
       const { error: e } = await supabase.from("marketing_contactos").update(cambios).eq("id", previo.id);
@@ -170,7 +217,12 @@ export async function importarContactosOdoo(): Promise<Resultado<ResumenImportac
 
     const mismoTelefono = c.telefono ? porTelefono.get(c.telefono) : undefined;
     if (mismoTelefono && mismoTelefono.odoo_partner_id === null) {
-      const cambios: CambioContacto = { ...compra, tipo: "cliente_pc", odoo_partner_id: c.partnerId };
+      const cambios: CambioContacto = {
+        ...compra,
+        tipo: "cliente_pc",
+        odoo_partner_id: c.partnerId,
+        ...datosQueFaltan(mismoTelefono, c),
+      };
       if (!mismoTelefono.empresa && c.empresa) cambios.empresa = c.empresa;
       const { error: e } = await supabase.from("marketing_contactos").update(cambios).eq("id", mismoTelefono.id);
       if (e) {
@@ -192,9 +244,13 @@ export async function importarContactosOdoo(): Promise<Resultado<ResumenImportac
         origen: "odoo",
         tipo: "cliente_pc",
         odoo_partner_id: c.partnerId,
+        ruc: c.ruc,
+        email: c.email,
+        sitio_web: c.sitioWeb,
+        ciudad: c.ciudad,
         ...compra,
       })
-      .select("id, telefono, odoo_partner_id, empresa")
+      .select(COLUMNAS_IMPORTACION)
       .single();
     if (e) {
       if (e.code === DUPLICADO) continue;

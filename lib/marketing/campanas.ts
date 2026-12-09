@@ -100,7 +100,39 @@ export type CandidatoAudiencia = {
   noContactar: boolean;
 };
 
-export type ConteoAudiencia = { elegibles: number; sinTelefono: number; noContactar: number; recientes: number };
+export type ConteoAudiencia = {
+  elegibles: number;
+  sinTelefono: number;
+  noContactar: number;
+  recientes: number;
+  /** De los tipos elegidos, cuántos se quedan fuera por no tener el segmento confirmado. */
+  sinConfirmar: number;
+};
+
+export type CandidatoSegmento = { segmento: string | null; clasificacionEstado: string };
+
+/**
+ * Sin segmentos elegidos, todos pasan. Con segmentos, solo los contactos de esos
+ * segmentos con la clasificación confirmada; los demás se cuentan en `sinConfirmar`
+ * si su segmento sugerido es uno de los elegidos o si nadie los revisó todavía.
+ */
+export function filtrarPorSegmento<T extends CandidatoSegmento>(
+  contactos: T[],
+  segmentos: readonly string[],
+): { dentro: T[]; sinConfirmar: number } {
+  if (segmentos.length === 0) return { dentro: contactos, sinConfirmar: 0 };
+  const elegidos = new Set(segmentos);
+  const dentro: T[] = [];
+  let sinConfirmar = 0;
+  for (const c of contactos) {
+    if (c.clasificacionEstado === "confirmado") {
+      if (c.segmento && elegidos.has(c.segmento)) dentro.push(c);
+    } else if (!c.segmento || elegidos.has(c.segmento)) {
+      sinConfirmar++;
+    }
+  }
+  return { dentro, sinConfirmar };
+}
 
 /** Desde cuándo un envío de otra campaña cuenta como "reciente". */
 export function desdeRecientes(ahora = new Date(), dias = DIAS_ENTRE_CAMPANAS): string {
@@ -121,7 +153,7 @@ export function filtrarElegibles<T extends CandidatoAudiencia>(
   const telRecientes = new Set(recientes.telefonos ?? []);
   const vistos = new Set<string>();
   const elegibles: T[] = [];
-  const conteo: ConteoAudiencia = { elegibles: 0, sinTelefono: 0, noContactar: 0, recientes: 0 };
+  const conteo: ConteoAudiencia = { elegibles: 0, sinTelefono: 0, noContactar: 0, recientes: 0, sinConfirmar: 0 };
   for (const c of contactos) {
     const tel = c.telefono?.trim();
     if (!tel) conteo.sinTelefono++;

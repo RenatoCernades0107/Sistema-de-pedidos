@@ -15,7 +15,7 @@
 
 import { dePlantilla, dbMarketing, urlFirmadaMedia, type FilaPlantilla } from "./plantillas-servidor";
 import { enviarPlantillaKapso } from "./kapso";
-import { desdeRecientes, filtrarElegibles, resumenDeEstados, type ConteoAudiencia } from "./campanas";
+import { desdeRecientes, filtrarElegibles, filtrarPorSegmento, resumenDeEstados, type ConteoAudiencia } from "./campanas";
 import {
   TIPOS_CONTACTO,
   type CampanaMarketing,
@@ -24,7 +24,9 @@ import {
   type EstadoEnvio,
   type ResumenCampana,
   type Resultado,
+  type Segmento,
   type TipoContacto,
+  SEGMENTOS,
 } from "./tipos";
 
 export {
@@ -56,6 +58,7 @@ type FilaCampana = {
   nombre: string;
   plantilla_id: string;
   audiencia: string[] | null;
+  segmentos: string[] | null;
   estado: string;
   created_at: string;
 };
@@ -65,6 +68,7 @@ const deCampana = (f: FilaCampana): CampanaMarketing => ({
   nombre: f.nombre,
   plantillaId: f.plantilla_id,
   audiencia: (f.audiencia ?? []).filter((t): t is TipoContacto => (TIPOS_CONTACTO as readonly string[]).includes(t)),
+  segmentos: (f.segmentos ?? []).filter((s): s is Segmento => (SEGMENTOS as readonly string[]).includes(s)),
   estado: f.estado as EstadoCampana,
   creadoEn: f.created_at,
 });
@@ -87,10 +91,12 @@ export async function crearCampana({
   nombre,
   plantillaId,
   audiencia,
+  segmentos = [],
 }: {
   nombre: string;
   plantillaId: string;
   audiencia: TipoContacto[];
+  segmentos?: Segmento[];
 }): Promise<Resultado<CampanaMarketing>> {
   const n = nombre?.trim();
   if (!n) return { ok: false, error: "Ponle un nombre a la campaña." };
@@ -100,27 +106,59 @@ export async function crearCampana({
   const db = await dbMarketing();
   const { data, error } = await db
     .from("marketing_campanas")
-    .insert({ nombre: n, plantilla_id: plantillaId, audiencia: tipos, estado: "borrador" })
+    .insert({
+      nombre: n,
+      plantilla_id: plantillaId,
+      audiencia: tipos,
+      segmentos: [...new Set(segmentos)].filter((s) => (SEGMENTOS as readonly string[]).includes(s)),
+      estado: "borrador",
+    })
     .select("*")
     .single();
   if (error) return { ok: false, error: `No se pudo crear la campaña: ${error.message}` };
   return { ok: true, data: deCampana(data as FilaCampana) };
 }
 
-type ContactoAudiencia = { id: string; nombre: string; telefono: string | null; noContactar: boolean };
+type ContactoAudiencia = {
+  id: string;
+  nombre: string;
+  telefono: string | null;
+  noContactar: boolean;
+  segmento: string | null;
+  clasificacionEstado: string;
+};
 
-/** Los contactos de esos tipos y lo que recibió cada uno hace poco (fuera de `excluirCampana`). */
-async function audienciaDe(audiencia: TipoContacto[], excluirCampana?: string) {
+/**
+ * Los contactos de esos tipos (y, si hay, de esos segmentos ya confirmados) y lo
+ * que recibió cada uno hace poco (fuera de `excluirCampana`).
+ */
+async function audienciaDe(audiencia: TipoContacto[], segmentos: readonly Segmento[], excluirCampana?: string) {
   const db = await dbMarketing();
   const { data, error } = await db
     .from("marketing_contactos")
-    .select("id, nombre, telefono, no_contactar")
+    .select("id, nombre, telefono, no_contactar, segmento, clasificacion_estado")
     .in("tipo", audiencia.length ? audiencia : ["-"])
     .order("nombre");
   if (error) throw new Error(`No se pudieron leer los contactos: ${error.message}`);
-  const contactos: ContactoAudiencia[] = (
-    (data ?? []) as { id: string; nombre: string; telefono: string | null; no_contactar: boolean }[]
-  ).map((c) => ({ id: c.id, nombre: c.nombre, telefono: c.telefono, noContactar: c.no_contactar }));
+  type Fila = {
+    id: string;
+    nombre: string;
+    telefono: string | null;
+    no_contactar: boolean;
+    segmento: string | null;
+    clasificacion_estado: string;
+  };
+  const { dentro: contactos, sinConfirmar } = filtrarPorSegmento<ContactoAudiencia>(
+    ((data ?? []) as Fila[]).map((c) => ({
+      id: c.id,
+      nombre: c.nombre,
+      telefono: c.telefono,
+      noContactar: c.no_contactar,
+      segmento: c.segmento,
+      clasificacionEstado: c.clasificacion_estado,
+    })),
+    segmentos,
+  );
 
   let q = db
     .from("marketing_envios")
@@ -131,14 +169,16 @@ async function audienciaDe(audiencia: TipoContacto[], excluirCampana?: string) {
   const { data: recientes, error: e2 } = await q;
   if (e2) throw new Error(`No se pudieron leer los envíos recientes: ${e2.message}`);
   const filas = (recientes ?? []) as { contacto_id: string; telefono: string }[];
-  return filtrarElegibles(contactos, {
+  const r = filtrarElegibles(contactos, {
     contactos: filas.map((r) => r.contacto_id),
     telefonos: filas.map((r) => r.telefono),
   });
+  r.conteo.sinConfirmar = sinConfirmar;
+  return r;
 }
 
-export async function contarAudiencia(audiencia: TipoContacto[]): Promise<ConteoAudiencia> {
-  return (await audienciaDe(audiencia)).conteo;
+export async function contarAudiencia(audiencia: TipoContacto[], segmentos: Segmento[] = []): Promise<ConteoAudiencia> {
+  return (await audienciaDe(audiencia, segmentos)).conteo;
 }
 
 /**
@@ -165,7 +205,7 @@ export async function lanzarCampana(
       return { ok: false, error: "La plantilla todavía no está aprobada por Meta." };
     }
 
-    const { elegibles } = await audienciaDe(campana.audiencia, id);
+    const { elegibles } = await audienciaDe(campana.audiencia, campana.segmentos, id);
     if (elegibles.length) {
       const { error } = await db.from("marketing_envios").upsert(
         elegibles.map((c) => ({ campana_id: id, contacto_id: c.id, telefono: c.telefono!, estado: "pendiente" })),

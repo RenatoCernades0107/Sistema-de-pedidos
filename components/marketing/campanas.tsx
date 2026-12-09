@@ -13,13 +13,16 @@ import {
   type EstadoCampanaVista,
 } from "@/app/(app)/marketing/acciones";
 import {
+  ETIQUETA_SEGMENTO,
   ETIQUETA_TIPO_CONTACTO,
+  SEGMENTOS,
   META_CONTACTOS_DIA_7,
   DIAS_ENTRE_CAMPANAS,
   TIPOS_CONTACTO,
   type CampanaMarketing,
   type EstadoCampana,
   type PlantillaMarketing,
+  type Segmento,
   type TipoContacto,
 } from "@/lib/marketing/tipos";
 import { diaMesTexto, fechaHora, numero } from "@/lib/formato";
@@ -127,7 +130,7 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
 
   const pedirConfirmacion = () =>
     contar(async () => {
-      const r = await contarAudienciaAccion(campana.audiencia);
+      const r = await contarAudienciaAccion({ audiencia: campana.audiencia, segmentos: campana.segmentos });
       if (!r.ok) {
         toast.error(r.error);
         return;
@@ -169,7 +172,8 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
             </Badge>
           </div>
           <div className="text-muted-foreground mt-0.5 text-xs">
-            <span className="font-mono">{plantilla}</span> · {campana.audiencia.map((t) => ETIQUETA_TIPO_CONTACTO[t]).join(", ")} ·{" "}
+            <span className="font-mono">{plantilla}</span> · {campana.audiencia.map((t) => ETIQUETA_TIPO_CONTACTO[t]).join(", ")}
+            {campana.segmentos.length > 0 && ` (${campana.segmentos.map((s) => ETIQUETA_SEGMENTO[s]).join(", ")})`} ·{" "}
             {diaMesTexto(campana.creadoEn)}
           </div>
         </div>
@@ -294,6 +298,7 @@ function detalleExcluidos(c: ConteoAudiencia): string {
     c.sinTelefono > 0 && `${c.sinTelefono} sin teléfono`,
     c.noContactar > 0 && `${c.noContactar} no contactar`,
     c.recientes > 0 && `${c.recientes} contactados hace menos de ${DIAS_ENTRE_CAMPANAS} días`,
+    c.sinConfirmar > 0 && `${c.sinConfirmar} sin segmento confirmado`,
   ].filter(Boolean);
   return partes.join(" · ");
 }
@@ -333,6 +338,7 @@ function DialogoCampana({ plantillas, alCerrar }: { plantillas: PlantillaMarketi
   const [nombre, setNombre] = useState("");
   const [plantillaId, setPlantillaId] = useState(plantillas[0]?.id ?? "");
   const [audiencia, setAudiencia] = useState<TipoContacto[]>(["cliente_pc"]);
+  const [segmentos, setSegmentos] = useState<Segmento[]>([]);
   const [conteo, setConteo] = useState<ConteoAudiencia | null>(null);
   const [contando, setContando] = useState(false);
   const [guardando, guardar] = useTransition();
@@ -343,7 +349,7 @@ function DialogoCampana({ plantillas, alCerrar }: { plantillas: PlantillaMarketi
     let vivo = true;
     const t = setTimeout(async () => {
       setContando(true);
-      const r = await contarAudienciaAccion(audiencia);
+      const r = await contarAudienciaAccion({ audiencia, segmentos });
       if (!vivo) return;
       setContando(false);
       setConteo(r.ok ? r.data : null);
@@ -352,17 +358,20 @@ function DialogoCampana({ plantillas, alCerrar }: { plantillas: PlantillaMarketi
       vivo = false;
       clearTimeout(t);
     };
-  }, [audiencia]);
+  }, [audiencia, segmentos]);
 
   const alternar = (t: TipoContacto, si: boolean) =>
     setAudiencia((a) => (si ? TIPOS_CONTACTO.filter((x) => x === t || a.includes(x)) : a.filter((x) => x !== t)));
+
+  const alternarSegmento = (s: Segmento, si: boolean) =>
+    setSegmentos((a) => (si ? SEGMENTOS.filter((x) => x === s || a.includes(x)) : a.filter((x) => x !== s)));
 
   const elegida = plantillas.find((p) => p.id === plantillaId);
   const valido = !!nombre.trim() && !!plantillaId && audiencia.length > 0;
 
   const enviar = () =>
     guardar(async () => {
-      const r = await crearCampanaAccion({ nombre, plantillaId, audiencia });
+      const r = await crearCampanaAccion({ nombre, plantillaId, audiencia, segmentos });
       if (!r.ok) {
         toast.error(r.error);
         return;
@@ -409,6 +418,24 @@ function DialogoCampana({ plantillas, alCerrar }: { plantillas: PlantillaMarketi
                 <label key={t} className="flex items-center gap-2 text-sm">
                   <Checkbox checked={audiencia.includes(t)} onCheckedChange={(v) => alternar(t, v === true)} />
                   {ETIQUETA_TIPO_CONTACTO[t]}
+                </label>
+              ))}
+            </div>
+          </Campo>
+          <Campo
+            label="Segmentos"
+            grupo
+            ayuda={
+              segmentos.length === 0
+                ? "Sin marcar: va a todos los segmentos."
+                : "Solo contactos con el segmento confirmado."
+            }
+          >
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+              {SEGMENTOS.map((s) => (
+                <label key={s} className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={segmentos.includes(s)} onCheckedChange={(v) => alternarSegmento(s, v === true)} />
+                  {ETIQUETA_SEGMENTO[s]}
                 </label>
               ))}
             </div>

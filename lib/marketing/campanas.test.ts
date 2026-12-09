@@ -4,6 +4,7 @@ import {
   componentesPlantilla,
   desdeRecientes,
   filtrarElegibles,
+  filtrarPorSegmento,
   nombreParaSaludo,
   resumenDeEstados,
   validarPlantilla,
@@ -71,7 +72,7 @@ describe("filtrarElegibles", () => {
       { contactos: ["4"], telefonos: ["516"] },
     );
     expect(elegibles.map((e) => e.id)).toEqual(["1"]);
-    expect(conteo).toEqual({ elegibles: 1, sinTelefono: 2, noContactar: 1, recientes: 2 });
+    expect(conteo).toEqual({ elegibles: 1, sinTelefono: 2, noContactar: 1, recientes: 2, sinConfirmar: 0 });
   });
 
   it("sin recientes, todos los que tienen teléfono", () => {
@@ -94,5 +95,31 @@ describe("resumenDeEstados", () => {
       fallo: 1,
       total: 5,
     });
+  });
+});
+
+describe("filtrarPorSegmento", () => {
+  const c = (id: string, segmento: string | null, clasificacionEstado: string) => ({ id, segmento, clasificacionEstado });
+  const todos = [
+    c("1", "publicidad_letreros", "confirmado"),
+    c("2", "publicidad_letreros", "sugerido"),
+    c("3", "embalaje_industria", "confirmado"),
+    c("4", null, "sin_analizar"),
+    c("5", "embalaje_industria", "sugerido"),
+  ];
+
+  it("sin segmentos no filtra", () => {
+    expect(filtrarPorSegmento(todos, [])).toEqual({ dentro: todos, sinConfirmar: 0 });
+  });
+
+  it("solo entran los confirmados del segmento; cuenta los que faltan revisar", () => {
+    const r = filtrarPorSegmento(todos, ["publicidad_letreros"]);
+    expect(r.dentro.map((x) => x.id)).toEqual(["1"]);
+    // El sugerido del mismo segmento y el que nadie analizó.
+    expect(r.sinConfirmar).toBe(2);
+  });
+
+  it("varios segmentos a la vez", () => {
+    expect(filtrarPorSegmento(todos, ["publicidad_letreros", "embalaje_industria"]).dentro.map((x) => x.id)).toEqual(["1", "3"]);
   });
 });
