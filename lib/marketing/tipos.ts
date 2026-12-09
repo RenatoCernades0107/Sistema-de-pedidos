@@ -21,6 +21,55 @@ export const ETIQUETA_TIPO_CONTACTO: Record<TipoContacto, string> = {
 
 export type OrigenContacto = "odoo" | "manual";
 
+/** El rubro del contacto, para dirigirle campañas sobre sus aplicaciones (migración 20270202000100). */
+export const SEGMENTOS = [
+  "publicidad_letreros",
+  "imprenta_encuadernacion",
+  "embalaje_industria",
+  "construccion_arquitectura",
+  "exhibicion_retail",
+  "revendedor",
+  "taller_fabricacion",
+  "otro",
+] as const;
+export type Segmento = (typeof SEGMENTOS)[number];
+
+export const ETIQUETA_SEGMENTO: Record<Segmento, string> = {
+  publicidad_letreros: "Publicidad y letreros",
+  imprenta_encuadernacion: "Imprenta y encuadernación",
+  embalaje_industria: "Embalaje e industria",
+  construccion_arquitectura: "Construcción y arquitectura",
+  exhibicion_retail: "Exhibición y retail",
+  revendedor: "Revendedor / distribuidor",
+  taller_fabricacion: "Taller de corte y fabricación",
+  otro: "Otro / sin clasificar",
+};
+
+/** Qué cubre cada segmento: lo lee el modelo al clasificar. */
+export const DESCRIPCION_SEGMENTO: Record<Segmento, string> = {
+  publicidad_letreros: "agencias de publicidad, letreros luminosos, señalética, rotulación, gigantografías, merchandising",
+  imprenta_encuadernacion: "imprentas, encuadernación y anillados, gráficas, copisterías, papelería, serigrafía",
+  embalaje_industria: "empaques y embalaje, separadores, fábricas, manufactura, mantenimiento industrial, guardas de máquinas",
+  construccion_arquitectura: "constructoras, arquitectura, techos, coberturas, tragaluces, mamparas, vidriería, carpintería metálica, drywall",
+  exhibicion_retail: "displays, exhibidores, vitrinas, stands, tiendas, decoración de interiores, mobiliario comercial",
+  revendedor: "distribuidores o comercializadores de plásticos, ferreterías y otros que revenden planchas",
+  taller_fabricacion: "talleres de corte láser o CNC, fabricación a medida en acrílico o plástico, termoformado, maquetas",
+  otro: "no encaja claramente en ningún segmento o no hay información suficiente",
+};
+
+export const ESTADOS_CLASIFICACION = ["sin_analizar", "sugerido", "confirmado", "error"] as const;
+export type EstadoClasificacion = (typeof ESTADOS_CLASIFICACION)[number];
+
+export const ETIQUETA_ESTADO_CLASIFICACION: Record<EstadoClasificacion, string> = {
+  sin_analizar: "Sin analizar",
+  sugerido: "Por revisar",
+  confirmado: "Confirmado",
+  error: "Error al analizar",
+};
+
+/** Algo que se leyó para clasificar (un resultado de Google, la web). */
+export type FuenteClasificacion = { titulo: string; url: string };
+
 export type ContactoMarketing = {
   id: string;
   nombre: string;
@@ -37,6 +86,32 @@ export type ContactoMarketing = {
   notas: string | null;
   noContactar: boolean;
   creadoEn: string;
+  ruc: string | null;
+  email: string | null;
+  sitioWeb: string | null;
+  ciudad: string | null;
+  facebook: string | null;
+  instagram: string | null;
+  tiktok: string | null;
+  segmento: Segmento | null;
+  clasificacionEstado: EstadoClasificacion;
+  /** A qué se dedica, en una o dos frases. */
+  clasificacionResumen: string | null;
+  /** 0..1: qué tan seguro está el modelo (de la empresa y del segmento). */
+  clasificacionConfianza: number | null;
+  clasificacionFuentes: FuenteClasificacion[];
+  clasificacionError: string | null;
+  clasificadoEn: string | null;
+};
+
+/** Lo que una persona revisa y confirma de una clasificación. */
+export type EntradaConfirmacion = {
+  id: string;
+  segmento: Segmento;
+  sitioWeb?: string | null;
+  facebook?: string | null;
+  instagram?: string | null;
+  tiktok?: string | null;
 };
 
 /** Lo que devuelve la lectura de Odoo, antes de guardarse. */
@@ -46,6 +121,11 @@ export type ClienteOdooPc = {
   empresa: string | null;
   /** Normalizado con `telefonoWhatsApp()`; `null` si no hay número válido. */
   telefono: string | null;
+  /** RUC de la empresa (o del contacto), si Odoo lo tiene. */
+  ruc: string | null;
+  email: string | null;
+  sitioWeb: string | null;
+  ciudad: string | null;
   ultimaCompra: string | null;
   unidades: number;
   /** Códigos de producto comprados (p.ej. ["PC011", "PC015"]). */
@@ -133,6 +213,8 @@ export type CampanaMarketing = {
   nombre: string;
   plantillaId: string;
   audiencia: TipoContacto[];
+  /** Vacío = todos; si no, solo contactos confirmados de esos segmentos. */
+  segmentos: Segmento[];
   estado: EstadoCampana;
   creadoEn: string;
 };

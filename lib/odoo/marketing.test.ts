@@ -11,7 +11,7 @@ vi.mock("./rpc", async (original) => ({
 /** Campos que el Odoo de la prueba no tiene. */
 const camposAusentes = new Set<string>();
 
-import { agruparLineasPorPartner, clientesQueCompraronPolicarbonato, type PartnerPc } from "./marketing";
+import { agruparLineasPorPartner, clientesQueCompraronPolicarbonato, comprasDePartner, rucDe, type PartnerPc } from "./marketing";
 
 const partner = (p: Partial<PartnerPc> & { id: number; nombre: string }): PartnerPc => ({
   esEmpresa: false,
@@ -40,6 +40,10 @@ describe("agruparLineasPorPartner", () => {
       nombre: "Beto",
       empresa: "Acrílicos SAC",
       telefono: "51912345678",
+      ruc: null,
+      email: null,
+      sitioWeb: null,
+      ciudad: null,
       ultimaCompra: "2026-03-02",
       unidades: 26,
       productos: ["PC011", "PC015"],
@@ -99,7 +103,7 @@ describe("clientesQueCompraronPolicarbonato", () => {
       if (modelo === "res.partner") {
         const ids = args[0] as number[];
         const todos: Record<number, Record<string, unknown>> = {
-          10: { id: 10, name: "Empresa SAC", is_company: true, phone: false, mobile: false, parent_id: false, commercial_partner_id: [10, "Empresa SAC"] },
+          10: { id: 10, name: "Empresa SAC", is_company: true, phone: false, mobile: false, parent_id: false, commercial_partner_id: [10, "Empresa SAC"], vat: "PE20123456789", email: "ventas@empresa.pe", website: "https://empresa.pe", city: "Lima" },
           11: { id: 11, name: "Ana", is_company: false, phone: "987654321", mobile: false, parent_id: [10, "Empresa SAC"], commercial_partner_id: [10, "Empresa SAC"] },
         };
         return ids.map((id) => todos[id]);
@@ -111,7 +115,19 @@ describe("clientesQueCompraronPolicarbonato", () => {
   it("lee las líneas confirmadas de PC y las agrupa por empresa", async () => {
     const r = await clientesQueCompraronPolicarbonato();
     expect(r).toEqual([
-      { partnerId: 10, nombre: "Ana", empresa: "Empresa SAC", telefono: "51987654321", ultimaCompra: "2026-04-01", unidades: 6, productos: ["PC011", "PC015"] },
+      {
+        partnerId: 10,
+        nombre: "Ana",
+        empresa: "Empresa SAC",
+        telefono: "51987654321",
+        ruc: "20123456789",
+        email: "ventas@empresa.pe",
+        sitioWeb: "https://empresa.pe",
+        ciudad: "Lima",
+        ultimaCompra: "2026-04-01",
+        unidades: 6,
+        productos: ["PC011", "PC015"],
+      },
     ]);
     const busqueda = ejecutar.mock.calls.find(([m, met]) => m === "sale.order.line" && met === "search_read")!;
     expect(busqueda[2][0]).toContainEqual(["state", "in", ["sale", "done"]]);
@@ -122,5 +138,45 @@ describe("clientesQueCompraronPolicarbonato", () => {
     ejecutar.mockImplementation(async () => []);
     expect(await clientesQueCompraronPolicarbonato()).toEqual([]);
     expect(ejecutar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("rucDe", () => {
+  it("lee el RUC con o sin prefijo de país y separadores", () => {
+    expect(rucDe("20123456789")).toBe("20123456789");
+    expect(rucDe("PE20123456789")).toBe("20123456789");
+    expect(rucDe("10-4567890-12")).toBe("10456789012");
+  });
+  it("un DNI o un vacío no es RUC", () => {
+    expect(rucDe("45678901")).toBeNull();
+    expect(rucDe("")).toBeNull();
+    expect(rucDe(null)).toBeNull();
+    expect(rucDe("99123456789")).toBeNull();
+  });
+});
+
+describe("comprasDePartner", () => {
+  beforeEach(() => {
+    ejecutar.mockReset();
+    ejecutar.mockImplementation(async (modelo: string) => {
+      if (modelo === "sale.order.line") {
+        return [
+          { product_id: [1, "Acrílico 3mm"], product_uom_qty: 2 },
+          { product_id: [2, "Tira LED"], product_uom_qty: 10 },
+          { product_id: [1, "Acrílico 3mm"], product_uom_qty: 3 },
+        ];
+      }
+      if (modelo === "product.product") return [{ id: 1, categ_id: [5, "Acrílicos"] }, { id: 2, categ_id: false }];
+      return [];
+    });
+  });
+
+  it("suma por producto, ordena por unidades y trae la categoría", async () => {
+    expect(await comprasDePartner(7)).toEqual([
+      { producto: "Tira LED", categoria: null, unidades: 10 },
+      { producto: "Acrílico 3mm", categoria: "Acrílicos", unidades: 5 },
+    ]);
+    const [, , args] = ejecutar.mock.calls[0];
+    expect(args[0]).toContainEqual(["order_id.partner_id", "child_of", 7]);
   });
 });

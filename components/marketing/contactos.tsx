@@ -1,15 +1,23 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CloudDownload, Pencil, Plus, Search, TriangleAlert } from "lucide-react";
+import { CloudDownload, Loader2, Pencil, Plus, Search, Sparkles, Square, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { guardarContactoAccion, importarOdooAccion } from "@/app/(app)/marketing/acciones";
 import {
+  analizarContactoAccion,
+  analizarPendientesAccion,
+  guardarContactoAccion,
+  importarOdooAccion,
+} from "@/app/(app)/marketing/acciones";
+import {
+  ETIQUETA_SEGMENTO,
   ETIQUETA_TIPO_CONTACTO,
+  SEGMENTOS,
   TIPOS_CONTACTO,
   type ContactoMarketing,
   type EntradaContactoManual,
+  type Segmento,
   type TipoContacto,
 } from "@/lib/marketing/tipos";
 import { fechaCompleta, numero } from "@/lib/formato";
@@ -22,15 +30,32 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { BadgeTipo, telefonoTexto, Vacio } from "./comun";
+import { BadgeSegmento, BadgeTipo, telefonoTexto, Vacio } from "./comun";
+import { DialogoClasificacion } from "./clasificacion";
 
 type FiltroTipo = TipoContacto | "todos";
+type FiltroSegmento = Segmento | "todos" | "por_revisar" | "sin_analizar" | "error";
+
+const ETIQUETA_FILTRO_SEGMENTO: Record<Exclude<FiltroSegmento, Segmento>, string> = {
+  todos: "Todos los segmentos",
+  por_revisar: "Por revisar (sugeridos)",
+  sin_analizar: "Sin analizar",
+  error: "Con error al analizar",
+};
+
+/** Cuántos contactos se analizan por vuelta antes de refrescar la vista. */
+const VUELTAS_POR_REFRESCO = 3;
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<FiltroTipo>("todos");
+  const [segmento, setSegmento] = useState<FiltroSegmento>("todos");
+  const [revisando, setRevisando] = useState<string | null>(null);
+  const [analizando, setAnalizando] = useState<Record<string, boolean>>({});
+  const [lote, setLote] = useState<{ hechos: number; errores: number; total: number } | null>(null);
+  const detener = useRef(false);
   const [busqueda, setBusqueda] = useState("");
   const [editando, setEditando] = useState<ContactoMarketing | "nuevo" | null>(null);
   const [importando, importar] = useTransition();
@@ -43,15 +68,66 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
     const qDigitos = busqueda.replace(/\D/g, "");
     return contactos.filter((c) => {
       if (tipo !== "todos" && c.tipo !== tipo) return false;
+      if (segmento === "por_revisar" && c.clasificacionEstado !== "sugerido") return false;
+      if (segmento === "sin_analizar" && c.clasificacionEstado !== "sin_analizar") return false;
+      if (segmento === "error" && c.clasificacionEstado !== "error") return false;
+      if ((SEGMENTOS as readonly string[]).includes(segmento) && c.segmento !== segmento) return false;
       if (!q) return true;
       return (
         sinTildes(`${c.nombre} ${c.empresa ?? ""} ${c.notas ?? ""}`).includes(q) ||
         (qDigitos.length >= 3 && (c.telefono ?? "").includes(qDigitos))
       );
     });
-  }, [contactos, tipo, busqueda]);
+  }, [contactos, tipo, segmento, busqueda]);
 
   const sinTelefono = contactos.filter((c) => !c.telefono).length;
+  const sinAnalizar = contactos.filter((c) => c.clasificacionEstado === "sin_analizar").length;
+  const porRevisar = contactos.filter((c) => c.clasificacionEstado === "sugerido").length;
+  const enRevision = revisando ? contactos.find((c) => c.id === revisando) ?? null : null;
+
+  const analizarUno = async (c: ContactoMarketing) => {
+    setAnalizando((m) => ({ ...m, [c.id]: true }));
+    const r = await analizarContactoAccion(c.id);
+    setAnalizando((m) => ({ ...m, [c.id]: false }));
+    if (!r.ok) {
+      toast.error(`${c.nombre}: ${r.error}`);
+    } else {
+      toast.success(`${c.nombre}: ${r.data.segmento ? ETIQUETA_SEGMENTO[r.data.segmento] : "analizado"}`, {
+        description: "Revísalo y confírmalo.",
+        action: { label: "Revisar", onClick: () => setRevisando(c.id) },
+      });
+    }
+    router.refresh();
+  };
+
+  /** Analiza los no clasificados de a pocos, mientras la pestaña siga abierta. */
+  const analizarTodos = async () => {
+    detener.current = false;
+    const avance = { hechos: 0, errores: 0, total: sinAnalizar };
+    setLote({ ...avance });
+    try {
+      for (let vuelta = 1; !detener.current; vuelta++) {
+        const r = await analizarPendientesAccion();
+        if (!r.ok) {
+          toast.error(r.error);
+          break;
+        }
+        avance.hechos += r.data.analizados + r.data.conError;
+        avance.errores += r.data.conError;
+        setLote({ ...avance });
+        if (r.data.quedan === 0 || r.data.analizados + r.data.conError === 0) break;
+        if (vuelta % VUELTAS_POR_REFRESCO === 0) router.refresh();
+      }
+      if (!detener.current) {
+        toast.success(`Análisis terminado: ${avance.hechos - avance.errores} por revisar`, {
+          description: avance.errores ? `${avance.errores} con error (reintenta uno por uno).` : undefined,
+        });
+      }
+    } finally {
+      setLote(null);
+      router.refresh();
+    }
+  };
 
   const importarOdoo = () =>
     importar(async () => {
@@ -114,7 +190,39 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
             ))}
           </SelectContent>
         </Select>
+        <Select value={segmento} onValueChange={(v) => v && setSegmento(v as FiltroSegmento)}>
+          <SelectTrigger className="w-auto min-w-48" aria-label="Segmento">
+            <SelectValue>
+              {(SEGMENTOS as readonly string[]).includes(segmento)
+                ? ETIQUETA_SEGMENTO[segmento as Segmento]
+                : ETIQUETA_FILTRO_SEGMENTO[segmento as Exclude<FiltroSegmento, Segmento>]}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {(["todos", "por_revisar", "sin_analizar", "error"] as const).map((f) => (
+              <SelectItem key={f} value={f}>
+                {ETIQUETA_FILTRO_SEGMENTO[f]}
+              </SelectItem>
+            ))}
+            {SEGMENTOS.map((s) => (
+              <SelectItem key={s} value={s}>
+                {ETIQUETA_SEGMENTO[s]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <div className="ml-auto flex items-center gap-2">
+          {lote ? (
+            <Button variant="outline" onClick={() => (detener.current = true)}>
+              <Square />
+              Detener ({lote.hechos}/{lote.total})
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={analizarTodos} disabled={sinAnalizar === 0}>
+              <Sparkles />
+              Analizar no clasificados ({sinAnalizar})
+            </Button>
+          )}
           <Button variant="outline" onClick={importarOdoo} disabled={importando}>
             <CloudDownload />
             {importando ? "Importando…" : "Importar desde Odoo"}
@@ -134,6 +242,24 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
         </p>
       )}
 
+      {lote && (
+        <div className="bg-muted/50 flex items-center gap-2 rounded-lg px-3 py-2 text-sm">
+          <Loader2 className="size-4 animate-spin" />
+          Analizando con IA: {lote.hechos} de {lote.total}
+          {lote.errores > 0 && <span className="text-red-700 dark:text-red-400">· {lote.errores} con error</span>}
+          <span className="text-muted-foreground text-xs">— deja esta pestaña abierta; si la cierras, sigue luego con el mismo botón.</span>
+        </div>
+      )}
+      {!lote && porRevisar > 0 && segmento !== "por_revisar" && (
+        <p className="flex items-center gap-1.5 text-xs">
+          <Sparkles className="size-3.5 text-indigo-600" />
+          {porRevisar === 1 ? "1 contacto tiene" : `${porRevisar} contactos tienen`} un segmento sugerido por la IA.
+          <button className="font-medium underline underline-offset-2" onClick={() => setSegmento("por_revisar")}>
+            Revisarlos
+          </button>
+        </p>
+      )}
+
       {contactos.length === 0 ? (
         <Vacio>Aún no hay contactos. Importa los clientes de policarbonato desde Odoo o agrega uno a mano.</Vacio>
       ) : (
@@ -144,11 +270,11 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
                 <TableHead>Nombre</TableHead>
                 <TableHead>Teléfono</TableHead>
                 <TableHead>Tipo</TableHead>
-                <TableHead>Origen</TableHead>
+                <TableHead>Segmento</TableHead>
                 <TableHead className="text-right">Última compra PC</TableHead>
                 <TableHead className="text-right">Unidades</TableHead>
                 <TableHead className="text-center">No contactar</TableHead>
-                <TableHead className="w-10" />
+                <TableHead className="w-20" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -182,8 +308,20 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
                     </TableCell>
                     <TableCell>
                       <BadgeTipo tipo={c.tipo} />
+                      <div className="text-muted-foreground mt-0.5 text-[11px]">
+                        {c.origen === "odoo" ? "Odoo" : "Manual"}
+                        {c.ruc && ` · RUC ${c.ruc}`}
+                      </div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground text-xs">{c.origen === "odoo" ? "Odoo" : "Manual"}</TableCell>
+                    <TableCell>
+                      <button
+                        className="cursor-pointer text-left"
+                        onClick={() => setRevisando(c.id)}
+                        title={c.clasificacionResumen ?? c.clasificacionError ?? "Clasificar a mano"}
+                      >
+                        <BadgeSegmento segmento={c.segmento} estado={c.clasificacionEstado} />
+                      </button>
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {c.ultimaCompraPc ? fechaCompleta(c.ultimaCompraPc) : <span className="text-muted-foreground">—</span>}
                     </TableCell>
@@ -198,9 +336,21 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
                       />
                     </TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="icon" onClick={() => setEditando(c)} aria-label={`Editar ${c.nombre}`}>
-                        <Pencil />
-                      </Button>
+                      <div className="flex justify-end">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => analizarUno(c)}
+                          disabled={!!analizando[c.id] || !!lote}
+                          aria-label={`Analizar ${c.nombre} con IA`}
+                          title="Buscar su web y redes y sugerir el segmento"
+                        >
+                          {analizando[c.id] ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => setEditando(c)} aria-label={`Editar ${c.nombre}`}>
+                          <Pencil />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -217,6 +367,15 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
         </p>
       )}
 
+      {enRevision && (
+        <DialogoClasificacion
+          key={`${enRevision.id}-${enRevision.clasificadoEn}`}
+          contacto={enRevision}
+          analizando={!!analizando[enRevision.id]}
+          alAnalizar={() => analizarUno(enRevision)}
+          alCerrar={() => setRevisando(null)}
+        />
+      )}
       {editando && (
         <DialogoContacto
           key={editando === "nuevo" ? "nuevo" : editando.id}

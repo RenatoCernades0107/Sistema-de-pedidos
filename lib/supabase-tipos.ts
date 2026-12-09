@@ -2700,6 +2700,7 @@ export type Database = {
           id: string
           nombre: string
           plantilla_id: string
+          segmentos: string[]
         }
         Insert: {
           audiencia?: string[]
@@ -2709,6 +2710,7 @@ export type Database = {
           id?: string
           nombre: string
           plantilla_id: string
+          segmentos?: string[]
         }
         Update: {
           audiencia?: string[]
@@ -2718,6 +2720,7 @@ export type Database = {
           id?: string
           nombre?: string
           plantilla_id?: string
+          segmentos?: string[]
         }
         Relationships: [
           {
@@ -2738,45 +2741,87 @@ export type Database = {
       }
       marketing_contactos: {
         Row: {
+          clasificacion_confianza: number | null
+          clasificacion_error: string | null
+          clasificacion_estado: string
+          clasificacion_fuentes: Json
+          clasificacion_resumen: string | null
+          clasificado_en: string | null
+          ciudad: string | null
           created_at: string
+          email: string | null
           empresa: string | null
+          facebook: string | null
           id: string
+          instagram: string | null
           no_contactar: boolean
           nombre: string
           notas: string | null
           odoo_partner_id: number | null
           origen: string
+          ruc: string | null
+          segmento: string | null
+          sitio_web: string | null
           telefono: string | null
+          tiktok: string | null
           tipo: string
           ultima_compra_pc: string | null
           unidades_pc: number | null
           updated_at: string
         }
         Insert: {
+          clasificacion_confianza?: number | null
+          clasificacion_error?: string | null
+          clasificacion_estado?: string
+          clasificacion_fuentes?: Json
+          clasificacion_resumen?: string | null
+          clasificado_en?: string | null
+          ciudad?: string | null
           created_at?: string
+          email?: string | null
           empresa?: string | null
+          facebook?: string | null
           id?: string
+          instagram?: string | null
           no_contactar?: boolean
           nombre: string
           notas?: string | null
           odoo_partner_id?: number | null
           origen?: string
+          ruc?: string | null
+          segmento?: string | null
+          sitio_web?: string | null
           telefono?: string | null
+          tiktok?: string | null
           tipo: string
           ultima_compra_pc?: string | null
           unidades_pc?: number | null
           updated_at?: string
         }
         Update: {
+          clasificacion_confianza?: number | null
+          clasificacion_error?: string | null
+          clasificacion_estado?: string
+          clasificacion_fuentes?: Json
+          clasificacion_resumen?: string | null
+          clasificado_en?: string | null
+          ciudad?: string | null
           created_at?: string
+          email?: string | null
           empresa?: string | null
+          facebook?: string | null
           id?: string
+          instagram?: string | null
           no_contactar?: boolean
           nombre?: string
           notas?: string | null
           odoo_partner_id?: number | null
           origen?: string
+          ruc?: string | null
+          segmento?: string | null
+          sitio_web?: string | null
           telefono?: string | null
+          tiktok?: string | null
           tipo?: string
           ultima_compra_pc?: string | null
           unidades_pc?: number | null
