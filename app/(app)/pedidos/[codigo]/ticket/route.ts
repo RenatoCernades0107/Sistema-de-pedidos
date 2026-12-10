@@ -14,7 +14,8 @@
 import { ROLES } from "@/lib/dominio";
 import { datosEmpresaParaPdf } from "@/lib/empresa-pdf-servidor";
 import { comprobanteDeOdoo } from "@/lib/odoo/facturas-texto";
-import { generarPdfTicket, type TipoTicket } from "@/lib/pdf-ticket";
+import { generarHtmlTicket } from "@/lib/html-ticket";
+import { generarPdfTicket, type DatosTicket, type TipoTicket } from "@/lib/pdf-ticket";
 import { leerLineasDePedido, leerOdooDePedido, pdfTicketDePedido } from "@/lib/pedido-odoo-servidor";
 import { bienvenidaPendiente, perfilActual } from "@/lib/sesion";
 import { momentoEnLima } from "@/lib/fecha";
@@ -96,7 +97,7 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     if (deOdoo) return new Response(deOdoo.pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, deOdoo.pdf) });
   }
 
-  const pdf = await generarPdfTicket({
+  const datos: DatosTicket = {
     tipo,
     numero,
     pedido: pedido.codigo ?? codigo,
@@ -113,7 +114,15 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     total: pedido.monto_total ?? lineas.reduce((s, l) => s + (l.importe ?? 0), 0),
     pagado: pedido.monto_pagado ?? 0,
     empresa,
-  });
+  };
 
+  // `?formato=html`: para imprimir en la térmica como lo hace Odoo (ver `html-ticket`).
+  if (url.searchParams.get("formato") === "html") {
+    return new Response(generarHtmlTicket(datos), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" },
+    });
+  }
+
+  const pdf = await generarPdfTicket(datos);
   return new Response(pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, pdf) });
 }
