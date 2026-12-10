@@ -15,13 +15,16 @@
 
 import { dePlantilla, dbMarketing, urlFirmadaMedia, type FilaPlantilla } from "./plantillas-servidor";
 import { enviarPlantillaKapso } from "./kapso";
-import { desdeRecientes, filtrarElegibles, filtrarPorSegmento, resumenDeEstados, type ConteoAudiencia } from "./campanas";
+import { desdeRecientes, filtrarElegibles, filtrarPorSegmento, type ConteoAudiencia } from "./campanas";
+import { resumenPorContacto } from "./seguimiento";
 import {
   TIPOS_CONTACTO,
   type CampanaMarketing,
   type EnvioMarketing,
   type EstadoCampana,
   type EstadoEnvio,
+  type PasoCampana,
+  type PlantillaMarketing,
   type ResumenCampana,
   type Resultado,
   type Segmento,
@@ -80,11 +83,43 @@ export async function listarCampanas(): Promise<CampanaMarketing[]> {
   return ((data ?? []) as FilaCampana[]).map(deCampana);
 }
 
-async function leerCampana(id: string): Promise<CampanaMarketing | null> {
+export async function leerCampana(id: string): Promise<CampanaMarketing | null> {
   const db = await dbMarketing();
   const { data, error } = await db.from("marketing_campanas").select("*").eq("id", id).maybeSingle();
   if (error) throw new Error(`No se pudo leer la campaña: ${error.message}`);
   return data ? deCampana(data as FilaCampana) : null;
+}
+
+type FilaPaso = { paso: number; plantilla_id: string; dias_espera: number };
+
+/** Los recordatorios de la campaña (paso 2 en adelante), en orden. */
+export async function pasosDeCampana(id: string): Promise<PasoCampana[]> {
+  const db = await dbMarketing();
+  const { data, error } = await db
+    .from("marketing_campana_pasos")
+    .select("paso, plantilla_id, dias_espera")
+    .eq("campana_id", id)
+    .order("paso");
+  if (error) throw new Error(`No se pudieron leer los recordatorios: ${error.message}`);
+  return ((data ?? []) as FilaPaso[]).map((f) => ({ paso: f.paso, plantillaId: f.plantilla_id, diasEspera: f.dias_espera }));
+}
+
+/** La plantilla de cada paso de la campaña (1 = la de la campaña). */
+async function plantillasPorPaso(campana: CampanaMarketing): Promise<Map<number, PlantillaMarketing>> {
+  const pasos = await pasosDeCampana(campana.id);
+  const ids = [...new Set([campana.plantillaId, ...pasos.map((p) => p.plantillaId)])];
+  const db = await dbMarketing();
+  const { data, error } = await db.from("marketing_plantillas").select("*").in("id", ids);
+  if (error) throw new Error(`No se pudieron leer las plantillas: ${error.message}`);
+  const porId = new Map(((data ?? []) as FilaPlantilla[]).map((f) => [f.id, dePlantilla(f)]));
+  const mapa = new Map<number, PlantillaMarketing>();
+  const inicial = porId.get(campana.plantillaId);
+  if (inicial) mapa.set(1, inicial);
+  for (const p of pasos) {
+    const pl = porId.get(p.plantillaId);
+    if (pl) mapa.set(p.paso, pl);
+  }
+  return mapa;
 }
 
 export async function crearCampana({
@@ -208,8 +243,14 @@ export async function lanzarCampana(
     const { elegibles } = await audienciaDe(campana.audiencia, campana.segmentos, id);
     if (elegibles.length) {
       const { error } = await db.from("marketing_envios").upsert(
-        elegibles.map((c) => ({ campana_id: id, contacto_id: c.id, telefono: c.telefono!, estado: "pendiente" })),
-        { onConflict: "campana_id,contacto_id", ignoreDuplicates: true },
+        elegibles.map((c) => ({
+          campana_id: id,
+          contacto_id: c.id,
+          telefono: c.telefono!,
+          paso: 1,
+          estado: "pendiente",
+        })),
+        { onConflict: "campana_id,contacto_id,paso", ignoreDuplicates: true },
       );
       if (error) return { ok: false, error: `No se pudieron preparar los envíos: ${error.message}` };
     }
@@ -226,6 +267,7 @@ export async function lanzarCampana(
 type FilaPendiente = {
   id: string;
   telefono: string;
+  paso: number;
   marketing_contactos: { nombre: string; no_contactar: boolean } | null;
 };
 
@@ -243,25 +285,20 @@ export async function procesarPendientesCampana(
     const db = await dbMarketing();
     const campana = await leerCampana(id);
     if (!campana || campana.estado !== "enviando") return cuenta;
-    const { data: fp, error: ep } = await db
-      .from("marketing_plantillas")
-      .select("*")
-      .eq("id", campana.plantillaId)
-      .single();
-    if (ep || !fp) throw new Error(`No se pudo leer la plantilla: ${ep?.message ?? "no existe"}`);
-    const plantilla = dePlantilla(fp as FilaPlantilla);
-    if (plantilla.estado !== "APPROVED") throw new Error("La plantilla dejó de estar aprobada.");
+    // La plantilla de cada paso: el 1 es la de la campaña; los demás, los recordatorios.
+    const plantillas = await plantillasPorPaso(campana);
 
-    let enlace: { url: string; vence: number } | null = null;
-    const enlaceMedia = async () => {
+    const enlaces = new Map<number, { url: string; vence: number }>();
+    const enlaceMedia = async (paso: number, plantilla: PlantillaMarketing) => {
       if (plantilla.headerTipo === "NONE" || !plantilla.mediaPath) return null;
-      if (!enlace || enlace.vence < Date.now()) {
-        enlace = {
-          url: await urlFirmadaMedia(plantilla.mediaPath, VIDA_ENLACE_S),
-          vence: Date.now() + (VIDA_ENLACE_S - 600) * 1000,
-        };
-      }
-      return enlace.url;
+      const enlace = enlaces.get(paso);
+      if (enlace && enlace.vence >= Date.now()) return enlace.url;
+      const nuevo = {
+        url: await urlFirmadaMedia(plantilla.mediaPath, VIDA_ENLACE_S),
+        vence: Date.now() + (VIDA_ENLACE_S - 600) * 1000,
+      };
+      enlaces.set(paso, nuevo);
+      return nuevo.url;
     };
 
     let procesados = 0;
@@ -269,7 +306,7 @@ export async function procesarPendientesCampana(
       const vencido = new Date(Date.now() - RECLAMO_VENCE_MS).toISOString();
       const { data: filas, error } = await db
         .from("marketing_envios")
-        .select("id, telefono, marketing_contactos(nombre, no_contactar)")
+        .select("id, telefono, paso, marketing_contactos(nombre, no_contactar)")
         .eq("campana_id", id)
         .eq("estado", "pendiente")
         .or(`error.is.null,actualizado_en.lt.${vencido}`)
@@ -292,18 +329,21 @@ export async function procesarPendientesCampana(
         if (!tomado?.length) continue;
         procesados++;
 
-        let cambio: { estado: EstadoEnvio; wamid?: string; error: string | null };
+        const plantilla = plantillas.get(f.paso);
+        let cambio: { estado: EstadoEnvio; wamid?: string; error: string | null; enviado_en?: string };
         if (f.marketing_contactos?.no_contactar) {
           cambio = { estado: "fallo", error: "El contacto pidió no recibir mensajes." };
+        } else if (!plantilla || plantilla.estado !== "APPROVED") {
+          cambio = { estado: "fallo", error: `La plantilla del mensaje ${f.paso} no está aprobada.` };
         } else {
           try {
             const { wamid } = await enviarPlantillaKapso({
               telefono: f.telefono,
               plantilla,
               nombreContacto: f.marketing_contactos?.nombre ?? "",
-              mediaLink: await enlaceMedia(),
+              mediaLink: await enlaceMedia(f.paso, plantilla),
             });
-            cambio = { estado: "enviado", wamid, error: null };
+            cambio = { estado: "enviado", wamid, error: null, enviado_en: new Date().toISOString() };
           } catch (e) {
             cambio = { estado: "fallo", error: mensaje(e).slice(0, 500) };
           }
@@ -340,6 +380,8 @@ type FilaEnvio = {
   campana_id: string;
   contacto_id: string;
   telefono: string;
+  paso: number;
+  enviado_en: string | null;
   wamid: string | null;
   estado: string;
   error: string | null;
@@ -351,7 +393,9 @@ export async function enviosDeCampana(id: string): Promise<EnvioMarketing[]> {
   const db = await dbMarketing();
   const { data, error } = await db
     .from("marketing_envios")
-    .select("id, campana_id, contacto_id, telefono, wamid, estado, error, actualizado_en, marketing_contactos(nombre)")
+    .select(
+      "id, campana_id, contacto_id, telefono, paso, enviado_en, wamid, estado, error, actualizado_en, marketing_contactos(nombre)",
+    )
     .eq("campana_id", id)
     .order("created_at");
   if (error) throw new Error(`No se pudieron leer los envíos: ${error.message}`);
@@ -361,16 +405,21 @@ export async function enviosDeCampana(id: string): Promise<EnvioMarketing[]> {
     contactoId: f.contacto_id,
     contactoNombre: f.marketing_contactos?.nombre ?? "",
     telefono: f.telefono,
+    paso: f.paso,
     wamid: f.wamid,
     estado: f.estado as EstadoEnvio,
     error: f.error === RECLAMO ? null : f.error,
+    enviadoEn: f.enviado_en,
     actualizadoEn: f.actualizado_en,
   }));
 }
 
 export async function resumenCampana(id: string): Promise<ResumenCampana> {
   const db = await dbMarketing();
-  const { data, error } = await db.from("marketing_envios").select("estado").eq("campana_id", id);
+  const { data, error } = await db.from("marketing_envios").select("contacto_id, estado").eq("campana_id", id);
   if (error) throw new Error(`No se pudo leer el resumen: ${error.message}`);
-  return resumenDeEstados(((data ?? []) as { estado: string }[]).map((f) => f.estado));
+  // Con recordatorios un contacto tiene varios envíos: cuenta una vez.
+  return resumenPorContacto(
+    ((data ?? []) as { contacto_id: string; estado: string }[]).map((f) => ({ contactoId: f.contacto_id, estado: f.estado })),
+  );
 }
