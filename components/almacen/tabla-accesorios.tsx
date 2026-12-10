@@ -119,6 +119,12 @@ export function TablaAccesorios({
       if (!r.ok) toast.error("No se cambió la categoría", { description: r.error });
     });
 
+  const publicarEnTienda = (a: AccesorioInventario, publicar: boolean) =>
+    iniciar(async () => {
+      const r = await acciones.publicarAccesorioEnTienda(a.id, publicar);
+      if (!r.ok) toast.error("No se cambió la tienda online", { description: r.error });
+    });
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -184,13 +190,19 @@ export function TablaAccesorios({
                 alVerKardex={alVerKardex}
               >
                 {permisos.gestionarStock && (
-                  <SelectorCategoria
-                    categorias={categorias}
-                    valor={a.categoriaId}
-                    alCambiar={(id) => id && id !== a.categoriaId && moverDeCategoria(a, id)}
-                    etiqueta={`Categoría de ${a.codigo}`}
-                    className="h-10 w-44 max-w-full"
-                  />
+                  <>
+                    <SelectorCategoria
+                      categorias={categorias}
+                      valor={a.categoriaId}
+                      alCambiar={(id) => id && id !== a.categoriaId && moverDeCategoria(a, id)}
+                      etiqueta={`Categoría de ${a.codigo}`}
+                      className="h-10 w-44 max-w-full"
+                    />
+                    <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox checked={a.publicarEnTienda} onCheckedChange={(v) => publicarEnTienda(a, v === true)} />
+                      En tienda online
+                    </label>
+                  </>
                 )}
               </TarjetaInventario>
             ))}
@@ -204,6 +216,11 @@ export function TablaAccesorios({
                   <EncabezadosStock almacenes={almacenesVisibles} conFuera={conFuera} />
                   {permisos.verPrecios && <th className="px-2 py-2 text-right font-medium">Precio</th>}
                   {permisos.gestionarStock && <th className="px-2 py-2 font-medium">Categoría</th>}
+                  {permisos.gestionarStock && (
+                    <th className="px-2 py-2 text-center font-medium" title="Se vende en la tienda online">
+                      En tienda online
+                    </th>
+                  )}
                   {permisos.editarPrecios && <th className="w-10" />}
                 </tr>
               </thead>
@@ -229,6 +246,15 @@ export function TablaAccesorios({
                           alCambiar={(id) => id && id !== a.categoriaId && moverDeCategoria(a, id)}
                           etiqueta={`Categoría de ${a.codigo}`}
                           className="h-8 w-44"
+                        />
+                      </td>
+                    )}
+                    {permisos.gestionarStock && (
+                      <td className="px-2 py-1.5 text-center">
+                        <Checkbox
+                          aria-label={`Vender ${a.codigo} en la tienda online`}
+                          checked={a.publicarEnTienda}
+                          onCheckedChange={(v) => publicarEnTienda(a, v === true)}
                         />
                       </td>
                     )}

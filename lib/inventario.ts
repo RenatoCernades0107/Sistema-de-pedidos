@@ -51,6 +51,8 @@ export interface AccesorioInventario extends ProductoInventario {
   categoriaId: string;
   categoria: string;
   activo: boolean;
+  /** Se vende en la tienda online. */
+  publicarEnTienda: boolean;
 }
 
 export interface CategoriaAccesorio {

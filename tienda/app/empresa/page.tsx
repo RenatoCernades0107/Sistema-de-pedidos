@@ -7,7 +7,7 @@ import { RUTA_A_MEDIDA } from "@/lib/config/rutas";
 export const metadata: Metadata = { title: "Nosotros" };
 
 const VALORES = [
-  { i: Layers3, t: "Materiales", d: "Planchas de acrílico, policarbonato, PETG y otros materiales en distintos formatos." },
+  { i: Layers3, t: "Materiales", d: "Planchas enteras en distintos espesores, colores y formatos." },
   { i: Ruler, t: "Precisión", d: "Fabricación a medida y corte láser para piezas exactas." },
   { i: Cpu, t: "Tecnología", d: "Diseño paramétrico: del configurador al plano de fabricación." },
   { i: Truck, t: "Servicio", d: "Atención a empresas y particulares, con envío o recojo." },
@@ -20,7 +20,7 @@ export default function Pagina() {
       <section className="contenedor pt-6">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Plexiacril</h1>
         <p className="mt-3 max-w-3xl text-lg text-muted-foreground">
-          Comercializamos planchas de acrílico, policarbonato, PETG y otros materiales, y fabricamos productos terminados personalizados y piezas con corte láser.
+          Comercializamos planchas y accesorios, y fabricamos productos terminados personalizados y piezas con corte láser.
         </p>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Texto institucional de demostración: se reemplazará por el contenido oficial de la empresa.</p>
         <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

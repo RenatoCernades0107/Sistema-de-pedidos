@@ -184,12 +184,13 @@ interface FilaAccesorioTienda {
   categorias_accesorio: { nombre: string; orden: number } | null;
 }
 
-/** Los accesorios activos del Almacén (`/almacen`), en el orden de sus categorías. */
+/** Los accesorios activos del Almacén (`/almacen`) marcados «En tienda online», en el orden de sus categorías. */
 export async function accesoriosActivos(): Promise<AccesorioDeTienda[]> {
   const { data, error } = await servicio()
     .from("accesorios")
     .select("id, codigo_odoo, activo, categorias_accesorio ( nombre, orden )")
     .eq("activo", true)
+    .eq("publicar_en_tienda", true)
     .order("codigo_odoo");
   if (error) throw new Error(`No se pudieron leer los accesorios: ${error.message}`);
   return ((data ?? []) as unknown as FilaAccesorioTienda[])
@@ -199,8 +200,8 @@ export async function accesoriosActivos(): Promise<AccesorioDeTienda[]> {
 }
 
 /**
- * Los accesorios que vende la tienda: los activos del Almacén con precio de
- * venta en Odoo, y si hay stock libre entre la tienda y el taller.
+ * Los accesorios que vende la tienda: los activos del Almacén marcados «En
+ * tienda online» y con precio de venta en Odoo, y si hay stock libre entre la tienda y el taller.
  */
 export async function accesoriosPublicos(): Promise<AccesorioPublico[]> {
   const accesorios = await accesoriosActivos();
