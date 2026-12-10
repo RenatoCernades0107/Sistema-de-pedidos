@@ -45,7 +45,7 @@ export const llevaGuia = (p: Pedido) =>
 
 /**
  * La guía de remisión electrónica del pedido: su número, cómo la ve SUNAT y su
- * PDF para imprimir. Administración y Logística la emiten desde aquí; antes se
+ * PDF para imprimir. Administración, Logística y Ventas la emiten desde aquí; antes se
  * hacía en Odoo, en la entrega (pestaña «Personalización Peruana») y luego en
  * SUNAT → Guías electrónicas.
  */
@@ -53,7 +53,7 @@ export function PanelGuia({ pedido: p, guia }: { pedido: Pedido; guia: GuiaGuard
   const { permisos } = useStore();
   const [actualizando, iniciar] = useTransition();
   const estado = guia?.estado ?? "sin_guia";
-  const puedeEmitir = permisos.editarEnvio && estado !== "aceptada";
+  const puedeEmitir = permisos.emitirGuias && estado !== "aceptada";
 
   const actualizar = () =>
     iniciar(async () => {
@@ -67,7 +67,7 @@ export function PanelGuia({ pedido: p, guia }: { pedido: Pedido; guia: GuiaGuard
       <header className="flex min-h-10 items-center gap-2 border-b py-1 pr-2 pl-4">
         <h2 className="text-sm font-medium">Guía de remisión</h2>
         <div className="ml-auto flex items-center gap-1">
-          {guia?.numero && permisos.editarEnvio && estado !== "aceptada" && (
+          {guia?.numero && permisos.emitirGuias && estado !== "aceptada" && (
             <Button variant="ghost" size="icon-sm" onClick={actualizar} disabled={actualizando} aria-label="Consultar estado en SUNAT" title="Consultar estado en SUNAT">
               <RefreshCw className={cn("size-3.5", actualizando && "animate-spin")} />
             </Button>
@@ -99,8 +99,8 @@ export function PanelGuia({ pedido: p, guia }: { pedido: Pedido; guia: GuiaGuard
             </Button>
           </div>
         )}
-        {!guia && !permisos.editarEnvio && (
-          <p className="text-muted-foreground text-xs">Administración o Logística la emiten desde aquí.</p>
+        {!guia && !permisos.emitirGuias && (
+          <p className="text-muted-foreground text-xs">Administración, Logística o Ventas la emiten desde aquí.</p>
         )}
       </div>
     </section>
