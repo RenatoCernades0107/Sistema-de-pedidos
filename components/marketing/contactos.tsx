@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CloudDownload, Loader2, Pencil, Plus, Search, Sparkles, Square, TriangleAlert } from "lucide-react";
+import { CloudDownload, Download, Loader2, Mail, Pencil, Plus, Search, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   analizarContactoAccion,
@@ -20,6 +20,19 @@ import {
   type Segmento,
   type TipoContacto,
 } from "@/lib/marketing/tipos";
+import {
+  csvDeCorreos,
+  ETIQUETA_FILTRO_CANAL,
+  ETIQUETA_FILTRO_PERSONERIA,
+  FILTROS_INICIALES,
+  filtrarContactos,
+  filtrosActivos,
+  type FiltroCanal,
+  type FiltroPersoneria,
+  type FiltroSegmento,
+  type FiltrosContacto,
+  type FiltroTipo,
+} from "@/lib/marketing/contactos";
 import { fechaCompleta, numero } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,9 +46,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { BadgeSegmento, BadgeTipo, telefonoTexto, Vacio } from "./comun";
 import { DialogoClasificacion } from "./clasificacion";
 
-type FiltroTipo = TipoContacto | "todos";
-type FiltroSegmento = Segmento | "todos" | "por_revisar" | "sin_analizar" | "error";
-
 const ETIQUETA_FILTRO_SEGMENTO: Record<Exclude<FiltroSegmento, Segmento>, string> = {
   todos: "Todos los segmentos",
   por_revisar: "Por revisar (sugeridos)",
@@ -46,39 +56,46 @@ const ETIQUETA_FILTRO_SEGMENTO: Record<Exclude<FiltroSegmento, Segmento>, string
 /** Cuántos contactos se analizan por vuelta antes de refrescar la vista. */
 const VUELTAS_POR_REFRESCO = 3;
 
-const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+/** Descarga un texto como archivo (CSV con BOM para que Excel lea bien las tildes). */
+function descargar(nombre: string, contenido: string) {
+  const url = URL.createObjectURL(new Blob(["\uFEFF", contenido], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
   const router = useRouter();
-  const [tipo, setTipo] = useState<FiltroTipo>("todos");
-  const [segmento, setSegmento] = useState<FiltroSegmento>("todos");
+  const [filtros, setFiltros] = useState<FiltrosContacto>(FILTROS_INICIALES);
+  const { tipo, segmento, canal, personeria, busqueda, soloContactables } = filtros;
+  const filtrar = <K extends keyof FiltrosContacto>(k: K, v: FiltrosContacto[K]) =>
+    setFiltros((f) => ({ ...f, [k]: v }));
+  const setSegmento = (v: FiltroSegmento) => filtrar("segmento", v);
   const [revisando, setRevisando] = useState<string | null>(null);
   const [analizando, setAnalizando] = useState<Record<string, boolean>>({});
   const [lote, setLote] = useState<{ hechos: number; errores: number; total: number } | null>(null);
   const detener = useRef(false);
-  const [busqueda, setBusqueda] = useState("");
   const [editando, setEditando] = useState<ContactoMarketing | "nuevo" | null>(null);
   const [importando, importar] = useTransition();
   const [, cambiar] = useTransition();
   // Cambios optimistas del "no contactar" mientras vuelve la página.
   const [noContactar, setNoContactar] = useState<Record<string, boolean>>({});
 
-  const filtrados = useMemo(() => {
-    const q = sinTildes(busqueda.trim());
-    const qDigitos = busqueda.replace(/\D/g, "");
-    return contactos.filter((c) => {
-      if (tipo !== "todos" && c.tipo !== tipo) return false;
-      if (segmento === "por_revisar" && c.clasificacionEstado !== "sugerido") return false;
-      if (segmento === "sin_analizar" && c.clasificacionEstado !== "sin_analizar") return false;
-      if (segmento === "error" && c.clasificacionEstado !== "error") return false;
-      if ((SEGMENTOS as readonly string[]).includes(segmento) && c.segmento !== segmento) return false;
-      if (!q) return true;
-      return (
-        sinTildes(`${c.nombre} ${c.empresa ?? ""} ${c.notas ?? ""}`).includes(q) ||
-        (qDigitos.length >= 3 && (c.telefono ?? "").includes(qDigitos))
-      );
+  const filtrados = useMemo(() => filtrarContactos(contactos, filtros), [contactos, filtros]);
+  const activos = filtrosActivos(filtros);
+  const correosExportables = new Set(filtrados.filter((c) => c.email && !c.noContactar).map((c) => c.email)).size;
+
+  const exportarCorreos = () => {
+    descargar(
+      `correos-marketing-${new Date().toISOString().slice(0, 10)}.csv`,
+      csvDeCorreos(filtrados, (s) => ETIQUETA_SEGMENTO[s]),
+    );
+    toast.success(`${correosExportables} correos exportados`, {
+      description: "Súbelos a tu herramienta de correo (Mailchimp, Brevo…). No van los marcados «no contactar».",
     });
-  }, [contactos, tipo, segmento, busqueda]);
+  };
 
   const sinTelefono = contactos.filter((c) => !c.telefono).length;
   const sinAnalizar = contactos.filter((c) => c.clasificacionEstado === "sin_analizar").length;
@@ -136,9 +153,9 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
         toast.error(r.error);
         return;
       }
-      const { encontrados, conTelefono, nuevos, actualizados } = r.data;
+      const { encontrados, conTelefono, conCorreo, nuevos, actualizados } = r.data;
       toast.success(`Odoo: ${encontrados} clientes de policarbonato`, {
-        description: `${nuevos} nuevos · ${actualizados} actualizados · ${conTelefono} con teléfono`,
+        description: `${nuevos} nuevos · ${actualizados} actualizados · ${conTelefono} con teléfono · ${conCorreo} con correo`,
       });
       router.refresh();
     });
@@ -151,6 +168,7 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
         nombre: c.nombre,
         empresa: c.empresa,
         telefono: c.telefono,
+        email: c.email,
         tipo: c.tipo,
         notas: c.notas,
         noContactar: valor,
@@ -171,13 +189,37 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
           <Input
             value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar nombre, empresa o teléfono"
+            onChange={(e) => filtrar("busqueda", e.target.value)}
+            placeholder="Buscar nombre, empresa, teléfono, correo o RUC"
             className="pl-8"
             aria-label="Buscar contacto"
           />
         </div>
-        <Select value={tipo} onValueChange={(v) => v && setTipo(v as FiltroTipo)}>
+        <div className="ml-auto flex items-center gap-2">
+          {lote ? (
+            <Button variant="outline" onClick={() => (detener.current = true)}>
+              <Square />
+              Detener ({lote.hechos}/{lote.total})
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={analizarTodos} disabled={sinAnalizar === 0}>
+              <Sparkles />
+              Analizar no clasificados ({sinAnalizar})
+            </Button>
+          )}
+          <Button variant="outline" onClick={importarOdoo} disabled={importando}>
+            <CloudDownload />
+            {importando ? "Importando…" : "Importar desde Odoo"}
+          </Button>
+          <Button onClick={() => setEditando("nuevo")}>
+            <Plus />
+            Agregar contacto
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={tipo} onValueChange={(v) => v && filtrar("tipo", v as FiltroTipo)}>
           <SelectTrigger className="w-auto min-w-44" aria-label="Tipo de contacto">
             <SelectValue>{tipo === "todos" ? "Todos los tipos" : ETIQUETA_TIPO_CONTACTO[tipo]}</SelectValue>
           </SelectTrigger>
@@ -211,27 +253,51 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
             ))}
           </SelectContent>
         </Select>
-        <div className="ml-auto flex items-center gap-2">
-          {lote ? (
-            <Button variant="outline" onClick={() => (detener.current = true)}>
-              <Square />
-              Detener ({lote.hechos}/{lote.total})
-            </Button>
-          ) : (
-            <Button variant="outline" onClick={analizarTodos} disabled={sinAnalizar === 0}>
-              <Sparkles />
-              Analizar no clasificados ({sinAnalizar})
-            </Button>
-          )}
-          <Button variant="outline" onClick={importarOdoo} disabled={importando}>
-            <CloudDownload />
-            {importando ? "Importando…" : "Importar desde Odoo"}
+        <Select value={personeria} onValueChange={(v) => v && filtrar("personeria", v as FiltroPersoneria)}>
+          <SelectTrigger className="w-auto min-w-44" aria-label="Negocio o persona">
+            <SelectValue>{ETIQUETA_FILTRO_PERSONERIA[personeria]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(ETIQUETA_FILTRO_PERSONERIA) as FiltroPersoneria[]).map((p) => (
+              <SelectItem key={p} value={p}>
+                {ETIQUETA_FILTRO_PERSONERIA[p]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={canal} onValueChange={(v) => v && filtrar("canal", v as FiltroCanal)}>
+          <SelectTrigger className="w-auto min-w-48" aria-label="Teléfono y correo">
+            <SelectValue>{ETIQUETA_FILTRO_CANAL[canal]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(ETIQUETA_FILTRO_CANAL) as FiltroCanal[]).map((f) => (
+              <SelectItem key={f} value={f}>
+                {ETIQUETA_FILTRO_CANAL[f]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <label className="flex items-center gap-1.5 text-sm">
+          <Checkbox checked={soloContactables} onCheckedChange={(v) => filtrar("soloContactables", v === true)} />
+          Ocultar «no contactar»
+        </label>
+        {activos > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setFiltros((f) => ({ ...FILTROS_INICIALES, busqueda: f.busqueda }))}>
+            <X />
+            Quitar filtros ({activos})
           </Button>
-          <Button onClick={() => setEditando("nuevo")}>
-            <Plus />
-            Agregar contacto
-          </Button>
-        </div>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          onClick={exportarCorreos}
+          disabled={correosExportables === 0}
+          title="Descarga en CSV los correos de los contactos filtrados, para una campaña por correo"
+        >
+          <Download />
+          Exportar correos ({correosExportables})
+        </Button>
       </div>
 
       {sinTelefono > 0 && (
@@ -268,7 +334,7 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Nombre</TableHead>
-                <TableHead>Teléfono</TableHead>
+                <TableHead>Teléfono / correo</TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Segmento</TableHead>
                 <TableHead className="text-right">Última compra PC</TableHead>
@@ -296,7 +362,7 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
                       <div className="truncate font-medium">{c.nombre}</div>
                       {c.empresa && <div className="text-muted-foreground truncate text-xs">{c.empresa}</div>}
                     </TableCell>
-                    <TableCell className="tabular-nums">
+                    <TableCell className="max-w-56 tabular-nums">
                       {c.telefono ? (
                         telefonoTexto(c.telefono)
                       ) : (
@@ -304,6 +370,12 @@ export function Contactos({ contactos }: { contactos: ContactoMarketing[] }) {
                           <TriangleAlert className="size-3.5" />
                           Falta teléfono
                         </span>
+                      )}
+                      {c.email && (
+                        <div className="text-muted-foreground flex items-center gap-1 text-xs" title={c.email}>
+                          <Mail className="size-3 shrink-0" />
+                          <span className="truncate">{c.email}</span>
+                        </div>
                       )}
                     </TableCell>
                     <TableCell>
@@ -394,6 +466,7 @@ function DialogoContacto({ contacto, alCerrar }: { contacto: ContactoMarketing |
     nombre: contacto?.nombre ?? "",
     empresa: contacto?.empresa ?? "",
     telefono: contacto?.telefono ? telefonoTexto(contacto.telefono) : "",
+    email: contacto?.email ?? "",
     tipo: contacto?.tipo ?? ("recicladora" as TipoContacto),
     notas: contacto?.notas ?? "",
   });
@@ -406,6 +479,7 @@ function DialogoContacto({ contacto, alCerrar }: { contacto: ContactoMarketing |
         nombre: datos.nombre,
         empresa: datos.empresa || null,
         telefono: datos.telefono || null,
+        email: datos.email || null,
         tipo: datos.tipo,
         notas: datos.notas || null,
         noContactar: contacto?.noContactar ?? false,
@@ -465,6 +539,14 @@ function DialogoContacto({ contacto, alCerrar }: { contacto: ContactoMarketing |
               </Select>
             </Campo>
           </div>
+          <Campo label="Correo">
+            <Input
+              type="email"
+              value={datos.email}
+              onChange={(e) => cambiar("email", e.target.value)}
+              placeholder="ventas@empresa.pe"
+            />
+          </Campo>
           <Campo label="Notas">
             <Textarea rows={3} value={datos.notas} onChange={(e) => cambiar("notas", e.target.value)} />
           </Campo>

@@ -4,6 +4,7 @@
  */
 
 import { telefonoWhatsApp } from "../compartir";
+import { normalizarCorreo } from "../marketing/contactos";
 import type { ClienteOdooPc } from "../marketing/tipos";
 import { camposExistentes, ejecutar, idDe, nombreDe, texto } from "./rpc";
 
@@ -45,7 +46,7 @@ export function rucDe(vat: string | null | undefined): string | null {
 }
 
 /** El primer valor no vacío entre la empresa y el contacto. */
-const primero = <K extends "documento" | "email" | "web" | "ciudad">(
+const primero = <K extends "documento" | "web" | "ciudad">(
   clave: K,
   ...ps: (PartnerPc | undefined)[]
 ): string | null => {
@@ -124,7 +125,7 @@ export function agruparLineasPorPartner(lineas: LineaVentaPc[], partners: Map<nu
       empresa: nombreEmpresa,
       telefono,
       ruc,
-      email: primero("email", principal, empresa),
+      email: normalizarCorreo(principal?.email) ?? normalizarCorreo(empresa?.email),
       sitioWeb: primero("web", empresa, principal),
       ciudad: primero("ciudad", empresa, principal),
       ultimaCompra: g.ultimaCompra,

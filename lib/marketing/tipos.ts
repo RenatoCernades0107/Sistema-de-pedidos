@@ -135,6 +135,7 @@ export type ClienteOdooPc = {
 export type ResumenImportacion = {
   encontrados: number;
   conTelefono: number;
+  conCorreo: number;
   nuevos: number;
   actualizados: number;
 };
@@ -144,6 +145,7 @@ export type EntradaContactoManual = {
   nombre: string;
   empresa?: string | null;
   telefono?: string | null;
+  email?: string | null;
   tipo: TipoContacto;
   notas?: string | null;
   noContactar?: boolean;
