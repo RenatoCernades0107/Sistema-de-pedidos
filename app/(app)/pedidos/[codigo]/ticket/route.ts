@@ -22,7 +22,7 @@ import { clienteServidor } from "@/lib/supabase-servidor";
 
 /**
  * El pedido, de la vista que le toca al rol: `pedidos` no se lee directo. La de
- * ventas no trae montos ni número de comprobante; ahí el total sale de las líneas.
+ * ventas también trae los montos; si no hay ninguna, el total sale de las líneas.
  */
 async function leerPedido(codigo: string) {
   const supabase = await clienteServidor();
@@ -34,10 +34,10 @@ async function leerPedido(codigo: string) {
   if (a) return a;
   const { data: v } = await supabase
     .from("pedidos_ventas")
-    .select("codigo, nombre_cliente, fecha_creacion, orden_compra, tipo_documento_venta")
+    .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra, tipo_documento_venta")
     .eq("codigo", codigo)
     .maybeSingle();
-  return v && { ...v, monto_total: null, monto_pagado: null, numero_comprobante: null };
+  return v;
 }
 
 const texto = { "Content-Type": "text/plain; charset=utf-8" };
