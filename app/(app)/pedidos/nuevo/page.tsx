@@ -55,6 +55,7 @@ export default async function Page({ searchParams }: PageProps<"/pedidos/nuevo">
       lineas: c.lineas,
       total: c.montoTotal ?? sumaLineas(c.lineas),
       totalEnOdoo: c.montoTotal !== null,
+      plazoCredito: c.formaPago === "credito" ? c.plazoCreditoDias : null,
     };
   }
 

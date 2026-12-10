@@ -92,6 +92,11 @@ export async function crearPedidoDeVenta(datos: {
    * la compañía, que es el almacén anterior a los de la app.
    */
   warehouseId?: number | null;
+  /**
+   * El plazo de pago (`account.payment.term`). `false` lo deja vacío; sin él,
+   * Odoo pone el del cliente.
+   */
+  plazoPagoId?: number | false;
 }): Promise<ResumenVenta & { yaExistia: boolean }> {
   const origen = origenDe(datos.cotizacionId);
 
@@ -109,6 +114,7 @@ export async function crearPedidoDeVenta(datos: {
       origin: origen,
       order_line: lineasDeVenta(datos.lineas),
       ...(conAlmacen ? { warehouse_id: datos.warehouseId } : {}),
+      ...(datos.plazoPagoId !== undefined ? { payment_term_id: datos.plazoPagoId } : {}),
     },
   ]);
 
@@ -127,7 +133,7 @@ export async function crearPedidoDeVenta(datos: {
  */
 export async function actualizarPedidoDeVenta(
   orderId: number,
-  datos: { clienteId: number; lineas: LineaParaOdoo[]; warehouseId?: number | null },
+  datos: { clienteId: number; lineas: LineaParaOdoo[]; warehouseId?: number | null; plazoPagoId?: number | false },
 ): Promise<ResumenVenta> {
   const filas = await ejecutar<Fila[]>(MODELO, "read", [[orderId]], { fields: ["state"] });
   if (!filas[0]) throw new ErrorOdoo("La cotización ya no existe en Odoo.");
@@ -143,6 +149,7 @@ export async function actualizarPedidoDeVenta(
       partner_id: datos.clienteId,
       order_line: [[5, 0, 0], ...lineasDeVenta(datos.lineas)],
       ...(conAlmacen ? { warehouse_id: datos.warehouseId } : {}),
+      ...(datos.plazoPagoId !== undefined ? { payment_term_id: datos.plazoPagoId } : {}),
     },
   ]);
 

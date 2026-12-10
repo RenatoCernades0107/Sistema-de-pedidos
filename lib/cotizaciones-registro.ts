@@ -10,7 +10,7 @@
 import { prepararCorte } from "./cortes-servidor";
 import { prepararTerminado } from "./terminados-servidor";
 import { mensajeDeError } from "./errores";
-import type { EdicionCotizacion, NuevaCotizacion } from "./esquemas";
+import { formaPagoDe, type EdicionCotizacion, type NuevaCotizacion } from "./esquemas";
 import { productosPorId } from "./odoo/catalogos";
 import { contactosDeEmpresa, leerCliente } from "./odoo/clientes";
 import { ErrorOdoo } from "./odoo/rpc";
@@ -132,6 +132,8 @@ const datosDeCliente = (cliente: ClienteOdoo, contacto: ContactoOdoo | null) => 
 });
 
 export async function registrarCotizacion(v: NuevaCotizacion): Promise<CotizacionRegistrada> {
+  const pago = formaPagoDe(v);
+  if (!pago) return { ok: false, error: "Elige el plazo del crédito." };
   const p = await prepararCotizacion(v);
   if (!p.ok) return p;
 
@@ -144,6 +146,12 @@ export async function registrarCotizacion(v: NuevaCotizacion): Promise<Cotizacio
   });
   if (error || !id) return { ok: false, error: mensajeDeError(error) };
 
+  // Al contado es lo que pone la base: solo se escribe si es al crédito.
+  if (pago.forma_pago === "credito") {
+    const { error: errorPago } = await supabase.from("cotizaciones").update(pago).eq("id", id);
+    if (errorPago) return { ok: false, error: `Se guardó la cotización, pero no la forma de pago: ${mensajeDeError(errorPago)}` };
+  }
+
   return { ok: true, id, cliente: p.cliente };
 }
 
@@ -155,10 +163,16 @@ export async function guardarEdicionCotizacion(
   id: string,
   v: EdicionCotizacion,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const pago = formaPagoDe(v);
+  if (!pago) return { ok: false, error: "Elige el plazo del crédito." };
   const p = await prepararCotizacion(v);
   if (!p.ok) return p;
 
   const supabase = await clienteServidor();
+  // Primero la forma de pago: si la base no deja editarla, no se toca nada más.
+  const { error: errorPago } = await supabase.from("cotizaciones").update(pago).eq("id", id);
+  if (errorPago) return { ok: false, error: mensajeDeError(errorPago) };
+
   const { error } = await supabase.rpc("actualizar_cotizacion", {
     p_id: id,
     p_canal: v.canal,

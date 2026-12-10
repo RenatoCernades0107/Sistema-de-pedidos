@@ -11,6 +11,8 @@ import { cache } from "react";
 import { tipoDeDespacho, type Almacen } from "./almacenes";
 import { almacenPorTipo, cargarAlmacenes, odooDeAlmacen } from "./almacenes-servidor";
 import { clienteServidor } from "./supabase-servidor";
+import { PLAZOS, type PlazoCredito } from "./dominio";
+import { plazoDePago } from "./odoo/facturas";
 import { urlMiniatura } from "./cad/miniatura-url";
 import { mensajeDeError } from "./errores";
 import {
@@ -60,7 +62,8 @@ const COLUMNAS = `
   id, canal, odoo_partner_id, cliente_nombre, cliente_documento, cliente_telefono,
   odoo_contacto_id, contacto_nombre,
   odoo_order_id, odoo_order_name, sincronizacion, error_sincronizacion,
-  monto_sin_impuestos, monto_impuestos, monto_total, notas, chat_agente_id, creado_en,
+  monto_sin_impuestos, monto_impuestos, monto_total, notas, forma_pago, plazo_credito_dias,
+  chat_agente_id, creado_en,
   confirmada_en_odoo, error_confirmacion, token_publico, almacen_despacho_id,
   estado, enviada_en, version, reemplaza_a, error_edicion,
   creador:usuarios!cotizaciones_creado_por_fkey ( nombre ),
@@ -88,6 +91,9 @@ export interface Fila {
   monto_impuestos: number | null;
   monto_total: number | null;
   notas: string | null;
+  /** La foto pública de antes de la forma de pago no los trae: al contado. */
+  forma_pago?: string | null;
+  plazo_credito_dias?: number | null;
   chat_agente_id: string | null;
   creado_en: string;
   confirmada_en_odoo: boolean;
@@ -157,6 +163,11 @@ export function deFila(f: Fila): Cotizacion {
     montoImpuestos: num(f.monto_impuestos),
     montoTotal: num(f.monto_total),
     notas: f.notas,
+    formaPago: f.forma_pago === "credito" ? "credito" : "contado",
+    plazoCreditoDias:
+      f.forma_pago === "credito" && PLAZOS.includes(Number(f.plazo_credito_dias) as PlazoCredito)
+        ? (Number(f.plazo_credito_dias) as PlazoCredito)
+        : null,
     chatAgenteId: f.chat_agente_id,
     creadoPor: creador?.nombre ?? null,
     creadoEn: f.creado_en,
@@ -434,6 +445,27 @@ export async function almacenDeDespacho(
   return almacenPorTipo(tipoDeDespacho(c.lineas));
 }
 
+/**
+ * El plazo de pago de Odoo para la forma de pago de la cotización. Al crédito,
+ * el de esos días; al contado, el inmediato (0 días). `undefined` si Odoo no
+ * tiene uno así: la venta se queda con el que tenga, y la forma de pago sale
+ * igual en el PDF.
+ */
+async function plazoDeOdoo(
+  c: Pick<Cotizacion, "formaPago" | "plazoCreditoDias">,
+): Promise<number | false | undefined> {
+  const dias = c.formaPago === "credito" ? (c.plazoCreditoDias ?? 0) : 0;
+  try {
+    const id = await plazoDePago(dias);
+    if (id) return id;
+    // Al contado sin «Pago inmediato» en Odoo: sin plazo, que es pagar ya.
+    return c.formaPago === "credito" ? undefined : false;
+  } catch (e) {
+    console.error("[cotizaciones] plazo de pago", e);
+    return undefined;
+  }
+}
+
 export type ResultadoSincronizacion =
   | { ok: true; orderName: string }
   | { ok: false; error: string };
@@ -462,6 +494,7 @@ export async function sincronizarConOdoo(id: string): Promise<ResultadoSincroniz
   try {
     const despacho = await almacenDeDespacho(c, { porStock: true });
     const warehouseId = (await odooDeAlmacen(despacho)).warehouseId;
+    const plazoPagoId = await plazoDeOdoo(c);
     // Si el producto Pieza que la app recordaba ya no está en Odoo, se vuelve a crear.
     const venta = await alDia(async () => {
       const piezas = await productosPieza(c.lineas);
@@ -470,6 +503,7 @@ export async function sincronizarConOdoo(id: string): Promise<ResultadoSincroniz
         clienteId: c.cliente.id,
         lineas: c.lineas.flatMap((l) => lineasParaOdoo(l, piezas.get(l.posicion))),
         warehouseId,
+        plazoPagoId,
       });
     });
 
@@ -530,12 +564,14 @@ export async function sincronizarCambiosConOdoo(id: string): Promise<ResultadoSi
     const despacho = await almacenDeDespacho(c, { porStock: true });
     const warehouseId = (await odooDeAlmacen(despacho)).warehouseId;
     const orderId = c.odooOrderId;
+    const plazoPagoId = await plazoDeOdoo(c);
     const venta = await alDia(async () => {
       const piezas = await productosPieza(c.lineas);
       return actualizarPedidoDeVenta(orderId, {
         clienteId: c.cliente.id,
         lineas: c.lineas.flatMap((l) => lineasParaOdoo(l, piezas.get(l.posicion))),
         warehouseId,
+        plazoPagoId,
       });
     });
 

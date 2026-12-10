@@ -95,6 +95,8 @@ export interface DesdeCotizacion {
   total: number;
   /** Si el total ya es el de Odoo, con impuestos. */
   totalEnOdoo: boolean;
+  /** Si se cotizó al crédito, a cuántos días: el pedido arranca así. */
+  plazoCredito?: PlazoCredito | null;
 }
 
 /** Los campos que pueden fallar, en el orden en que aparecen en pantalla. */
@@ -255,7 +257,10 @@ export function NuevoPedidoForm({
       tipoDocumento: "DNI",
       fletePagado: false,
       fechaPrometida: "",
-      tipoPago: "a_cuenta",
+      // Lo cotizado al crédito sigue al crédito, con el mismo plazo.
+      ...(desdeCotizacion?.plazoCredito
+        ? { tipoPago: "credito" as const, plazoCredito: desdeCotizacion.plazoCredito }
+        : { tipoPago: "a_cuenta" as const }),
       metodoPago: "efectivo",
       notasEntrega: "",
       ordenCompra: "",
