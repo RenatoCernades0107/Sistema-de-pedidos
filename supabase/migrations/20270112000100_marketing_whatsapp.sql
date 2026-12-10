@@ -53,7 +53,7 @@ comment on table public.marketing_contactos is
 create table public.marketing_plantillas (
   id                uuid primary key default gen_random_uuid(),
   -- Nombre en Meta: minúsculas, números y guion bajo.
-  nombre            text not null unique check (nombre ~ '^[a-z0-9_]{1,512}$'),
+  nombre            text not null unique check (nombre ~ '^[a-z0-9_]+$' and char_length(nombre) <= 512),
   idioma            text not null default 'es',
   cuerpo            text not null,
   pie               text,
