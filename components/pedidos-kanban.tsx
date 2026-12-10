@@ -285,7 +285,7 @@ export function PedidosKanban({
                 </p>
               ) : (
                 columna.map((p, i) => {
-                  const validas = transicionesValidas(p);
+                  const validas = permisos.moverEstado(p) ? transicionesValidas(p) : [];
                   const movible = validas.length > 0 && !pendiente;
                   const arrastrandoEste = conPedido?.pedido.codigo === p.codigo;
                   const urgencia = urgenciaDe(p);
