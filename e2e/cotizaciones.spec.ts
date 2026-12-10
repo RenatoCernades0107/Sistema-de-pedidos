@@ -573,7 +573,11 @@ test("la lista filtra, y el formulario sugiere lo usado", async ({ page }) => {
   await expect(page.getByText("Cotizados hace poco")).toBeVisible();
   await expect(page.getByRole("option", { name: /E2E Ñuñez Talleres EIRL/ })).toBeVisible();
 
+  // El de productos no se abre con solo recibir el foco (la pantalla se lo
+  // devuelve tras cada acción): se abre al hacer clic en él.
   await page.getByLabel("Buscar producto").focus();
+  await expect(page.getByText("Los más cotizados")).toHaveCount(0);
+  await page.getByLabel("Buscar producto").click();
   await expect(page.getByText("Los más cotizados")).toBeVisible();
   await expect(page.getByRole("option", { name: /ACRILICO F8 CRISTAL 3MM/ })).toBeVisible();
 });

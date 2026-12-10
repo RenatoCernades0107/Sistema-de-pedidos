@@ -37,6 +37,7 @@ import {
   motivoNoEnviable,
   referenciaDe,
   sumaLineas,
+  textoFormaPago,
   type Cotizacion,
 } from "@/lib/cotizaciones";
 import { momentoEnLima } from "@/lib/fecha";
@@ -610,6 +611,10 @@ export function DetalleCotizacion({
               <Fila etiqueta="Total referencial" valor={suma} fuerte />
             )}
           </dl>
+          <p className="flex items-center justify-between gap-4 border-t px-4 py-2.5 text-sm" data-testid="forma-pago">
+            <span className="text-muted-foreground">Forma de pago</span>
+            <span className="font-medium">{textoFormaPago(c)}</span>
+          </p>
         </section>
 
         {c.notas && (
