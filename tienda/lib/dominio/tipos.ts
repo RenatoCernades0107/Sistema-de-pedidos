@@ -234,7 +234,7 @@ export type Entrega =
       referencia?: string;
     };
 
-export type MetodoPago = "transferencia" | "pasarela";
+export type MetodoPago = "transferencia";
 
 export interface Totales {
   /** Suma de líneas con IGV. */

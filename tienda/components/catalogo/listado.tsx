@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { SearchX } from "lucide-react";
 import type { Categoria, Producto } from "@/lib/dominio/tipos";
 import { cn } from "@/lib/utils";
+import { RUTA_A_MEDIDA } from "@/lib/config/rutas";
 import { Filtros } from "./filtros";
 import { TarjetaProducto } from "./tarjeta-producto";
 
@@ -56,7 +57,7 @@ export function Listado({
                 Ver todo
               </Link>
               <span className="text-muted-foreground">·</span>
-              <Link href="/personalizar" className="text-sm font-medium text-primary hover:underline">
+              <Link href={RUTA_A_MEDIDA} className="text-sm font-medium text-primary hover:underline">
                 Diseñar a medida
               </Link>
             </div>

@@ -9,6 +9,7 @@ import type { LineaCarrito, Proceso } from "@/lib/dominio/tipos";
 import { actualizarLinea, quitarLinea, totalLineas, useCarrito, useCarritoListo } from "@/lib/carrito/carrito";
 import { soles } from "@/lib/formato";
 import { cn } from "@/lib/utils";
+import { RUTA_A_MEDIDA } from "@/lib/config/rutas";
 import { BotonEnlace } from "@/components/ui/boton";
 import { Insignia } from "@/components/ui/insignia";
 import { SelloDemo } from "@/components/marca/demo";
@@ -141,7 +142,7 @@ export function Carrito() {
           <p className="text-muted-foreground">Diseña un producto a medida o explora el catálogo.</p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <BotonEnlace href="/personalizar">Diseñar a medida</BotonEnlace>
+          <BotonEnlace href={RUTA_A_MEDIDA}>Diseñar a medida</BotonEnlace>
           <BotonEnlace href="/catalogo" variante="secundario">
             Ver catálogo
           </BotonEnlace>
