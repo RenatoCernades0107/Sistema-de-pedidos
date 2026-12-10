@@ -482,6 +482,11 @@ El proceso de compras (nacional e importación, con sus costos) está en
   que una persona lo confirma en el diálogo, y una campaña con segmentos
   elegidos solo llega a contactos confirmados. La importación de Odoo trae RUC, correo, web y ciudad
   sin pisar lo que ya se editó.
+- **Filtros y correos de contactos** (`lib/marketing/contactos.ts`): la lista se filtra por tipo,
+  segmento, negocio (con RUC, RUC 20) o persona (sin RUC), por tener teléfono o correo, y puede ocultar
+  a los «no contactar». *Exportar correos* baja en CSV los correos de lo filtrado (sin repetidos ni
+  «no contactar») para una herramienta de correo. El correo de Odoo se limpia al importar (el primero
+  válido, en minúsculas) y se puede editar a mano.
 
 ## Agente de WhatsApp: mensajes partidos
 

@@ -73,6 +73,7 @@ const esquemaContacto = z.object({
   nombre: z.string().trim().min(1, "Escribe el nombre").max(200, "El nombre es demasiado largo"),
   empresa: textoOpcional(200),
   telefono: textoOpcional(30),
+  email: textoOpcional(254),
   tipo: tipoContacto,
   notas: textoOpcional(2000),
   noContactar: z.boolean().optional(),

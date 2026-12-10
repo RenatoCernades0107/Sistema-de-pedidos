@@ -11,6 +11,7 @@ import { clientesQueCompraronPolicarbonato } from "@/lib/odoo/marketing";
 import { ErrorOdoo } from "@/lib/odoo/rpc";
 import { clienteServidor } from "@/lib/supabase-servidor";
 import type { Database } from "@/lib/supabase-tipos";
+import { normalizarCorreo } from "./contactos";
 import type { ClienteOdooPc } from "./tipos";
 import {
   SEGMENTOS,
@@ -110,11 +111,19 @@ export async function guardarContacto(e: EntradaContactoManual): Promise<Resulta
     }
   }
 
+  let email: string | null | undefined = undefined;
+  if (e.email !== undefined) {
+    const crudo = limpio(e.email);
+    email = crudo ? normalizarCorreo(crudo) : null;
+    if (crudo && !email) return { ok: false, error: "Correo no válido: revisa que tenga la forma nombre@dominio.com." };
+  }
+
   const cambios: CambioContacto = {
     nombre,
     tipo: e.tipo,
     ...(e.empresa !== undefined ? { empresa: limpio(e.empresa) } : {}),
     ...(telefono !== undefined ? { telefono } : {}),
+    ...(email !== undefined ? { email } : {}),
     ...(e.notas !== undefined ? { notas: e.notas?.trim() || null } : {}),
     ...(e.noContactar !== undefined ? { no_contactar: e.noContactar } : {}),
   };
@@ -189,6 +198,7 @@ export async function importarContactosOdoo(): Promise<Resultado<ResumenImportac
   const resumen: ResumenImportacion = {
     encontrados: clientes.length,
     conTelefono: clientes.filter((c) => c.telefono).length,
+    conCorreo: clientes.filter((c) => c.email).length,
     nuevos: 0,
     actualizados: 0,
   };
