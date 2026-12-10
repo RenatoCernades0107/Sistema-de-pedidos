@@ -8,12 +8,14 @@ import "server-only";
  * (ver `comercial.ts`). Lo que siempre es real es el precio con el que se validan.
  */
 
-import type { LineaCarrito } from "@/lib/dominio/tipos";
+import type { LineaCarrito, Producto } from "@/lib/dominio/tipos";
 import { piezasParaCotizar } from "@/lib/laser/cotizar";
-import type { LineaRevalidada, ServicioCortes, ServicioMateriales, ServicioPrecios } from "../tipos";
-import { adaptarCatalogo, claveGrupo, type CatalogoAdaptado } from "./adaptar";
+import type { LineaRevalidada, ServicioCatalogo, ServicioCortes, ServicioMateriales, ServicioPrecios } from "../tipos";
+import { CATEGORIAS, PRODUCTOS } from "../mock/datos/catalogo";
+import { filtrarProductos } from "../mock/catalogo";
+import { adaptarAccesorios, adaptarCatalogo, claveGrupo, PREFIJO_ACCESORIOS, productosDePlanchas, type CatalogoAdaptado } from "./adaptar";
 import { ErrorApi, llamar } from "./cliente";
-import type { MaterialApi, RespuestaCotizarApi } from "./contrato";
+import type { AccesorioApi, MaterialApi, RespuestaCotizarApi } from "./contrato";
 
 /** El catálogo cambia poco: se guarda un minuto. */
 const CACHE_S = 60;
@@ -27,6 +29,51 @@ export async function catalogoActual(): Promise<CatalogoAdaptado> {
     return adaptarCatalogo([]);
   }
 }
+
+/** Los accesorios del Almacén del sistema, como productos (uno por categoría). */
+export async function accesoriosActuales(): Promise<Producto[]> {
+  try {
+    const { accesorios } = await llamar<{ accesorios: AccesorioApi[] }>("/accesorios", { revalidar: CACHE_S });
+    return adaptarAccesorios(accesorios);
+  } catch (e) {
+    console.error("[tienda] accesorios del sistema:", (e as Error).message);
+    return [];
+  }
+}
+
+/** Las categorías que vienen del sistema; el resto del catálogo sigue siendo el de demostración (oculto por módulos). */
+const DEL_SISTEMA = new Set(["planchas", "accesorios"]);
+
+async function productosActuales(): Promise<Producto[]> {
+  const [cat, accesorios] = await Promise.all([catalogoActual(), accesoriosActuales()]);
+  return [...productosDePlanchas(cat), ...accesorios, ...PRODUCTOS.filter((p) => !DEL_SISTEMA.has(p.categoriaId))];
+}
+
+/**
+ * Catálogo con datos reales: planchas (grupos publicados) y accesorios (los del
+ * Almacén con precio en Odoo). Terminados y el servicio láser siguen siendo los
+ * de demostración, y los primeros están ocultos por `MODULOS`.
+ */
+export const catalogoApi: ServicioCatalogo = {
+  async categorias() {
+    return CATEGORIAS;
+  },
+  async categoria(slug) {
+    return CATEGORIAS.find((c) => c.slug === slug) ?? null;
+  },
+  async productos(f = {}) {
+    return filtrarProductos(await productosActuales(), f);
+  },
+  async producto(slug) {
+    return (await productosActuales()).find((p) => p.slug === slug) ?? null;
+  },
+  async productoPorId(id) {
+    return (await productosActuales()).find((p) => p.id === id) ?? null;
+  },
+  async destacados() {
+    return (await productosActuales()).filter((p) => p.destacado);
+  },
+};
 
 export const materialesApi: ServicioMateriales = {
   async materiales() {
@@ -56,6 +103,17 @@ export const cortesApi: ServicioCortes = {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** La presentación (accesorio del sistema) de una línea estándar del carrito, con su precio de ahora. */
+export async function accesorioDeLinea(l: LineaCarrito) {
+  if (!l.productoId.startsWith(PREFIJO_ACCESORIOS) || !l.varianteId) return null;
+  // Se busca por la presentación (el id del accesorio): sigue valiendo si cambió de categoría.
+  for (const p of await accesoriosActuales()) {
+    const v = p.variantes?.find((x) => x.id === l.varianteId);
+    if (v) return v;
+  }
+  return null;
+}
+
 async function revalidarUna(l: LineaCarrito): Promise<LineaRevalidada> {
   const base = { id: l.id, precioAnterior: l.precioUnitario };
   const mal = (problemas: string[]): LineaRevalidada => ({ ...base, valida: false, precioUnitario: l.precioUnitario, requiereRevision: true, problemas });
@@ -82,6 +140,10 @@ async function revalidarUna(l: LineaCarrito): Promise<LineaRevalidada> {
       if (!r.ok) return mal([r.problema]);
       const unitario = r2(r.cotizacion.total / l.cantidad);
       return l.tipo === "laser-archivo" ? bien(unitario, "Diseño propio: requiere revisión técnica del archivo.") : bien(unitario);
+    }
+    case "estandar": {
+      const a = await accesorioDeLinea(l);
+      return a ? bien(a.precio) : mal(["Este accesorio ya no está disponible."]);
     }
     default:
       return mal(["Este producto aún no se vende en la tienda."]);

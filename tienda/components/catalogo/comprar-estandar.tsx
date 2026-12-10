@@ -58,7 +58,7 @@ export function ComprarEstandar({ producto }: { producto: Producto }) {
               <span className="flex flex-col">
                 <span className="text-sm font-medium">{x.etiqueta}</span>
                 <span className={cn("text-xs", x.stock > 0 ? "text-success" : "text-warning")}>
-                  {producto.disponibilidad === "bajo-pedido" ? "Fabricación bajo pedido" : x.stock > 0 ? (x.stock < 5 ? `Últimas ${x.stock} unidades` : "En stock") : "Agotado · disponible bajo pedido"}
+                  {producto.disponibilidad === "bajo-pedido" ? "Fabricación bajo pedido" : x.stock > 0 ? (x.stock < 5 ? "Quedan pocas unidades" : "En stock") : "Agotado · disponible bajo pedido"}
                 </span>
               </span>
               <span className="font-semibold tabular-nums">{soles(x.precio)}</span>

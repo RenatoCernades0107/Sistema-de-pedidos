@@ -28,6 +28,18 @@ export interface MaterialApi {
   formatos: FormatoApi[];
 }
 
+/** Un accesorio del Almacén del sistema (`GET /accesorios`). */
+export interface AccesorioApi {
+  id: string;
+  /** Categoría del Almacén: Bisagras, Tornillos, Adhesivos… */
+  categoria: string;
+  nombre: string;
+  /** Precio de venta (con IGV) por unidad. */
+  precio: number;
+  unidad: string | null;
+  disponibilidad: DisponibilidadApi;
+}
+
 export interface PanelApi {
   x1: number;
   y1: number;
@@ -73,7 +85,8 @@ export type RespuestaCotizarApi = { ok: true; cotizacion: CotizacionCorteApi } |
 
 export type LineaEnvioApi =
   | { tipo: "plancha"; grupoId: string; anchoCm: number; largoCm: number; cantidad: number; precioUnitario: number }
-  | { tipo: "corte"; grupoId: string; piezas: PiezaCorteApi[]; total: number; descripcion: string; revision: boolean };
+  | { tipo: "corte"; grupoId: string; piezas: PiezaCorteApi[]; total: number; descripcion: string; revision: boolean }
+  | { tipo: "accesorio"; accesorioId: string; cantidad: number; precioUnitario: number };
 
 export interface ClienteEnvioApi {
   nombre: string;

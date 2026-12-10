@@ -69,4 +69,19 @@ describe("totalMostrado", () => {
     ];
     expect(totalMostrado(lineas)).toBe(179);
   });
+
+  it("suma accesorios (precio × cantidad)", () => {
+    const lineas: PedidoTienda["lineas"] = [
+      ...pedido.lineas,
+      { tipo: "accesorio", accesorioId: "00000000-0000-4000-8000-000000000002", cantidad: 3, precioUnitario: 12.5 },
+    ];
+    expect(totalMostrado(lineas)).toBe(69.5);
+  });
+
+  it("el esquema acepta accesorios con id del Almacén y cantidad entera", () => {
+    const linea = { tipo: "accesorio", accesorioId: "00000000-0000-4000-8000-000000000002", cantidad: 2, precioUnitario: 12 };
+    expect(esquemaPedidoTienda.safeParse({ ...pedido, lineas: [linea] }).success).toBe(true);
+    expect(esquemaPedidoTienda.safeParse({ ...pedido, lineas: [{ ...linea, accesorioId: "ACC003" }] }).success).toBe(false);
+    expect(esquemaPedidoTienda.safeParse({ ...pedido, lineas: [{ ...linea, cantidad: 1.5 }] }).success).toBe(false);
+  });
 });
