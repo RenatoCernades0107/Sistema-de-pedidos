@@ -1,11 +1,12 @@
 import { MODULOS } from "@/lib/config/modulos";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Ban, Check, FileUp, PenTool, Ruler } from "lucide-react";
+import { ArrowRight, Check, FileUp, PenTool, Ruler } from "lucide-react";
 import { servicios } from "@/lib/servicios";
 import { AREA_UTIL, FIGURAS } from "@/lib/configurador/plantillas/pieza-laser";
 import { Migas } from "@/components/catalogo/migas";
 import { FiguraIcono } from "@/components/configurador/figura-icono";
+import { MaterialesCompatibles } from "@/components/corte-laser/materiales-compatibles";
 
 export const metadata: Metadata = { title: "Servicio de corte láser" };
 
@@ -68,32 +69,7 @@ export default async function Pagina() {
           </p>
           <p className="mt-3 text-sm text-muted-foreground">Por ahora el servicio a medida se limita al corte láser: no ofrecemos corte manual en la tienda online.</p>
         </div>
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2 font-medium">Material</th>
-                <th className="px-4 py-2 font-medium">Espesores láser</th>
-              </tr>
-            </thead>
-            <tbody>
-              {materiales.map((m) => (
-                <tr key={m.id} className="border-t border-border">
-                  <td className="px-4 py-2.5 font-medium">{m.nombre}</td>
-                  <td className="px-4 py-2.5">
-                    {m.laser.compatible ? (
-                      <span className="font-mono">{m.laser.espesores.map((e) => String(e).replace(".", ",")).join(" · ")} mm</span>
-                    ) : (
-                      <span className="flex items-start gap-1.5 text-muted-foreground">
-                        <Ban className="mt-0.5 size-3.5 shrink-0" /> {m.laser.nota}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MaterialesCompatibles materiales={materiales} />
       </section>
     </>
   );
