@@ -112,14 +112,14 @@ export const HERRAMIENTAS_AGENTE: HerramientaLlm[] = [
     nombre: "derivar_a_asesor",
     descripcion:
       "Pasa la conversación a una persona del equipo cuando no puedes responder con certeza: cotizar cortes o productos " +
-      "terminados, pedidos, pagos, stock, plazos, reclamos, adjuntos que no entiendes, o cuando lo pide el cliente. " +
+      "terminados, pedidos, pagos, stock, plazos, reclamos, adjuntos que no entiendes, cuando lo pide el cliente, o cuando el mensaje es personal o no trata del negocio. " +
       "Después de llamarla NO escribas nada: el cliente no recibe mensaje tuyo y lo atiende un asesor.",
     parametros: {
       type: "object",
       properties: {
         motivo: {
           type: "string",
-          description: "Por qué: 'cotizar corte', 'cotizar producto terminado', 'tomar pedido', 'lo pidió el cliente', 'no sé la respuesta'…",
+          description: "Por qué: 'cotizar corte', 'cotizar producto terminado', 'tomar pedido', 'lo pidió el cliente', 'mensaje personal', 'no sé la respuesta'…",
         },
       },
       required: ["motivo"],
