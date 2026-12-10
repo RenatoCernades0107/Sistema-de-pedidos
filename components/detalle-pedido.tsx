@@ -1043,7 +1043,7 @@ function PanelPago({
      pedido anulado no se factura. */
   const esNota = p.tipoDocumentoVenta === "nota_venta";
   const puedeFacturar =
-    !esNota && permisos.editarTodo && !!odoo?.orderId && !odoo.facturaId && !odoo.anuladaEnOdoo && p.estado !== "anulado";
+    !esNota && permisos.emitirComprobantes && !!odoo?.orderId && !odoo.facturaId && !odoo.anuladaEnOdoo && p.estado !== "anulado";
   const saldo = saldoDe(p);
   const pct = p.montoTotal
     ? Math.min(100, Math.round((p.montoPagado / p.montoTotal) * 100))

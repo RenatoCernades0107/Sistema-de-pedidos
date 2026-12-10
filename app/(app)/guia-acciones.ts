@@ -2,8 +2,7 @@
 
 /**
  * La guía de remisión electrónica de un pedido, desde el detalle del
- * pedido. La emiten Administración y Logística (`editarEnvio`), los mismos que
- * corrigen los datos de la agencia; la RLS de `guias_remision` lo vuelve a exigir.
+ * pedido. La emiten Administración, Logística y Ventas (`emitirGuias`); la RLS de `guias_remision` lo vuelve a exigir.
  */
 
 import { refresh } from "next/cache";
@@ -104,7 +103,7 @@ export type EntradaGuia = z.input<typeof esquemaGuia>;
 
 async function permitido(): Promise<Falla | null> {
   const perfil = await exigirSesion();
-  return ROLES[perfil.rol].editarEnvio ? null : { ok: false, error: "Tu rol no emite guías de remisión." };
+  return ROLES[perfil.rol].emitirGuias ? null : { ok: false, error: "Tu rol no emite guías de remisión." };
 }
 
 export async function prepararGuia(entrada: unknown): Promise<PreparacionGuia | Falla> {

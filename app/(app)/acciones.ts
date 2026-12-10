@@ -785,7 +785,7 @@ export async function emitirComprobante(
   entrada: unknown,
 ): Promise<Resultado & { nombre?: string; direccionRellenada?: boolean }> {
   const perfil = await exigirSesion();
-  if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración emite comprobantes.");
+  if (!ROLES[perfil.rol].emitirComprobantes) return fallo("Tu rol no emite comprobantes.");
 
   const datos = esquemaComprobanteOdoo.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);

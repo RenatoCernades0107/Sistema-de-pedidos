@@ -332,6 +332,10 @@ export interface PermisosRol {
   asignarResponsable: boolean;
   /** Corregir los datos de la agencia y de quien recoge en un envío a provincia. */
   editarEnvio: boolean;
+  /** Emitir en Odoo la factura o boleta de un pedido. Como `anotar_factura_de_pedido()` en la base. */
+  emitirComprobantes: boolean;
+  /** Emitir la guía de remisión electrónica. Como las políticas de `guias_remision`. */
+  emitirGuias: boolean;
   /** Subir y borrar los archivos del pedido. Es la misma condición que impone la
    *  política `adjuntos_storage_escritura`: el taller lee planos, no los cambia. */
   adjuntarArchivos: boolean;
@@ -413,6 +417,8 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: true,
     asignarResponsable: true,
     editarEnvio: true,
+    emitirComprobantes: true,
+    emitirGuias: true,
     adjuntarArchivos: true,
     usarAgenteCotizacion: true,
     gestionarCotizaciones: true,
@@ -449,6 +455,8 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: true,
     asignarResponsable: true,
     editarEnvio: true,
+    emitirComprobantes: false,
+    emitirGuias: true,
     adjuntarArchivos: true,
     usarAgenteCotizacion: false,
     gestionarCotizaciones: false,
@@ -485,6 +493,8 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: false,
     asignarResponsable: false,
     editarEnvio: false,
+    emitirComprobantes: false,
+    emitirGuias: false,
     adjuntarArchivos: false,
     usarAgenteCotizacion: false,
     gestionarCotizaciones: false,
@@ -508,7 +518,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
   ventas: {
     nombre: "Ventas",
     descripcion:
-      "Cotiza y registra pedidos · ve montos, facturas y pagos · solo lee productos, stock y precios · sin métricas ni configuración",
+      "Cotiza y registra pedidos · ve montos y pagos · emite facturas y guías · solo lee productos, stock y precios · sin métricas ni configuración",
     // Abre en los pedidos que registró; "todos" para consultar el estado de cualquiera.
     alcances: ["mios", "todos"],
     base: () => true,
@@ -522,6 +532,8 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: false,
     asignarResponsable: false,
     editarEnvio: false,
+    emitirComprobantes: true,
+    emitirGuias: true,
     adjuntarArchivos: false,
     usarAgenteCotizacion: true,
     gestionarCotizaciones: true,
