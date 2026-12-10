@@ -9,7 +9,7 @@ import "server-only";
  */
 
 import type { LineaCarrito, Producto } from "@/lib/dominio/tipos";
-import { piezasParaCotizar } from "@/lib/laser/cotizar";
+import { piezasDeArchivo, piezasParaCotizar } from "@/lib/laser/cotizar";
 import type { LineaRevalidada, ServicioCatalogo, ServicioCortes, ServicioMateriales, ServicioPrecios } from "../tipos";
 import { CATEGORIAS, PRODUCTOS } from "../mock/datos/catalogo";
 import { filtrarProductos } from "../mock/catalogo";
@@ -150,22 +150,8 @@ async function revalidarUna(l: LineaCarrito): Promise<LineaRevalidada> {
   }
 }
 
-/** Un diseño subido se cotiza por su caja envolvente y su contorno declarado. */
-export function piezasDeArchivo(v: Record<string, unknown>, cantidad: number) {
-  const ancho = Number(v.anchoMm), alto = Number(v.altoMm);
-  if (!(ancho > 0 && alto > 0)) return null;
-  const perimetro = Number(v.perimetroMm);
-  const inicios = Number(v.inicios);
-  return [
-    {
-      ancho: ancho / 10,
-      alto: alto / 10,
-      cantidad,
-      ...(perimetro > 0 ? { perimetroMm: perimetro } : {}),
-      ...(inicios >= 1 ? { inicios: Math.floor(inicios) } : {}),
-    },
-  ];
-}
+/** Un diseño subido se cotiza por su caja envolvente y su contorno (la misma función que usa el navegador). */
+export { piezasDeArchivo };
 
 export const preciosApi: ServicioPrecios = {
   async revalidar(lineas) {

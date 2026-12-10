@@ -9,7 +9,7 @@ lógica pueda extraerse a paquetes compartidos sin reescribirla.
 
 ## Enfoque actual (por etapas)
 
-Visible: **corte láser** (lista de piezas con varias figuras y medidas, archivo DXF/SVG,
+Visible: **corte láser** (lista de piezas con varias figuras y medidas, archivo DXF/SVG/PDF vectorial,
 proyecto especial), **planchas enteras** y **accesorios**. Los productos terminados
 (configuradores 3D de cajas, ánforas, etc.) están **ocultos, no borrados**: se activan con
 `NEXT_PUBLIC_TIENDA_TERMINADOS=1` (ver `lib/config/modulos.ts`), previstos para la última fase.
@@ -50,7 +50,7 @@ lib/
     plantillas/           caja-acrilico, anfora, porta-afiche, alzador, pieza-laser (+ geometrías)
   precios/simulado/       ⚠️ fórmulas DEMO, aisladas para sustituirlas por el motor real
   servicios/              interfaces (tipos.ts) + implementación mock/ + fábrica index.ts
-  archivos/               análisis preliminar de DXF y SVG (en el navegador)
+  archivos/               análisis preliminar de DXF, SVG y PDF vectorial (en el navegador; PDF con pdf.js)
   carrito/                carrito e historial demo en localStorage
 components/
   configurador/           panel de parámetros genérico (renderiza cualquier plantilla)
@@ -87,7 +87,7 @@ components/
 | `precios/simulado/*` | `lib/costeo.ts`, `lib/lista-precios*`, `lib/terminados/calcular.ts`, `lib/cad/costo.ts` |
 | geometrías de plantillas | `lib/terminados/geometria.ts`, `armado.ts`, motor CAD (`cad/`) |
 | `/api/pedidos`, `/api/cotizaciones` | pedidos y cotizaciones del sistema (canal `e-commerce`) |
-| análisis DXF/SVG | `lib/cad/contornos*` y el motor CAD para validación real |
+| análisis DXF/SVG/PDF | `lib/cad/contornos*` y el motor CAD para validación real |
 
 Antes de integrar se hará el análisis técnico detallado (estado real de cada módulo).
 

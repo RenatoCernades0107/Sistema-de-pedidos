@@ -17,6 +17,7 @@ import { ControlChips, ControlColor, ControlNumero } from "@/components/configur
 import { SelloDemo } from "@/components/marca/demo";
 import { ZonaArchivos } from "./zona-archivos";
 import { useCotizacionServidor } from "@/lib/laser/usar-cotizacion";
+import { medidasDeArchivo, piezasDeArchivo } from "@/lib/laser/cotizar";
 import { cn } from "@/lib/utils";
 
 const fmt = (e: number) => `${String(e).replace(".", ",")} mm`;
@@ -25,7 +26,18 @@ const AREA = { ancho: 1300, alto: 900 };
 type Estado =
   | { fase: "vacio" }
   | { fase: "analizando"; archivo: File }
-  | { fase: "listo"; archivo: File; analisis: AnalisisVectorial | null; error?: string };
+  | { fase: "listo"; archivo: File; analisis: AnalisisVectorial | null; error?: string; sinVectores?: boolean };
+
+/** ¿Los bytes empiezan como un PDF? (un .ai guardado con compatibilidad PDF lo es). */
+async function esPdf(f: File) {
+  const cabecera = new TextDecoder().decode(await f.slice(0, 1024).arrayBuffer());
+  return cabecera.includes("%PDF-");
+}
+
+async function analizarPdfNavegador(f: File) {
+  const [{ analizarPdf }, { cargarPdfjs }] = await Promise.all([import("@/lib/archivos/pdf"), import("@/lib/archivos/pdf-navegador")]);
+  return analizarPdf(new Uint8Array(await f.arrayBuffer()), await cargarPdfjs());
+}
 
 export function CargaArchivo({ materiales, servidor = false }: { materiales: Material[]; servidor?: boolean }) {
   const router = useRouter();
@@ -45,17 +57,24 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
   async function procesar(f: File) {
     setEstado({ fase: "analizando", archivo: f });
     const ext = f.name.split(".").pop()!.toLowerCase();
-    if (ext !== "svg" && ext !== "dxf") {
-      setEstado({ fase: "listo", archivo: f, analisis: null });
-      return;
-    }
     try {
-      const texto = await f.text();
-      const a = ext === "svg" ? await analizarSvg(texto) : analizarDxf(texto);
+      // Un .ai solo se analiza si es compatible con PDF; si no, va a revisión.
+      const pdf = ext === "pdf" || (ext === "ai" && (await esPdf(f)));
+      if (!pdf && ext !== "svg" && ext !== "dxf") {
+        setEstado({ fase: "listo", archivo: f, analisis: null });
+        return;
+      }
+      const a = pdf ? await analizarPdfNavegador(f) : ext === "svg" ? await analizarSvg(await f.text()) : analizarDxf(await f.text());
       setUnidad(a.unidadSugerida);
       setEstado({ fase: "listo", archivo: f, analisis: a });
     } catch (e) {
-      setEstado({ fase: "listo", archivo: f, analisis: null, error: e instanceof Error ? e.message : "No se pudo leer el archivo." });
+      setEstado({
+        fase: "listo",
+        archivo: f,
+        analisis: null,
+        error: e instanceof Error ? e.message : "No se pudo leer el archivo.",
+        sinVectores: e instanceof Error && e.name === "PdfSinVectores",
+      });
     }
   }
 
@@ -75,26 +94,32 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
   const cabe = (medidas.ancho <= AREA.ancho && medidas.alto <= AREA.alto) || (medidas.alto <= AREA.ancho && medidas.ancho <= AREA.alto);
   const muyChico = medidas.ancho < 5 || medidas.alto < 5;
   const conPrecio = !!analisis && cabe && !muyChico;
+  // Las mismas cifras redondeadas que se guardan en el carrito: con ellas cotiza
+  // el navegador y revalida el servidor, así el precio no "cambia" al enviar.
+  const guardadas = analisis ? medidasDeArchivo(medidas) : null;
   const srv = useCotizacionServidor(servidor && conPrecio, {
     material: material.id,
     espesor,
     color: color.id,
-    piezas: [{ ancho: Math.round(medidas.ancho) / 10, alto: Math.round(medidas.alto) / 10, cantidad, perimetroMm: Math.max(1, Math.round(medidas.perimetro)), inicios: Math.max(1, medidas.contornos) }],
+    piezas: (guardadas && piezasDeArchivo(guardadas, cantidad)) || [],
   });
-  const precioDemo = conPrecio && !servidor
-        ? precioCorte(
-            { anchoMm: medidas.ancho, altoMm: medidas.alto, areaMm2: medidas.ancho * medidas.alto, perimetroMm: medidas.perimetro, inicios: medidas.contornos },
-            { id: material.id, espesor, color: color.id },
-            cantidad,
-            { estimado: true },
-          )
-        : null;
+  const precioDemo =
+    conPrecio && !servidor && guardadas
+      ? precioCorte(
+          { anchoMm: guardadas.anchoMm, altoMm: guardadas.altoMm, areaMm2: guardadas.anchoMm * guardadas.altoMm, perimetroMm: guardadas.perimetroMm, inicios: guardadas.inicios },
+          { id: material.id, espesor, color: color.id },
+          cantidad,
+          { estimado: true },
+        )
+      : null;
   // Con datos reales, el estimado es el del sistema (acomodo + láser por contorno real).
   const precio = servidor
-    ? srv.cotizacion && conPrecio
+    ? srv.cotizacion && conPrecio && !srv.problema
       ? { total: srv.cotizacion.total, unitario: Math.round((srv.cotizacion.total / cantidad) * 100) / 100, plazoDias: 3 }
       : null
     : precioDemo;
+  // No se agrega al carrito un precio de medidas anteriores (mientras llega el nuevo).
+  const precioVigente = !!precio && (!servidor || srv.listo);
 
   function linea(): LineaCarrito {
     const id = nuevoId();
@@ -116,7 +141,7 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
         plantillaVersion: "1.0.0-demo",
         reglasPrecioVersion: REGLAS_LASER,
         unidades: "mm",
-        valores: { anchoMm: Math.round(medidas.ancho * 10) / 10, altoMm: Math.round(medidas.alto * 10) / 10, perimetroMm: Math.round(medidas.perimetro), inicios: medidas.contornos, material: material.id, espesor: String(espesor), color: color.id, unidadesArchivo: unidad, cantidad },
+        valores: { ...(guardadas ?? { anchoMm: Math.round(medidas.ancho * 10) / 10, altoMm: Math.round(medidas.alto * 10) / 10, perimetroMm: 0, inicios: 1 }), material: material.id, espesor: String(espesor), color: color.id, unidadesArchivo: unidad, cantidad },
       },
       archivo: ref,
       proceso: "revision-tecnica",
@@ -145,7 +170,7 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
   if (estado.fase === "vacio")
     return (
       <div className="flex flex-col gap-4">
-        <ZonaArchivos aceptar={["dxf", "svg", "ai", "pdf"]} maxMB={20} texto="Arrastra tu archivo o haz clic para elegirlo" detalle="DXF o SVG (recomendados, con vista previa y precio estimado) · AI o PDF (cotización con revisión) · máx. 20 MB" alElegir={(fs) => procesar(fs[0])} />
+        <ZonaArchivos aceptar={["dxf", "svg", "ai", "pdf"]} maxMB={20} texto="Arrastra tu archivo o haz clic para elegirlo" detalle="DXF, SVG o PDF vectorial (con vista previa y precio al instante) · AI u otros (cotización con revisión) · máx. 20 MB" alElegir={(fs) => procesar(fs[0])} />
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">¿No tienes un archivo a mano? Prueba con:</span>
           <button type="button" className="rounded-full border border-border bg-card px-3 py-1 font-medium hover:border-primary/50" onClick={() => ejemplo("llavero-estrella.svg", "image/svg+xml")}>
@@ -153,6 +178,9 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
           </button>
           <button type="button" className="rounded-full border border-border bg-card px-3 py-1 font-medium hover:border-primary/50" onClick={() => ejemplo("placa-ventilacion.dxf", "application/dxf")}>
             placa-ventilacion.dxf
+          </button>
+          <button type="button" className="rounded-full border border-border bg-card px-3 py-1 font-medium hover:border-primary/50" onClick={() => ejemplo("placa-agujeros.pdf", "application/pdf")}>
+            placa-agujeros.pdf
           </button>
         </div>
       </div>
@@ -184,7 +212,9 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
           ) : (
             <div className="flex max-w-sm flex-col items-center gap-2 p-6 text-center">
               <FileQuestion className="size-8 text-muted-foreground" />
-              <p className="font-medium">{estado.fase === "listo" && estado.error ? "No pudimos leer el archivo" : "Vista previa no disponible"}</p>
+              <p className="font-medium">
+                {estado.fase === "listo" && estado.sinVectores ? "Tu PDF no tiene trazos vectoriales" : estado.fase === "listo" && estado.error ? "No pudimos leer el archivo" : "Vista previa no disponible"}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {estado.fase === "listo" && estado.error ? estado.error : `Los archivos ${ext?.toUpperCase()} se revisan manualmente.`} Puedes continuar con una solicitud de cotización: un técnico revisará tu diseño.
               </p>
@@ -261,16 +291,22 @@ export function CargaArchivo({ materiales, servidor = false }: { materiales: Mat
               </div>
               <SelloDemo />
             </div>
+          ) : estado.fase === "analizando" ? (
+            <p className="text-sm text-muted-foreground">Analizando el archivo…</p>
           ) : servidor && conPrecio && !srv.problema ? (
             <p className="text-sm text-muted-foreground">Calculando precio estimado…</p>
+          ) : servidor && conPrecio && srv.problema ? (
+            <p className="text-sm text-danger" role="alert">
+              {srv.problema} Puedes solicitar una cotización: un técnico revisará tu diseño.
+            </p>
           ) : (
             <p className="text-sm text-muted-foreground">Este archivo se cotiza después de una revisión técnica. Te enviaremos el precio final por correo.</p>
           )}
-          <Boton tamano="lg" onClick={cotizar} disabled={!cabe && !!analisis}>
+          <Boton tamano="lg" onClick={cotizar} disabled={estado.fase === "analizando" || (!cabe && !!analisis)}>
             <FileQuestion /> Solicitar cotización
           </Boton>
           {precio && (
-            <Boton tamano="lg" variante="secundario" onClick={alCarrito}>
+            <Boton tamano="lg" variante="secundario" onClick={alCarrito} disabled={!precioVigente}>
               <ShoppingBag /> Agregar al carrito (para cotizar)
             </Boton>
           )}

@@ -15,7 +15,7 @@ export const ETIQUETA_UNIDAD: Record<UnidadDiseno, string> = {
  * (contornos abiertos, duplicados, kerf, etc.) la hará el motor CAD.
  */
 export interface AnalisisVectorial {
-  formato: "svg" | "dxf";
+  formato: "svg" | "dxf" | "pdf";
   ancho: number;
   alto: number;
   longitud: number;
