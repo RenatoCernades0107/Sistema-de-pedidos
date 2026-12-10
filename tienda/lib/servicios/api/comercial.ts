@@ -15,7 +15,7 @@ import { validarDocumento } from "@/lib/validaciones";
 import { piezasParaCotizar } from "@/lib/laser/cotizar";
 import { esquemaSolicitudCotizacion, esquemaSolicitudPedido } from "../mock/comercial";
 import type { ServicioCotizaciones, ServicioPedidos } from "../tipos";
-import { cortesApi, catalogoActual, piezasDeArchivo } from "./index";
+import { accesorioDeLinea, cortesApi, catalogoActual, piezasDeArchivo } from "./index";
 import { ErrorApi, llamar } from "./cliente";
 import type { ClienteEnvioApi, LineaEnvioApi, RespuestaEnvioApi } from "./contrato";
 import { claveGrupo } from "./adaptar";
@@ -61,6 +61,15 @@ export async function prepararLinea(l: LineaCarrito): Promise<Preparada> {
         descripcion: `${l.nombre}${archivo}: ${l.resumen.join(" · ")}`.slice(0, 500),
         revision: l.tipo === "laser-archivo" || l.requiereRevision,
       },
+    };
+  }
+  if (l.tipo === "estandar") {
+    const v = await accesorioDeLinea(l);
+    if (!v) return { ok: false, error: `${l.nombre}: ese accesorio ya no está disponible.` };
+    return {
+      ok: true,
+      precioUnitario: v.precio,
+      linea: { tipo: "accesorio", accesorioId: v.id, cantidad: l.cantidad, precioUnitario: v.precio },
     };
   }
   return { ok: false, error: `${l.nombre}: este producto aún no se vende en la tienda.` };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { adaptarCatalogo, claveGrupo, tonoDe } from "./adaptar";
-import type { MaterialApi } from "./contrato";
+import { adaptarAccesorios, adaptarCatalogo, claveGrupo, productosDePlanchas, tonoDe } from "./adaptar";
+import type { AccesorioApi, MaterialApi } from "./contrato";
 import { aOptimizacion, piezasParaCotizar } from "@/lib/laser/cotizar";
 
 const g = (id: string, material: string, color: string, espesorMm: number, laser = true): MaterialApi => ({
@@ -11,6 +11,52 @@ const g = (id: string, material: string, color: string, espesorMm: number, laser
   laser,
   rotable: true,
   formatos: [{ id: `f-${id}`, anchoCm: 122, largoCm: 183, precio: 100 + espesorMm, disponibilidad: espesorMm > 3 ? "pocas" : "stock" }],
+});
+
+describe("adaptarAccesorios", () => {
+  const a = (id: string, categoria: string, nombre: string, precio: number, disponibilidad: AccesorioApi["disponibilidad"] = "stock"): AccesorioApi => ({
+    id,
+    categoria,
+    nombre,
+    precio,
+    unidad: "Unidades",
+    disponibilidad,
+  });
+  const ps = adaptarAccesorios([
+    a("b1", "Bisagras", "Bisagra 25mm x 33mm", 4.5),
+    a("b2", "Bisagras", "Bisagra 45mm x 35mm", 6, "sin-stock"),
+    a("p1", "Adhesivos", "Adhesivo UV 30 ml", 25, "desconocida"),
+    a("x1", "Herramientas", "Sin precio", 0),
+  ]);
+
+  it("un producto estándar por categoría, con cada accesorio como presentación", () => {
+    expect(ps.map((p) => [p.id, p.slug, p.categoriaId, p.tipo])).toEqual([
+      ["accesorios-bisagras", "accesorios-bisagras", "accesorios", "estandar"],
+      ["accesorios-adhesivos", "accesorios-adhesivos", "accesorios", "estandar"],
+    ]);
+    const bis = ps[0];
+    expect(bis.variantes).toEqual([
+      { id: "b1", etiqueta: "Bisagra 25mm x 33mm", precio: 4.5, stock: 99 },
+      { id: "b2", etiqueta: "Bisagra 45mm x 35mm", precio: 6, stock: 0 },
+    ]);
+    expect(bis.precioDesde).toBe(4.5);
+    expect(bis.disponibilidad).toBe("stock");
+    expect(bis.ilustracion).toBe("bisagra");
+  });
+
+  it("sin stock conocido queda bajo pedido; sin precio no se vende", () => {
+    expect(ps[1].disponibilidad).toBe("bajo-pedido");
+    expect(ps[1].ilustracion).toBe("adhesivo");
+    expect(ps.some((p) => p.nombre === "Herramientas")).toBe(false);
+  });
+});
+
+describe("productosDePlanchas", () => {
+  it("una plancha por material, con el menor precio real", () => {
+    const c = adaptarCatalogo([g("a", "Acrílico ECO", "Cristal", 3), g("b", "Acrílico ECO", "Cristal", 6)]);
+    const [p] = productosDePlanchas(c);
+    expect(p).toMatchObject({ id: "plancha-acrilico-eco", tipo: "plancha", categoriaId: "planchas", materialId: "acrilico-eco", precioDesde: 103 });
+  });
 });
 
 describe("adaptarCatalogo", () => {

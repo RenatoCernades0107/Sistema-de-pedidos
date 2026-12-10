@@ -31,7 +31,7 @@ import { revisarFaltantesDePedido } from "../faltantes-servidor";
 import { buscarPorDocumento, crearCliente } from "../odoo/clientes";
 import { ErrorOdoo } from "../odoo/rpc";
 import { conCliente } from "../supabase-servidor";
-import { configCortes, grupoPublicado, preciosDe, servicio } from "./servidor";
+import { accesorioPublicado, configCortes, grupoPublicado, preciosDe, servicio } from "./servidor";
 
 /* ── Contrato de entrada ─────────────────────────────────────────────────────── */
 
@@ -69,6 +69,14 @@ const esquemaLinea = z.discriminatedUnion("tipo", [
     descripcion: z.string().trim().max(500),
     /** Diseño propio u otra línea que el equipo técnico debe revisar: solo cotización. */
     revision: z.boolean(),
+  }),
+  z.object({
+    tipo: z.literal("accesorio"),
+    /** El id del accesorio del Almacén (el que entrega `/api/tienda/v1/accesorios`). */
+    accesorioId: z.uuid(),
+    cantidad: z.number().int().min(1).max(1000),
+    /** El precio unitario que vio el cliente (con IGV). */
+    precioUnitario: precio,
   }),
 ]);
 
@@ -209,6 +217,18 @@ async function clienteDeTienda(c: CotizacionTienda["cliente"]) {
 /* ── Líneas: el sistema recalcula el precio ──────────────────────────────────── */
 
 async function lineaDelSistema(l: LineaTienda): Promise<{ ok: true; linea: LineaSistema } | { ok: false; error: string }> {
+  if (l.tipo === "accesorio") {
+    const a = await accesorioPublicado(l.accesorioId);
+    if (!a) return { ok: false, error: "Un accesorio del carrito ya no está disponible en la tienda." };
+    if (Math.abs(a.precio - l.precioUnitario) > TOLERANCIA) {
+      return { ok: false, error: "El precio de un accesorio cambió. Revisa tu carrito." };
+    }
+    return {
+      ok: true,
+      linea: { tipo: "producto", productoId: a.productoId, cantidad: l.cantidad, precioUnitario: a.precio, descripcion: null },
+    };
+  }
+
   const grupo = await grupoPublicado(l.grupoId);
   if (!grupo) return { ok: false, error: "Un material del carrito ya no está disponible en la tienda." };
   const precios = await preciosDe([grupo]);
@@ -344,7 +364,7 @@ export async function registrarDesdeTienda(
 
 /** El total que vio el cliente en la tienda (con IGV). */
 export const totalMostrado = (lineas: CotizacionTienda["lineas"]) =>
-  r2(lineas.reduce((t, l) => t + (l.tipo === "plancha" ? l.precioUnitario * l.cantidad : l.total), 0));
+  r2(lineas.reduce((t, l) => t + (l.tipo === "corte" ? l.total : l.precioUnitario * l.cantidad), 0));
 
 /** Las notas de la cotización y, si Odoo calculó otro total, el aviso para revisarlo antes de cobrar. */
 function observaciones(c: Cotizacion, s: PedidoTienda, total: number) {

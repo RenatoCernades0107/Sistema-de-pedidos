@@ -67,6 +67,7 @@ tienda debe usar `calcularCorte()` y los precios de Odoo **a través del sistema
 | Método | Ruta | Devuelve |
 | --- | --- | --- |
 | `GET` | `/api/tienda/v1/materiales` | Grupos publicados: material, color, espesor, `laser`, formatos (cm) con precio de venta y disponibilidad (sí/no/bajo pedido) |
+| `GET` | `/api/tienda/v1/accesorios` | Accesorios activos del Almacén con precio de venta en Odoo: id, categoría, nombre, precio (con IGV), unidad y disponibilidad. La tienda los muestra como un producto por categoría y los registra como líneas `{ tipo: "accesorio", accesorioId, cantidad, precioUnitario }` |
 | `POST` | `/api/tienda/v1/cortes/cotizar` | Para `{ grupoId, piezas: [{ ancho, alto, cantidad, perimetroMm?, inicios? }] }`: formato elegido, planchas con su acomodo y fracción cobrada, material, servicio, total, plazo. Con `calcularCorte()` |
 
 Después (Fases 2–3): `POST /cortes/reservar-precio` (cotización válida N minutos),

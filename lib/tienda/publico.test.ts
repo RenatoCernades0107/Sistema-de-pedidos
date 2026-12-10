@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calcularCorte } from "../cortes/calcular";
 import { CONFIG_CORTES_DEFECTO } from "../cortes/config";
 import type { GrupoPlancha } from "../cortes/catalogo";
-import { aCotizacionPublica, aMaterialPublico, disponibilidadDe } from "./publico";
+import { aAccesorioPublico, aCotizacionPublica, aMaterialPublico, disponibilidadDe } from "./publico";
 
 const grupo: GrupoPlancha = {
   id: "g1",
@@ -53,6 +53,21 @@ describe("lo que el sistema entrega a la tienda", () => {
 
   it("un grupo sin formatos vendibles no se publica", () => {
     expect(aMaterialPublico(grupo, new Map(), new Map())).toBeNull();
+  });
+
+  it("accesorio: nombre y precio de Odoo, sin código ni id de producto", () => {
+    const productos = new Map([
+      ["ACC003", { id: 30, nombre: "[ACC003] Bisagra 25mm x 33mm", precio: 4.5, unidad: "Unidades" }],
+      ["ACC004", { id: 31, nombre: "Bisagra 30mm x 33mm", precio: 0, unidad: null }],
+    ]);
+    const a = aAccesorioPublico({ id: "a1", codigo: "ACC003", activo: true, categoria: "Bisagras" }, productos, new Map([[30, 40]]))!;
+    expect(a).toEqual({ id: "a1", categoria: "Bisagras", nombre: "Bisagra 25mm x 33mm", precio: 4.5, unidad: "Unidades", disponibilidad: "stock" });
+    const k = claves(a);
+    for (const interno of ["codigo", "productoId", "activo"]) expect(k.has(interno), interno).toBe(false);
+    // Sin precio, inactivo o sin producto en Odoo: no se publica.
+    expect(aAccesorioPublico({ id: "a2", codigo: "ACC004", activo: true, categoria: "Bisagras" }, productos, new Map())).toBeNull();
+    expect(aAccesorioPublico({ id: "a1", codigo: "ACC003", activo: false, categoria: "Bisagras" }, productos, new Map())).toBeNull();
+    expect(aAccesorioPublico({ id: "a3", codigo: "NO-EXISTE", activo: true, categoria: "Bisagras" }, productos, new Map())).toBeNull();
   });
 
   it("disponibilidad", () => {

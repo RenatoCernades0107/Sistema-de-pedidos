@@ -7,8 +7,8 @@
  * material/espesor/color de la tienda: con él se pide la cotización de corte.
  */
 
-import type { Acabado, Color, Material, MaterialFamilia, VariantePlancha } from "@/lib/dominio/tipos";
-import type { DisponibilidadApi, MaterialApi } from "./contrato";
+import type { Acabado, Color, IlustracionId, Material, MaterialFamilia, Producto, VariantePlancha } from "@/lib/dominio/tipos";
+import type { AccesorioApi, DisponibilidadApi, MaterialApi } from "./contrato";
 
 export interface CatalogoAdaptado {
   materiales: Material[];
@@ -130,4 +130,107 @@ export function adaptarCatalogo(grupos: MaterialApi[]): CatalogoAdaptado {
     });
   }
   return { materiales, variantes, grupos: indice };
+}
+
+/* ── Productos del catálogo ──────────────────────────────────────────────── */
+
+/** Prefijo de los productos de accesorios: así se reconocen sus líneas del carrito. */
+export const PREFIJO_ACCESORIOS = "accesorios-";
+
+const CRISTAL = "#cfe8f2";
+
+/** Cómo se presenta cada categoría del Almacén (por su nombre); la primera que calce. */
+const PRESENTACION: [RegExp, { ilustracion: IlustracionId; tono: string; resumen: string }][] = [
+  [/bisagra/, { ilustracion: "bisagra", tono: CRISTAL, resumen: "Bisagras para tapas, puertas y vitrinas de acrílico." }],
+  [/tornillo/, { ilustracion: "tornillo", tono: "#b9bec4", resumen: "Tornillos para fijar y armar piezas de acrílico." }],
+  [/barra|tubo|perfil/, { ilustracion: "separador", tono: CRISTAL, resumen: "Barras, tubos y perfiles de acrílico cristal para armar y reforzar." }],
+  [/soporte|sujetador/, { ilustracion: "separador", tono: CRISTAL, resumen: "Soportes, sujetadores y bases para instalar y exhibir acrílico." }],
+  [/manija|cerradura|chapa|cerrojo/, { ilustracion: "accesorios", tono: CRISTAL, resumen: "Jaladores, chapas y cerrojos para cajas, ánforas y vitrinas." }],
+  [/herramienta/, { ilustracion: "accesorios", tono: "#1f15c4", resumen: "Herramientas para doblar, pegar y trabajar el acrílico." }],
+  [/adhesivo|pegamento/, { ilustracion: "adhesivo", tono: "#1f15c4", resumen: "Adhesivos para unir acrílico y superficie sólida." }],
+  [/cinta/, { ilustracion: "cinta", tono: CRISTAL, resumen: "Cintas para instalar sin perforar." }],
+];
+
+function presentacionDe(categoria: string): { ilustracion: IlustracionId; tono: string; resumen: string } {
+  const n = slug(categoria).replace(/-/g, " ");
+  return (
+    PRESENTACION.find(([re]) => re.test(n))?.[1] ?? {
+      ilustracion: "accesorios",
+      tono: CRISTAL,
+      resumen: `${categoria} para trabajar e instalar acrílico.`,
+    }
+  );
+}
+
+/**
+ * Los accesorios del sistema como productos estándar de la tienda: uno por
+ * categoría del Almacén, con cada accesorio como presentación (su nombre y su
+ * precio de Odoo). Puro.
+ */
+export function adaptarAccesorios(accesorios: AccesorioApi[]): Producto[] {
+  const porCategoria = new Map<string, AccesorioApi[]>();
+  for (const a of accesorios) {
+    if (!(a.precio > 0)) continue;
+    porCategoria.set(a.categoria, [...(porCategoria.get(a.categoria) ?? []), a]);
+  }
+  return [...porCategoria].map(([categoria, lista]): Producto => {
+    const id = `${PREFIJO_ACCESORIOS}${slug(categoria)}`;
+    const pres = presentacionDe(categoria);
+    const variantes = lista.map((a) => ({ id: a.id, etiqueta: a.nombre, precio: a.precio, stock: stockDe(a.disponibilidad) }));
+    const hayStock = variantes.some((v) => v.stock > 0);
+    return {
+      id,
+      slug: id,
+      nombre: categoria,
+      tipo: "estandar",
+      categoriaId: "accesorios",
+      resumen: pres.resumen,
+      descripcion: `${pres.resumen} Elige la presentación: el precio es por unidad e incluye IGV.`,
+      caracteristicas: [
+        `${variantes.length} ${variantes.length === 1 ? "presentación" : "presentaciones"}`,
+        "Precio por unidad, con IGV",
+        hayStock ? "Entrega desde stock" : "Consulta disponibilidad",
+      ],
+      ilustracion: pres.ilustracion,
+      tono: pres.tono,
+      precioDesde: Math.min(...variantes.map((v) => v.precio)),
+      variantes,
+      disponibilidad: hayStock ? "stock" : "bajo-pedido",
+      plazoDias: 1,
+      // Para el buscador: "bisagra 25mm" encuentra la categoría por sus presentaciones.
+      etiquetas: lista.map((a) => a.nombre),
+    };
+  });
+}
+
+/** Las planchas del sistema como productos del catálogo (una por material). Puro. */
+export function productosDePlanchas(c: CatalogoAdaptado): Producto[] {
+  return c.materiales.flatMap((m): Producto[] => {
+    const vs = c.variantes.filter((v) => v.materialId === m.id);
+    if (!vs.length) return [];
+    const resumen = m.descripcion || `Planchas enteras de ${m.nombre}.`;
+    return [
+      {
+        id: `plancha-${m.id}`,
+        slug: `plancha-${m.id}`,
+        nombre: `Plancha de ${m.nombre}`,
+        tipo: "plancha",
+        categoriaId: "planchas",
+        resumen,
+        descripcion: resumen,
+        caracteristicas: [
+          `Espesores: ${m.espesores.map((e) => String(e).replace(".", ",")).join(" · ")} mm`,
+          `${m.colores.length} color${m.colores.length > 1 ? "es" : ""}`,
+          m.laser.compatible ? "Apto para corte láser" : "No apto para corte láser",
+        ],
+        ilustracion: "planchas",
+        tono: m.colores[0]?.hex,
+        precioDesde: Math.min(...vs.map((v) => v.precio)),
+        materialId: m.id,
+        disponibilidad: vs.some((v) => v.stock > 0) ? "stock" : "bajo-pedido",
+        plazoDias: 1,
+        etiquetas: [],
+      },
+    ];
+  });
 }
