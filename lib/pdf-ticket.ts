@@ -48,6 +48,8 @@ export interface DatosTicket {
   lineas: LineaTicket[];
   total: number;
   pagado: number;
+  /** Nota en efectivo: con cuánto pagó el cliente. Saca el vuelto en el ticket. */
+  entregado?: number | null;
   empresa?: Partial<ConfigEmpresa>;
 }
 
@@ -139,6 +141,10 @@ export async function generarPdfTicket(d: DatosTicket): Promise<Uint8Array> {
   par("TOTAL", money(d.total), { negrita: true, tamano: 10 });
   if (d.pagado > 0) par("Pagado", money(d.pagado));
   par("Saldo", money(saldo), { negrita: saldo > 0 });
+  if (d.entregado && d.entregado > 0) {
+    par("Efectivo entregado", money(d.entregado));
+    par("Vuelto", money(Math.max(0, d.entregado - d.pagado)), { negrita: true });
+  }
   espacio(8);
 
   if (d.tipo === "nota_venta") {
