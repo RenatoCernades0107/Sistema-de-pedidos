@@ -6,8 +6,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Contactos } from "./contactos";
 import { Plantillas } from "./plantillas";
 import { Campanas } from "./campanas";
+import { Seguimiento } from "./seguimiento";
 
-type Vista = "contactos" | "plantillas" | "campanas";
+type Vista = "contactos" | "plantillas" | "campanas" | "seguimiento";
 
 function Contador({ n }: { n: number }) {
   return <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">{n}</span>;
@@ -40,6 +41,7 @@ export function Marketing({
             Campañas
             <Contador n={campanas.length} />
           </TabsTrigger>
+          <TabsTrigger value="seguimiento">Seguimiento</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="contactos">
@@ -50,6 +52,9 @@ export function Marketing({
       </TabsContent>
       <TabsContent value="campanas">
         <Campanas campanas={campanas} plantillas={plantillas} />
+      </TabsContent>
+      <TabsContent value="seguimiento">
+        <Seguimiento campanas={campanas} plantillas={plantillas} />
       </TabsContent>
     </Tabs>
   );

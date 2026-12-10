@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Film, Image as ImageIcon, Paperclip, Plus, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { Film, Image as ImageIcon, Paperclip, Pencil, Plus, RefreshCw, Send, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   enviarAAprobacionAccion,
@@ -76,7 +76,9 @@ function CuerpoConVariables({ texto }: { texto: string }) {
 
 export function Plantillas({ plantillas }: { plantillas: PlantillaMarketing[] }) {
   const router = useRouter();
-  const [nueva, setNueva] = useState<EntradaPlantilla | null>(null);
+  /** El formulario abierto: `editar` = cambiar un borrador que ya existe (el nombre no se toca). */
+  const [dialogo, setDialogo] = useState<{ inicial: EntradaPlantilla; editar: boolean } | null>(null);
+  const setNueva = (inicial: EntradaPlantilla) => setDialogo({ inicial, editar: false });
   const [sincronizando, sincronizar] = useTransition();
   const [enviando, setEnviando] = useState<string | null>(null);
   const [, enviar] = useTransition();
@@ -184,6 +186,28 @@ export function Plantillas({ plantillas }: { plantillas: PlantillaMarketing[] })
                     </Button>
                   )}
                   {p.estado === "BORRADOR" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setDialogo({
+                          inicial: {
+                            nombre: p.nombre,
+                            cuerpo: p.cuerpo,
+                            pie: p.pie,
+                            headerTipo: p.headerTipo,
+                            mediaPath: p.mediaPath,
+                          },
+                          editar: true,
+                        })
+                      }
+                      disabled={enviando === p.id}
+                    >
+                      <Pencil />
+                      Editar
+                    </Button>
+                  )}
+                  {p.estado === "BORRADOR" && (
                     <Button size="sm" onClick={() => aprobar(p)} disabled={enviando === p.id}>
                       <Send />
                       {enviando === p.id ? "Enviando…" : "Enviar a aprobación"}
@@ -196,7 +220,14 @@ export function Plantillas({ plantillas }: { plantillas: PlantillaMarketing[] })
         </ul>
       )}
 
-      {nueva && <DialogoPlantilla key={nueva.nombre} inicial={nueva} alCerrar={() => setNueva(null)} />}
+      {dialogo && (
+        <DialogoPlantilla
+          key={`${dialogo.editar ? "editar" : "nueva"}:${dialogo.inicial.nombre}`}
+          inicial={dialogo.inicial}
+          editar={dialogo.editar}
+          alCerrar={() => setDialogo(null)}
+        />
+      )}
     </div>
   );
 }
@@ -226,7 +257,20 @@ function VerMedia({ path, tipo }: { path: string; tipo: HeaderPlantilla }) {
   );
 }
 
-function DialogoPlantilla({ inicial, alCerrar }: { inicial: EntradaPlantilla; alCerrar: () => void }) {
+/**
+ * Crea una plantilla o edita un borrador. Al editar, el nombre queda fijo: el
+ * servidor reemplaza el borrador por nombre, y un nombre nuevo crearía otra
+ * plantilla dejando la anterior suelta.
+ */
+function DialogoPlantilla({
+  inicial,
+  editar = false,
+  alCerrar,
+}: {
+  inicial: EntradaPlantilla;
+  editar?: boolean;
+  alCerrar: () => void;
+}) {
   const router = useRouter();
   const [datos, setDatos] = useState({
     nombre: inicial.nombre,
@@ -320,7 +364,9 @@ function DialogoPlantilla({ inicial, alCerrar }: { inicial: EntradaPlantilla; al
         toast.error(r.error);
         return;
       }
-      toast.success("Plantilla guardada como borrador", { description: "Envíala a aprobación cuando esté lista." });
+      toast.success(editar ? "Borrador actualizado" : "Plantilla guardada como borrador", {
+        description: "Envíala a aprobación cuando esté lista.",
+      });
       alCerrar();
       router.refresh();
     });
@@ -329,25 +375,31 @@ function DialogoPlantilla({ inicial, alCerrar }: { inicial: EntradaPlantilla; al
     <Dialog open onOpenChange={(v) => !v && alCerrar()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Nueva plantilla</DialogTitle>
-          <DialogDescription>Categoría marketing, en español. Se guarda como borrador.</DialogDescription>
+          <DialogTitle>{editar ? "Editar borrador" : "Nueva plantilla"}</DialogTitle>
+          <DialogDescription>
+            {editar
+              ? "Los cambios reemplazan este borrador. Sigue sin enviarse a Meta."
+              : "Categoría marketing, en español. Se guarda como borrador."}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground text-xs">Partir de:</span>
-          {PLANTILLAS_SUGERIDAS.map((s) => (
-            <Button
-              key={s.nombre}
-              type="button"
-              variant={datos.nombre === s.nombre ? "secondary" : "outline"}
-              size="xs"
-              onClick={() => usarSugerida(s)}
-            >
-              <Sparkles />
-              {s.nombre}
-            </Button>
-          ))}
-        </div>
+        {!editar && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground text-xs">Partir de:</span>
+            {PLANTILLAS_SUGERIDAS.map((s) => (
+              <Button
+                key={s.nombre}
+                type="button"
+                variant={datos.nombre === s.nombre ? "secondary" : "outline"}
+                size="xs"
+                onClick={() => usarSugerida(s)}
+              >
+                <Sparkles />
+                {s.nombre}
+              </Button>
+            ))}
+          </div>
+        )}
 
         <form
           className="flex flex-col gap-3"
@@ -357,9 +409,14 @@ function DialogoPlantilla({ inicial, alCerrar }: { inicial: EntradaPlantilla; al
           }}
         >
           <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
-            <Campo label="Nombre" requerido ayuda="Minúsculas, números y guion bajo.">
+            <Campo
+              label="Nombre"
+              requerido
+              ayuda={editar ? "El nombre no cambia al editar." : "Minúsculas, números y guion bajo."}
+            >
               <Input
                 value={datos.nombre}
+                readOnly={editar}
                 onChange={(e) => cambiar("nombre", nombreMeta(e.target.value))}
                 className="font-mono"
                 placeholder="liquidacion_pc_clientes"
