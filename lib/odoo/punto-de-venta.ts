@@ -221,7 +221,7 @@ export async function prepararNotaPos(datos: DatosNota): Promise<NotaPosPreparad
       amount_total: total, amount_tax: monto(value.amount_tax ?? 0), amount_paid: total, amount_return: 0,
       lines: lineas,
       payment_ids: [crear({ uuid: uuidDe(datos.id, "pago"), payment_method_id: metodo.id, payment_date: base.date_order, amount: total, name: metodo.nota })],
-      [campoNota]: `Cobro: ${metodo.nota}`,
+      [campoNota ?? "note"]: `Cobro: ${metodo.nota}`,
     },
   };
 }
