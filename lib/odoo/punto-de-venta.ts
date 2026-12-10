@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { DESTINOS_COBRO_NOTA, ERROR_LIMITE_NOTA_VENTA, LIMITE_NOTA_VENTA, type DestinoCobroNota } from "../nota-venta";
 import type { LineaParaOdoo } from "./pedidos-venta";
-import { camposExistentes, ejecutar, ErrorOdoo, idDe, nombreDe, texto } from "./rpc";
+import { camposExistentes, ejecutar, ErrorOdoo, idDe, nombreDe, texto, uidOdoo } from "./rpc";
 
 type Fila = Record<string, unknown>;
 type Crear = [0, 0, Fila];
@@ -42,17 +42,29 @@ async function cajaDeNotas() {
   return caja;
 }
 
-async function sesionDeCaja(caja: Fila) {
+/**
+ * Odoo 15-17 no tiene `uuid` en `pos.order`: allí la nota se identifica por su
+ * referencia de caja (`pos_reference`) y se registra con `create_from_ui`.
+ */
+async function esLegado() {
+  return !(await camposExistentes(ORDEN, ["uuid"])).includes("uuid");
+}
+
+const referenciaLegado = (uuid: string) => `Nota ${uuid}`;
+
+async function sesionDeCaja(caja: Fila, legado: boolean) {
+  const camposSesion = await camposExistentes(SESION, ["state", "cash_register_balance_start", "update_stock_at_closing", "rescue"]);
   const buscar = async () => (await ejecutar<Fila[]>(SESION, "search_read", [[
-    ["config_id", "=", caja.id], ["state", "!=", "closed"], ["rescue", "=", false],
+    ["config_id", "=", caja.id], ["state", "!=", "closed"],
+    ...(camposSesion.includes("rescue") ? [["rescue", "=", false]] : []),
   ]], {
-    fields: ["state", "cash_register_balance_start", "update_stock_at_closing"],
+    fields: camposSesion.filter((c) => c !== "rescue"),
     order: "id desc", limit: 1,
   }))[0];
   let sesion: Fila | undefined = await buscar();
   if (!sesion) {
     try {
-      await ejecutar(PUNTO, "open_ui", [[caja.id]]);
+      await ejecutar(PUNTO, legado ? "open_session_cb" : "open_ui", [[caja.id]]);
     } catch (error) {
       // Otro registro o un cajero pudo abrirla entre la lectura y el intento.
       sesion = await buscar();
@@ -65,7 +77,18 @@ async function sesionDeCaja(caja: Fila) {
     throw new ErrorOdoo("Caja Andahuaylas está configurada para descontar stock al cerrar sesión. En Odoo, cambia la actualización de inventario a tiempo real y vuelve a abrir la caja.");
   }
   if (sesion?.state === "opening_control") {
-    await ejecutar(SESION, "set_opening_control", [[sesion.id], monto(sesion.cash_register_balance_start), "Apertura desde el sistema de pedidos con el saldo esperado de Odoo."]);
+    const nota = "Apertura desde el sistema de pedidos con el saldo esperado de Odoo.";
+    const saldo = typeof sesion.cash_register_balance_start === "number" ? sesion.cash_register_balance_start : 0;
+    if (legado) {
+      // Odoo 15: `set_cashbox_pos`; en 16-17 ya existe `set_opening_control`.
+      try {
+        await ejecutar(SESION, "set_opening_control", [[sesion.id], saldo, nota]);
+      } catch {
+        await ejecutar(SESION, "set_cashbox_pos", [[sesion.id], saldo, nota]);
+      }
+    } else {
+      await ejecutar(SESION, "set_opening_control", [[sesion.id], monto(saldo), nota]);
+    }
     sesion = await buscar();
   }
   if (sesion?.state !== "opened") {
@@ -103,15 +126,16 @@ export interface NotaPosPreparada {
   valores: Fila;
   uuid: string;
   requierePicking: boolean;
+  /** Odoo 15-17: se cobra con `create_from_ui` y se busca por `pos_reference`. */
+  legado?: boolean;
 }
 
 /** Calcula impuestos en una orden virtual de Odoo y deja listos los datos del cobro. */
 export async function prepararNotaPos(datos: DatosNota): Promise<NotaPosPreparada> {
-  const campos = await camposExistentes(ORDEN, ["uuid", "general_note", "internal_note"]);
-  const campoNota = campos.includes("internal_note") ? "internal_note" : "general_note";
-  if (!campos.includes("uuid") || !campos.includes(campoNota)) {
-    throw new ErrorOdoo("Se necesita Odoo 18 o posterior para sincronizar notas de venta con el Punto de Venta.");
-  }
+  const campos = await camposExistentes(ORDEN, ["uuid", "general_note", "internal_note", "note"]);
+  const legado = !campos.includes("uuid");
+  const campoNota = ["internal_note", "general_note", "note"].find((c) => campos.includes(c));
+  const camposLinea = legado ? await camposExistentes("pos.order.line", ["note", "customer_note", "full_product_name"]) : [];
   if (!datos.lineas.length) throw new ErrorOdoo("La nota de venta necesita al menos un producto.");
 
   const caja = await cajaDeNotas();
@@ -130,7 +154,7 @@ export async function prepararNotaPos(datos: DatosNota): Promise<NotaPosPreparad
     ["id", "in", [...new Set(productos.flatMap((p) => ids(p.taxes_id)))]], ["company_id", "parent_of", company],
   ]], { context });
   const productosPorId = new Map(productos.map((p) => [p.id, p]));
-  const session_id = await sesionDeCaja(caja);
+  const session_id = await sesionDeCaja(caja, legado);
   const base = {
     session_id, company_id: company, config_id: caja.id, partner_id: datos.clienteId,
     pricelist_id: idDe(caja.pricelist_id) || false,
@@ -139,6 +163,9 @@ export async function prepararNotaPos(datos: DatosNota): Promise<NotaPosPreparad
   };
 
   const requierePicking = productos.some((p) => p.type === "consu" || p.type === "product");
+  if (legado) {
+    return prepararLegado(datos, { caja, base, metodo, productosPorId, impuestos, context, campoNota, camposLinea, requierePicking });
+  }
   const lineas: Crear[] = [];
   // Un número acotado de llamadas por vez para los pedidos con muchos ítems.
   for (let desde = 0; desde < datos.lineas.length; desde += 8) {
@@ -199,10 +226,72 @@ export async function prepararNotaPos(datos: DatosNota): Promise<NotaPosPreparad
   };
 }
 
-async function buscarNota(uuid: string) {
-  const [orden] = await ejecutar<Fila[]>(ORDEN, "search_read", [[["uuid", "=", uuid]]], {
-    fields: ["name", "pos_reference", "state", "amount_total", "amount_paid", "picking_ids", "failed_pickings"], limit: 1,
-  });
+type Contexto = {
+  caja: Fila; base: Fila & { date_order: string; session_id: number };
+  metodo: { id: number; nota: string }; productosPorId: Map<unknown, Fila>;
+  impuestos: number[]; context: Fila; campoNota?: string; camposLinea: string[]; requierePicking: boolean;
+};
+
+/** Odoo 15-17: los importes se calculan con `account.tax.compute_all`. */
+async function prepararLegado(datos: DatosNota, c: Contexto): Promise<NotaPosPreparada> {
+  const lineas: Crear[] = [];
+  let total = 0;
+  let sinImpuestos = 0;
+  for (let desde = 0; desde < datos.lineas.length; desde += 8) {
+    const bloque = await Promise.all(datos.lineas.slice(desde, desde + 8).map(async (l) => {
+      const p = c.productosPorId.get(l.productoId);
+      if (!p) throw new ErrorOdoo(`El producto «${l.nombreProducto}» ya no existe en Odoo.`);
+      if (p.tracking && p.tracking !== "none" && !l.lote) {
+        throw new ErrorOdoo(`El producto «${l.nombreProducto}» necesita un lote o número de serie para descontarlo en la caja.`);
+      }
+      const taxIds = ids(p.taxes_id).filter((id) => c.impuestos.includes(id));
+      let excl = Math.round(l.precioUnitario * l.cantidad * 100) / 100;
+      let incl = excl;
+      if (taxIds.length) {
+        const r = await ejecutar<{ total_excluded: number; total_included: number }>(
+          "account.tax", "compute_all", [taxIds, l.precioUnitario, false, l.cantidad], { context: c.context },
+        );
+        excl = monto(r.total_excluded);
+        incl = monto(r.total_included);
+      }
+      const notaLinea = c.camposLinea.find((x) => x === "customer_note" || x === "note");
+      return { excl, incl, linea: crear({
+        product_id: l.productoId, qty: l.cantidad, price_unit: l.precioUnitario, discount: 0,
+        tax_ids: [[6, 0, taxIds]], price_subtotal: excl, price_subtotal_incl: incl,
+        ...(c.camposLinea.includes("full_product_name") && { full_product_name: l.nombreProducto }),
+        ...(l.descripcion && notaLinea && { [notaLinea]: l.descripcion }),
+        pack_lot_ids: l.lote ? [crear({ lot_name: l.lote })] : [],
+      }) };
+    }));
+    for (const b of bloque) { total += b.incl; sinImpuestos += b.excl; lineas.push(b.linea); }
+  }
+  total = centimos(total) / 100;
+  if (total <= 0) throw new ErrorOdoo("El total de la nota de venta debe ser mayor que cero.");
+  if (centimos(total) > centimos(LIMITE_NOTA_VENTA)) throw new ErrorOdoo(ERROR_LIMITE_NOTA_VENTA);
+  const uuid = uuidDe(datos.id, "orden");
+  const fecha = c.base.date_order;
+  return {
+    total, uuid, legado: true, requierePicking: c.requierePicking,
+    valores: {
+      name: referenciaLegado(uuid), uid: uuid, server_id: false,
+      pos_session_id: c.base.session_id, user_id: await uidOdoo(), sequence_number: 0,
+      creation_date: fecha.replace(" ", "T"), partner_id: datos.clienteId,
+      fiscal_position_id: c.base.fiscal_position_id, pricelist_id: c.base.pricelist_id,
+      amount_total: total, amount_tax: centimos(total - sinImpuestos) / 100, amount_paid: total, amount_return: 0,
+      to_invoice: false, is_tipped: false, tip_amount: 0,
+      lines: lineas,
+      statement_ids: [crear({ name: fecha, payment_method_id: c.metodo.id, amount: total })],
+      ...(c.campoNota && { [c.campoNota]: `Cobro: ${c.metodo.nota}` }),
+    },
+  };
+}
+
+async function buscarNota(uuid: string, legado = false) {
+  const campos = legado
+    ? await camposExistentes(ORDEN, ["name", "pos_reference", "state", "amount_total", "amount_paid", "picking_ids", "failed_pickings"])
+    : ["name", "pos_reference", "state", "amount_total", "amount_paid", "picking_ids", "failed_pickings"];
+  const dominio = legado ? [["pos_reference", "=", referenciaLegado(uuid)]] : [["uuid", "=", uuid]];
+  const [orden] = await ejecutar<Fila[]>(ORDEN, "search_read", [dominio], { fields: campos, limit: 1 });
   return orden;
 }
 
@@ -226,23 +315,33 @@ async function notaCobrada(orden: Fila, total: number, requierePicking?: boolean
 }
 
 export async function recuperarNotaPos(id: string, total: number) {
-  const orden = await buscarNota(uuidDe(id, "orden"));
+  const orden = await buscarNota(uuidDe(id, "orden"), await esLegado());
   return orden ? notaCobrada(orden, total) : null;
 }
 
 export async function cobrarNotaPos(preparada: NotaPosPreparada, codigo: string) {
-  const existente = await buscarNota(preparada.uuid);
+  const legado = !!preparada.legado;
+  const existente = await buscarNota(preparada.uuid, legado);
   if (existente) return notaCobrada(existente, preparada.total, preparada.requierePicking);
   let errorDeCobro: unknown;
   try {
-    await ejecutar(ORDEN, "sync_from_ui", [[{
-      ...preparada.valores,
-      name: `Pedido ${codigo}`,
-    }]]);
+    if (legado) {
+      // La referencia queda fija para poder recuperar la nota; el pedido va en la nota interna.
+      const valores = { ...preparada.valores };
+      for (const c of ["internal_note", "general_note", "note"]) {
+        if (typeof valores[c] === "string") valores[c] = `Pedido ${codigo} · ${valores[c]}`;
+      }
+      await ejecutar(ORDEN, "create_from_ui", [[{ id: valores.uid, to_invoice: false, data: valores }], false]);
+    } else {
+      await ejecutar(ORDEN, "sync_from_ui", [[{
+        ...preparada.valores,
+        name: `Pedido ${codigo}`,
+      }]]);
+    }
   } catch (error) {
     errorDeCobro = error;
   }
-  const orden = await buscarNota(preparada.uuid);
+  const orden = await buscarNota(preparada.uuid, legado);
   if (orden) return notaCobrada(orden, preparada.total, preparada.requierePicking);
   if (errorDeCobro) throw errorDeCobro;
   throw new ErrorOdoo("Odoo no devolvió la nota cobrada. Reintenta desde el pedido.");
