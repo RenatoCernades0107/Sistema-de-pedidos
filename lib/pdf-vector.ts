@@ -9,6 +9,13 @@
  * cúbicas: no se aproximan a tramos rectos. Los trazos de línea (cotas, ejes)
  * se ignoran, salvo que se pida `incluirTrazos`.
  *
+ * Un relleno siempre es una forma cerrada (termina en `Z`). Un trazo de línea
+ * solo se cierra si el PDF lo cierra o si vuelve a donde empezó: una línea
+ * abierta (una costilla, una franja, un arco suelto) sale SIN `Z`. No se le
+ * inventa un cierre: cerrarla la volvería una forma falsa (una línea ida y
+ * vuelta, sin área). Las zonas que encierran las líneas las arma el motor CAD
+ * (`cad/motor/plantillas/contorno.py`).
+ *
  * La salida está en milímetros, con el origen abajo a la izquierda y Y hacia
  * arriba (como el sandbox): cada trazo es un `d` de SVG con `M`, `L`, `C` y `Z`.
  */
@@ -24,9 +31,13 @@ export type RegionPagina = {
 export type ContornoVectorial = {
   anchoMm: number;
   altoMm: number;
-  /** Un `d` de SVG por subtrazado cerrado, en mm. */
+  /** Un `d` de SVG por subtrazado, en mm: con `Z` si es una forma cerrada, sin `Z` si es una línea abierta. */
   trazos: string[];
   segmentos: number;
+  /** Cuántos de los trazos son líneas abiertas (solo con `incluirTrazos`). */
+  lineasAbiertas: number;
+  /** Cuántas líneas se descartaron por ser marcas sueltas (no tocan el dibujo y son chicas). */
+  marcasDescartadas: number;
   /** Cómo volver de mm a la página: ver `TransformacionContorno`. */
   transformacion: TransformacionContorno;
 };
@@ -209,6 +220,125 @@ function cajaDe(s: Subtrazado): [number, number, number, number] {
 
 const num = (n: number) => String(Math.round(n * 1000) / 1000);
 
+/** Si un subtrazado sin `closePath` termina donde empezó (en puntos de página). */
+function vuelveAlInicio(s: Subtrazado): boolean {
+  const ultimo = s.segmentos.at(-1)?.puntos.at(-1);
+  return !!ultimo && s.segmentos.length > 1 && Math.hypot(ultimo[0] - s.inicio[0], ultimo[1] - s.inicio[1]) < 0.01;
+}
+
+/** Una clave para reconocer el mismo subtrazado dibujado dos veces (relleno y borde, o repetido). */
+function claveDe(s: Subtrazado, forma: boolean): string {
+  // Con los puntos de control: dos curvas distintas pueden unir los mismos extremos.
+  const puntos = [s.inicio, ...s.segmentos.flatMap((seg) => seg.puntos)];
+  // Cerrada, da igual dónde empiece o hacia dónde vaya; abierta, da igual hacia dónde vaya.
+  const textos = puntos.map(([x, y]) => `${Math.round(x * 100)},${Math.round(y * 100)}`);
+  return (forma ? "F" : "L") + (forma ? [...textos].sort() : textos[0] < textos.at(-1)! ? textos : [...textos].reverse()).join(";");
+}
+
+/** Distancia de un punto a un segmento. */
+function distanciaPuntoSegmento(p: Punto, a: Punto, b: Punto): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const largo2 = dx * dx + dy * dy;
+  const t = largo2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / largo2)) : 0;
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+/** Si dos segmentos se cruzan o pasan a menos de `tol`. */
+function segmentosCerca(a: Punto, b: Punto, c: Punto, d: Punto, tol: number): boolean {
+  const lado = (p: Punto, q: Punto, r: Punto) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = lado(c, d, a);
+  const d2 = lado(c, d, b);
+  const d3 = lado(a, b, c);
+  const d4 = lado(a, b, d);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  return (
+    Math.min(
+      distanciaPuntoSegmento(a, c, d),
+      distanciaPuntoSegmento(b, c, d),
+      distanciaPuntoSegmento(c, a, b),
+      distanciaPuntoSegmento(d, a, b),
+    ) <= tol
+  );
+}
+
+/** Un subtrazado como polilínea (en puntos de página), para ver qué toca a qué. */
+function polilineaDe(s: Subtrazado & { forma: boolean }): Punto[] {
+  const puntos: Punto[] = [s.inicio];
+  let previo = s.inicio;
+  for (const seg of s.segmentos) {
+    if (seg.puntos.length === 1) puntos.push(seg.puntos[0]);
+    else puntos.push(...aplanarCubica(previo, seg.puntos[0], seg.puntos[1], seg.puntos[2]));
+    previo = seg.puntos[seg.puntos.length - 1];
+  }
+  if (s.forma) puntos.push(s.inicio);
+  return puntos;
+}
+
+/** Hasta cuántos tramos de polilínea se buscan marcas sueltas (comparar todo contra todo cuesta). */
+const MAX_TRAMOS_MARCAS = 6000;
+/** Una marca suelta mide menos que esta fracción de la diagonal del dibujo. */
+const FRACCION_MARCA = 0.1;
+
+/**
+ * Quita las MARCAS SUELTAS: grupos de líneas abiertas que no tocan nada más del
+ * dibujo y son chicos (las esquinas de la caja de una cota, rayitas de
+ * referencia). No cierran ninguna zona, así que no sirven para cortar, y si se
+ * quedan agrandan la caja del contorno y lo dejan a una escala falsa. Un grupo
+ * con alguna forma cerrada, o grande, se queda.
+ */
+function descartarMarcasSueltas<T extends Subtrazado & { forma: boolean }>(
+  elegidos: T[],
+): { usados: T[]; descartados: number } {
+  if (!elegidos.some((s) => !s.forma) || elegidos.length < 2) return { usados: elegidos, descartados: 0 };
+  const polilineas = elegidos.map(polilineaDe);
+  if (polilineas.reduce((n, p) => n + p.length, 0) > MAX_TRAMOS_MARCAS) return { usados: elegidos, descartados: 0 };
+  const cajas = elegidos.map(cajaDe);
+  const total = cajas.reduce((c, k) => [Math.min(c[0], k[0]), Math.min(c[1], k[1]), Math.max(c[2], k[2]), Math.max(c[3], k[3])]);
+  const diagonal = Math.hypot(total[2] - total[0], total[3] - total[1]);
+  const tol = Math.max(0.3, diagonal * 0.003);
+
+  // Grupos de lo que se toca (unión-búsqueda).
+  const padre = elegidos.map((_, i) => i);
+  const raiz = (i: number): number => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
+  const tocan = (i: number, j: number) => {
+    const [a, b] = [cajas[i], cajas[j]];
+    if (a[0] > b[2] + tol || b[0] > a[2] + tol || a[1] > b[3] + tol || b[1] > a[3] + tol) return false;
+    const [p, q] = [polilineas[i], polilineas[j]];
+    for (let m = 1; m < p.length; m++) {
+      for (let n = 1; n < q.length; n++) if (segmentosCerca(p[m - 1], p[m], q[n - 1], q[n], tol)) return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < elegidos.length; i++) {
+    for (let j = i + 1; j < elegidos.length; j++) if (raiz(i) !== raiz(j) && tocan(i, j)) padre[raiz(j)] = raiz(i);
+  }
+
+  const grupos = new Map<number, number[]>();
+  elegidos.forEach((_, i) => grupos.set(raiz(i), [...(grupos.get(raiz(i)) ?? []), i]));
+  const fuera = new Set<number>();
+  for (const miembros of grupos.values()) {
+    if (miembros.some((i) => elegidos[i].forma)) continue;
+    const c = miembros
+      .map((i) => cajas[i])
+      .reduce((c, k) => [Math.min(c[0], k[0]), Math.min(c[1], k[1]), Math.max(c[2], k[2]), Math.max(c[3], k[3])]);
+    if (Math.hypot(c[2] - c[0], c[3] - c[1]) < diagonal * FRACCION_MARCA) for (const i of miembros) fuera.add(i);
+  }
+  if (fuera.size === 0 || fuera.size === elegidos.length) return { usados: elegidos, descartados: 0 };
+  return { usados: elegidos.filter((_, i) => !fuera.has(i)), descartados: fuera.size };
+}
+
+/**
+ * Separa los trazos en formas (con `Z`) y líneas abiertas (sin `Z`): las formas
+ * se rellenan y las líneas solo se dibujan (un `fill` cerraría la línea a la fuerza).
+ */
+export function separarTrazos(trazos: readonly string[]): { formas: string[]; lineas: string[] } {
+  const formas: string[] = [];
+  const lineas: string[] = [];
+  for (const t of trazos) (/Z\s*$/i.test(t) ? formas : lineas).push(t);
+  return { formas, lineas };
+}
+
 /**
  * El contorno de la región `region` de la página `pagina` (desde 1), a la
  * medida de `anchoMm` de ancho. Lanza `ErrorContorno` si no hay relleno
@@ -241,7 +371,10 @@ export async function extraerContornoVectorial(
     const lista = await hoja.getOperatorList();
     let ctm: Matriz = base;
     const pila: Matriz[] = [];
-    const elegidos: Subtrazado[] = [];
+    const elegidos: (Subtrazado & { forma: boolean })[] = [];
+    // Un relleno con su borde dibujado aparte trae el mismo subtrazado dos veces: va una.
+    const vistos = new Set<string>();
+    let lineasIgnoradas = 0;
 
     for (let i = 0; i < lista.fnArray.length; i++) {
       const fn = lista.fnArray[i];
@@ -255,14 +388,34 @@ export async function extraerContornoVectorial(
       } else if (fn === OPS.paintFormXObjectEnd) ctm = pila.pop() ?? base;
       else if (fn === OPS.constructPath) {
         const pintura = args[0] as number;
-        if (!RELLENO.has(pintura) && !(incluirTrazos && SOLO_TRAZO.has(pintura))) continue;
+        const relleno = RELLENO.has(pintura);
+        if (!relleno && !(incluirTrazos && SOLO_TRAZO.has(pintura))) {
+          // Sin `incluirTrazos`, se cuentan las líneas de la región para decir que el dibujo es de líneas.
+          if (SOLO_TRAZO.has(pintura)) {
+            for (const s of (args[1] as ArrayLike<number>[]).flatMap((datos) => subtrazadosDe(datos, ctm))) {
+              const [x0, y0, x1, y1] = cajaDe(s);
+              if (x0 >= rx0 - holgura && y0 >= ry0 - holgura && x1 <= rx1 + holgura && y1 <= ry1 + holgura) lineasIgnoradas++;
+            }
+          }
+          continue;
+        }
         for (const s of (args[1] as ArrayLike<number>[]).flatMap((datos) => subtrazadosDe(datos, ctm))) {
           const [x0, y0, x1, y1] = cajaDe(s);
-          if (x0 >= rx0 - holgura && y0 >= ry0 - holgura && x1 <= rx1 + holgura && y1 <= ry1 + holgura) elegidos.push(s);
+          if (!(x0 >= rx0 - holgura && y0 >= ry0 - holgura && x1 <= rx1 + holgura && y1 <= ry1 + holgura)) continue;
+          const forma = relleno || !!s.cerrado || vuelveAlInicio(s);
+          const clave = claveDe(s, forma);
+          if (vistos.has(clave)) continue;
+          vistos.add(clave);
+          elegidos.push({ ...s, forma });
         }
       }
     }
 
+    if (elegidos.length === 0 && lineasIgnoradas > 0) {
+      throw new ErrorContorno(
+        `No hay relleno vectorial dentro de esa región, pero sí ${lineasIgnoradas} línea(s): el dibujo está hecho con líneas. Vuelve a llamar con incluir_trazos.`,
+      );
+    }
     if (elegidos.length === 0) {
       throw new ErrorContorno(
         "No hay relleno vectorial dentro de esa región. Revisa que la región encierre el logo entero (si el dibujo es una imagen y no un vector, esta herramienta no sirve).",
@@ -275,11 +428,14 @@ export async function extraerContornoVectorial(
       );
     }
 
+    // Las marcas sueltas (esquinas de una cota, rayitas) no son del logo: no cuentan ni para la medida.
+    const { usados, descartados } = descartarMarcasSueltas(elegidos);
+
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
-    for (const s of elegidos) {
+    for (const s of usados) {
       const c = cajaExactaDe(s);
       x0 = Math.min(x0, c[0]);
       y0 = Math.min(y0, c[1]);
@@ -293,12 +449,13 @@ export async function extraerContornoVectorial(
     // De píxeles de página (Y hacia abajo) a milímetros (Y hacia arriba, origen en la esquina).
     const mm = ([x, y]: Punto): string => `${num((x - x0) * k)} ${num((y1 - y) * k)}`;
 
-    const trazos = elegidos.map((s) => {
+    const trazos = usados.map((s) => {
       const partes = [`M ${mm(s.inicio)}`];
       for (const seg of s.segmentos) {
         partes.push(seg.puntos.length === 1 ? `L ${mm(seg.puntos[0])}` : `C ${seg.puntos.map(mm).join(" ")}`);
       }
-      partes.push("Z");
+      // Solo una forma se cierra: una línea abierta queda abierta.
+      if (s.forma) partes.push("Z");
       return partes.join(" ");
     });
 
@@ -307,6 +464,8 @@ export async function extraerContornoVectorial(
       altoMm: Math.round(alto * k * 1000) / 1000,
       trazos,
       segmentos,
+      lineasAbiertas: usados.filter((s) => !s.forma).length,
+      marcasDescartadas: descartados,
       transformacion: { x0, y1, k },
     };
   } finally {
@@ -416,7 +575,10 @@ export async function extraerTrazosPdf(bytes: Uint8Array, opciones: { pagina: nu
   }
 }
 
-/** Un PNG (base64) del contorno, relleno en negro sobre blanco, para que el modelo compruebe que es el logo. */
+/**
+ * Un PNG (base64) del contorno, relleno en negro sobre blanco, para que el modelo
+ * compruebe que es el logo. Las líneas abiertas se dibujan como líneas.
+ */
 export async function previsualizarContorno(c: Pick<ContornoVectorial, "anchoMm" | "altoMm" | "trazos">): Promise<string> {
   const { createCanvas, Path2D } = await import("@napi-rs/canvas");
   const margen = 24;
@@ -430,8 +592,17 @@ export async function previsualizarContorno(c: Pick<ContornoVectorial, "anchoMm"
   ctx.fillRect(0, 0, w, h);
   // Y hacia arriba, como los milímetros del contorno.
   ctx.setTransform(k, 0, 0, -k, margen, h - margen);
-  ctx.fillStyle = "#111111";
-  ctx.fill(new Path2D(c.trazos.join(" ")), "evenodd");
+  const { formas, lineas } = separarTrazos(c.trazos);
+  if (formas.length) {
+    ctx.fillStyle = "#111111";
+    ctx.fill(new Path2D(formas.join(" ")), "evenodd");
+  }
+  if (lineas.length) {
+    // Un dibujo de líneas: se ven las líneas, de 2 px.
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 2 / k;
+    ctx.stroke(new Path2D(lineas.join(" ")));
+  }
   return lienzo.toBuffer("image/png").toString("base64");
 }
 
@@ -513,14 +684,17 @@ export async function previsualizarSobrePlano(
 
     // El contorno, de mm a lienzo: x = lx(cx0 + mm_x / k), y = ly(cy1 − mm_y / k).
     const s = escala / k;
-    const camino = new Path2D(contorno.trazos.join(" "));
+    const { formas } = separarTrazos(contorno.trazos);
     ctx.save();
     ctx.setTransform(s, 0, 0, -s, lx(cx0), ly(cy1));
-    ctx.fillStyle = "rgba(220, 38, 38, 0.28)";
-    ctx.fill(camino, "evenodd");
+    if (formas.length) {
+      ctx.fillStyle = "rgba(220, 38, 38, 0.28)";
+      ctx.fill(new Path2D(formas.join(" ")), "evenodd");
+    }
+    // Todo con borde rojo: las líneas abiertas solo se ven así.
     ctx.strokeStyle = "#dc2626";
     ctx.lineWidth = 2 / s;
-    ctx.stroke(camino);
+    ctx.stroke(new Path2D(contorno.trazos.join(" ")));
     ctx.restore();
 
     // La medida, en una etiqueta arriba a la izquierda.

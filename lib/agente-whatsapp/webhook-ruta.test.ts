@@ -42,6 +42,13 @@ describe("POST /api/whatsapp/webhook", () => {
     expect(procesar).not.toHaveBeenCalled();
   });
 
+  it("con varios números, acepta la firma de cualquiera de sus secretos", async () => {
+    vi.stubEnv("KAPSO_WEBHOOK_SECRET", ` ${SECRETO} , secreto-numero-2 `);
+    expect((await pedir(firmar(cuerpo))).status).toBe(200);
+    expect((await pedir(firmar(cuerpo, "secreto-numero-2"))).status).toBe(200);
+    expect((await pedir(firmar(cuerpo, "otro-secreto"))).status).toBe(401);
+  });
+
   it("sin el secreto configurado no acepta nada", async () => {
     vi.stubEnv("KAPSO_WEBHOOK_SECRET", "");
     expect((await pedir(firmar(cuerpo))).status).toBe(503);

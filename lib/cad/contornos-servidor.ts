@@ -104,6 +104,8 @@ export async function extraerYGuardarContorno(
     altoMm: contorno.altoMm,
     trazos: contorno.trazos.length,
     segmentos: contorno.segmentos,
+    lineasAbiertas: contorno.lineasAbiertas,
+    marcasDescartadas: contorno.marcasDescartadas,
     imagenes: [
       ...(superpuesta ? [`data:image/jpeg;base64,${superpuesta.toString("base64")}`] : []),
       ...(silueta ? [`data:image/png;base64,${silueta}`] : []),

@@ -127,6 +127,16 @@ con `con_fondo`, `fondo_<n>`.
   despiece, el DXF y el costo) y en el 3D se arma curvada, como una pared por
   dentro del borde (`Pieza.armado`). Una forma con agujeros lleva también la
   pared de cada agujero. Si la tira mide más de 2440 mm, da el aviso `tira_larga`.
+- Un contorno con líneas abiertas (un logo dibujado con trazos, sin relleno: ver
+  abajo) da como forma la silueta de las zonas que encierran sus líneas, sin
+  agujeros. Las líneas que no cierran ninguna zona dan el aviso `lineas_sueltas`;
+  si ninguna línea encierra nada, 422 en `contorno`.
+- `frontal` = `"entero"` (por defecto) o `"por_partes"`. Por partes, el frontal es
+  un mosaico: una pieza `frontal_<n>_<k>` por cada zona que encierran las líneas
+  del contorno (franjas, letras, ®), con su posición en el nombre; juntas llenan
+  la silueta sin huecos (el hueco de una «o» es una pieza más). La tira lateral y
+  el fondo siguen el borde de afuera. El color de cada zona es el material de su
+  copia (`cambiar_piezas`).
 
 ## `POST /dxf`
 Entrada: la de `/generar` más `"opciones": { "kerf_mm": 0, "separacion_mm": 5 }`
@@ -192,11 +202,13 @@ seguridad y despliegue en `cad/sandbox/README.md`). Cabecera `X-API-Key` si
 - Todo lo que recibe `codigo` (`/ejecutar`, `/dxf`, `/dxf/planchas`, `/step`, `/render` con código)
   acepta también `contornos?: { <nombre>: { ancho_mm, alto_mm, trazos: [d, …] } }`: logos
   extraídos de un PDF (`lib/pdf-vector.ts`), en mm, origen abajo a la izquierda, Y hacia arriba;
-  cada `d` es un trazo de SVG cerrado con `M`, `L`, `C` y `Z`. Hasta 20 contornos, 5000 trazos
+  cada `d` es un trazo de SVG con `M`, `L`, `C` y `Z`: con `Z`, una forma cerrada (un relleno);
+  sin `Z`, una línea abierta (un trazo del dibujo, con `incluir_trazos`). Hasta 20 contornos, 5000 trazos
   cada uno y 2 000 000 de caracteres en total por contorno. El código los pide con
   `from diseno import caras_de_contorno, medidas_de_contorno`: `caras_de_contorno(nombre)` →
   lista de `Face` planas en mm, de izquierda a derecha (un trazo dentro de otro es un agujero;
-  par-impar), con las curvas Bézier originales. Un nombre inexistente es un error de ejecución
+  par-impar), con las curvas Bézier originales; si el contorno trae líneas abiertas, las siluetas
+  de las zonas que encierran (`motor/plantillas/contorno.py`, `particion_de_trazos`). Un nombre inexistente es un error de ejecución
   que lista los disponibles. La app los guarda en `cad_contornos` y los manda con cada llamada:
   el sandbox no conserva nada entre ejecuciones.
 - `POST /ejecutar {codigo}` → lo de `/generar` sin `plantilla`/`parametros`:

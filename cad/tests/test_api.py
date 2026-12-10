@@ -222,3 +222,12 @@ def test_401_con_clave_configurada(monkeypatch):
         assert mala.status_code == 401, ruta
         buena = getattr(cliente, metodo)(ruta, headers={"X-API-Key": "secreta"}, **kwargs)
         assert buena.status_code == 200, ruta
+
+
+def test_un_fallo_de_opencascade_se_explica_en_palabras():
+    from motor.api import explicar_fallo
+
+    texto = explicar_fallo(RuntimeError("TopoDS::Face"))
+    assert "borde no cierra" in texto and "TopoDS::Face" in texto
+    # Un mensaje que ya se entiende queda igual.
+    assert explicar_fallo(ValueError("La forma es demasiado angosta para esa tira.")) == "La forma es demasiado angosta para esa tira."

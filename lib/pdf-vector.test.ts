@@ -128,3 +128,68 @@ describe("extraerTrazosPdf", () => {
     await expect(extraerTrazosPdf(await pdfDePrueba(), { pagina: 3 })).rejects.toThrow(/no existe/);
   });
 });
+
+describe("un logo dibujado con líneas", () => {
+  /**
+   * Un «globo» de líneas (coordenadas de página desde ARRIBA a la izquierda): dos arcos abiertos, la base,
+   * una costilla y una marca de esquina suelta; y un cuadrado relleno con su borde dibujado aparte.
+   */
+  async function pdfDeLineas(): Promise<Uint8Array> {
+    const d = await PDFDocument.create();
+    const p = d.addPage([400, 300]);
+    const negro = rgb(0, 0, 0);
+    const linea = { x: 0, y: 300, borderColor: negro, borderWidth: 1 };
+    p.drawSvgPath("M 60 200 C 60 140 110 100 160 100", linea);
+    p.drawSvgPath("M 160 100 C 210 100 260 140 260 200", linea);
+    p.drawSvgPath("M 60 200 L 260 200", linea);
+    p.drawSvgPath("M 160 100 L 160 200", linea);
+    p.drawSvgPath("M 50 210 L 55 210", linea);
+    p.drawSvgPath("M 100 150 L 120 150 L 120 170 L 100 170 Z", { x: 0, y: 300, color: negro });
+    p.drawSvgPath("M 100 150 L 120 150 L 120 170 L 100 170 Z", linea);
+    return d.save();
+  }
+  const REGION_LINEAS = { x0: 0.1, y0: 0.2, x1: 0.7, y1: 0.75 };
+
+  it("sin incluirTrazos explica que el dibujo es de líneas", async () => {
+    const pdf = await pdfDeLineas();
+    // Solo la marca de esquina (x 50–55, y 210).
+    const soloLineas = { x0: 0.1, y0: 0.68, x1: 0.15, y1: 0.72 };
+    await expect(extraerContornoVectorial(pdf, { pagina: 1, region: soloLineas, anchoMm: 900 })).rejects.toThrow(/incluir_trazos/);
+  });
+
+  it("las líneas abiertas quedan abiertas: no se les inventa un cierre", async () => {
+    const c = await extraerContornoVectorial(await pdfDeLineas(), { pagina: 1, region: REGION_LINEAS, anchoMm: 900, incluirTrazos: true });
+    const abiertas = c.trazos.filter((t) => !t.endsWith("Z"));
+    // Dos arcos, la base y la costilla (la marca suelta se descarta).
+    expect(abiertas).toHaveLength(4);
+    expect(c.lineasAbiertas).toBe(4);
+    expect(abiertas.every((t) => !/Z/.test(t))).toBe(true);
+    // El cuadrado relleno y su borde son el mismo: va una sola forma.
+    expect(c.trazos.filter((t) => t.endsWith("Z"))).toHaveLength(1);
+  });
+
+  it("deja fuera las marcas sueltas: no cuentan para la medida", async () => {
+    const c = await extraerContornoVectorial(await pdfDeLineas(), { pagina: 1, region: REGION_LINEAS, anchoMm: 900, incluirTrazos: true });
+    // La marca (x 50–55) no toca el globo: se descarta y el ancho es el del globo, de x 60 a 260.
+    expect(c.marcasDescartadas).toBe(1);
+    expect(c.trazos.some((t) => t.startsWith("M 0 0 L 22.5 0"))).toBe(false);
+    expect(c.transformacion.k).toBeCloseTo(900 / 200, 6);
+    expect(c.altoMm).toBeCloseTo(450, 1);
+  });
+
+  it("la silueta dibuja las líneas sin rellenarlas", async () => {
+    const c = await extraerContornoVectorial(await pdfDeLineas(), { pagina: 1, region: REGION_LINEAS, anchoMm: 900, incluirTrazos: true });
+    const png = Buffer.from(await previsualizarContorno(c), "base64");
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+  });
+});
+
+describe("separarTrazos", () => {
+  it("separa las formas cerradas de las líneas abiertas", async () => {
+    const { separarTrazos } = await import("./pdf-vector");
+    expect(separarTrazos(["M 0 0 L 1 0 L 1 1 Z", "M 0 0 L 5 5", "M 0 0 C 1 1 2 2 3 3 Z "])).toEqual({
+      formas: ["M 0 0 L 1 0 L 1 1 Z", "M 0 0 C 1 1 2 2 3 3 Z "],
+      lineas: ["M 0 0 L 5 5"],
+    });
+  });
+});

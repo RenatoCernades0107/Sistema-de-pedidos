@@ -74,10 +74,12 @@ export async function POST(request: Request) {
       avisos: leidos.avisos,
     } satisfies RespuestaContorno);
   } catch (x) {
-    if (x instanceof ErrorContorno || x instanceof Error) {
-      if (!(x instanceof ErrorContorno)) console.error("[cortes] contorno", x);
-      return error(x instanceof ErrorContorno || /DXF|contorno|dibujo|detalle|tamaño|líneas/i.test(x.message) ? x.message : "No se pudo leer el archivo.", 422);
-    }
-    return error("No se pudo leer el archivo.", 500);
+    // El mensaje se toma antes de mirar si es un ErrorContorno: tiene la misma forma que Error y,
+    // según la versión de TypeScript, la rama de «no es ErrorContorno» deja `x` como `never`.
+    const mensaje = x instanceof Error ? x.message : null;
+    if (mensaje === null) return error("No se pudo leer el archivo.", 500);
+    const propio = x instanceof ErrorContorno;
+    if (!propio) console.error("[cortes] contorno", x);
+    return error(propio || /DXF|contorno|dibujo|detalle|tamaño|líneas/i.test(mensaje) ? mensaje : "No se pudo leer el archivo.", 422);
   }
 }
