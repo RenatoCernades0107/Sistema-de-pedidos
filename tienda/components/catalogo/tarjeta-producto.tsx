@@ -2,11 +2,13 @@ import Link from "next/link";
 import { ArrowUpRight, Sparkles } from "lucide-react";
 import type { Producto } from "@/lib/dominio/tipos";
 import { soles } from "@/lib/formato";
+import { MODULOS } from "@/lib/config/modulos";
+import { RUTA_A_MEDIDA } from "@/lib/config/rutas";
 import { Insignia } from "@/components/ui/insignia";
 import { Ilustracion } from "./ilustracion";
 
 export function rutaProducto(p: Producto) {
-  if (p.tipo === "personalizable" && p.plantillaId) return `/personalizar/${p.plantillaId}`;
+  if (p.tipo === "personalizable") return MODULOS.terminados && p.plantillaId ? `/personalizar/${p.plantillaId}` : RUTA_A_MEDIDA;
   if (p.tipo === "plancha" && p.materialId) return `/materiales/${p.materialId}`;
   if (p.tipo === "servicio") return "/corte-laser";
   return `/producto/${p.slug}`;

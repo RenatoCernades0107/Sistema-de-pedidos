@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Cpu, Layers3, Ruler, Truck } from "lucide-react";
 import { Migas } from "@/components/catalogo/migas";
 import { BotonEnlace } from "@/components/ui/boton";
+import { RUTA_A_MEDIDA } from "@/lib/config/rutas";
 
 export const metadata: Metadata = { title: "Nosotros" };
 
@@ -35,7 +36,7 @@ export default function Pagina() {
         </div>
         <div className="mt-10 flex flex-wrap gap-3">
           <BotonEnlace href="/contacto">Contáctanos</BotonEnlace>
-          <BotonEnlace href="/personalizar" variante="secundario">
+          <BotonEnlace href={RUTA_A_MEDIDA} variante="secundario">
             Diseña a medida
           </BotonEnlace>
         </div>
