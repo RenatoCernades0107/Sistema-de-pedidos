@@ -196,6 +196,8 @@ export function NuevoPedidoForm({
   const [cliente, setCliente] = useState<ClienteOdoo | null>(previo ? previo.cliente : clienteInicial ?? null);
   const [cargandoClienteVarios, setCargandoClienteVarios] = useState(false);
   const [avisoClienteVarios, setAvisoClienteVarios] = useState(false);
+  // Nota de venta en efectivo: con cuánto paga el cliente, para calcular el vuelto.
+  const [entregado, setEntregado] = useState("");
   const [contacto, setContacto] = useState<ContactoOdoo | null>(previo?.contacto ?? null);
   const [lineas, setLineas] = useState<Linea[]>(previo?.lineas ?? []);
   const [corte, setCorte] = useState<{ clave: string | null; borrador?: BorradorCorte } | null>(() =>
@@ -640,7 +642,11 @@ export function NuevoPedidoForm({
 
       void adjuntos.terminar();
       if (alCrear) alCrear(resultado.codigo);
-      else router.push(`/pedidos/${resultado.codigo}`);
+      else if (v.tipoDocumentoVenta === "nota_venta") {
+        // La nota sale impresa apenas se registra: el detalle la manda a la térmica.
+        const efectivo = v.metodoPago === "efectivo" && Number(entregado) > 0 ? `&entregado=${Number(entregado)}` : "";
+        router.push(`/pedidos/${resultado.codigo}?imprimir=nota${efectivo}`);
+      } else router.push(`/pedidos/${resultado.codigo}`);
     },
     (errores) => {
       const problema = problemaDeTrabajo();
@@ -1386,6 +1392,36 @@ export function NuevoPedidoForm({
               </Select>
             </Campo>
           )}
+          {esNota && cobraAhora && metodoPago === "efectivo" && (() => {
+            const recibido = Number(entregado.replace(",", "."));
+            const cobro = tipoPago === "contado" ? total : abono;
+            const vuelto = recibido - cobro;
+            return (
+              <Campo
+                label="Monto entregado"
+                ayuda={
+                  !entregado || !Number.isFinite(recibido)
+                    ? "Con cuánto paga el cliente, para calcular el vuelto."
+                    : vuelto < 0
+                      ? `Faltan ${money(-vuelto)}.`
+                      : undefined
+                }
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <Input
+                    inputMode="decimal"
+                    className="w-full max-w-40"
+                    placeholder="0.00"
+                    value={entregado}
+                    onChange={(e) => setEntregado(e.target.value.replace(/[^\d.,]/g, ""))}
+                  />
+                  {entregado && Number.isFinite(recibido) && vuelto >= 0 && (
+                    <span className="text-lg font-semibold">Vuelto: {money(vuelto)}</span>
+                  )}
+                </div>
+              </Campo>
+            );
+          })()}
           {esNota && metodoPago === "yape_plin" && (
             <div ref={bloqueCobroNota} className="scroll-mt-24">
               <Campo grupo label="Destino del cobro" requerido error={form.formState.errors.destinoCobroNota?.message}>

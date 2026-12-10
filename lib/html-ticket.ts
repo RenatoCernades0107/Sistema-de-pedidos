@@ -65,6 +65,7 @@ ${lineas}
 ${par("TOTAL", money(d.total), "total")}
 ${d.pagado > 0 ? par("Pagado", money(d.pagado)) : ""}
 ${par("Saldo", money(saldo), saldo > 0 ? "b" : "")}
+${d.entregado && d.entregado > 0 ? par("Efectivo entregado", money(d.entregado)) + par("Vuelto", money(Math.max(0, d.entregado - d.pagado)), "b") : ""}
 <div class="esp"></div>
 ${d.tipo === "nota_venta" ? `<div class="c chico">Documento sin valor tributario.<br>Canjeable por boleta o factura.</div><div class="esp"></div>` : ""}
 <div class="c b">¡Gracias por su compra!</div>

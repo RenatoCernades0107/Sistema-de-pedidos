@@ -9,7 +9,7 @@
  * no deja, se abre el PDF en otra pestaña.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Printer, ReceiptText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,10 +22,11 @@ export function ImprimirTicket({ codigo, comprobante, mostrarNota }: {
   const [imprimiendo, setImprimiendo] = useState<"comprobante" | "nota" | null>(null);
   const ruta = `/pedidos/${encodeURIComponent(codigo)}/ticket`;
 
-  const imprimir = async (cual: "comprobante" | "nota") => {
+  const imprimir = async (cual: "comprobante" | "nota", entregado?: string | null) => {
     // La nota la arma la app: va en HTML para que la térmica la imprima como Odoo.
     // La boleta o factura sigue siendo el PDF que da Odoo.
-    const url = cual === "nota" ? `${ruta}?tipo=nota_venta&formato=html` : ruta;
+    const extra = entregado ? `&entregado=${encodeURIComponent(entregado)}` : "";
+    const url = cual === "nota" ? `${ruta}?tipo=nota_venta&formato=html${extra}` : ruta;
     setImprimiendo(cual);
     try {
       const r = await fetch(url, { cache: "no-store" });
@@ -56,6 +57,25 @@ export function ImprimirTicket({ codigo, comprobante, mostrarNota }: {
       setImprimiendo(null);
     }
   };
+
+  // Recién registrada (`?imprimir=nota`): se manda a imprimir sola, una vez.
+  const auto = useRef(false);
+  useEffect(() => {
+    if (auto.current || !mostrarNota) return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("imprimir") !== "nota") return;
+    const t = setTimeout(() => {
+      auto.current = true;
+      const entregado = q.get("entregado");
+      q.delete("imprimir");
+      q.delete("entregado");
+      const resto = q.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${resto ? `?${resto}` : ""}`);
+      void imprimir("nota", entregado);
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mostrarNota]);
 
   const Icono = (cual: "comprobante" | "nota", base: typeof Printer) =>
     imprimiendo === cual ? <Loader2 className="size-3.5 animate-spin" /> : base === Printer ? <Printer className="size-3.5" /> : <ReceiptText className="size-3.5" />;

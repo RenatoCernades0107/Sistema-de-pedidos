@@ -113,6 +113,7 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     })),
     total: pedido.monto_total ?? lineas.reduce((s, l) => s + (l.importe ?? 0), 0),
     pagado: pedido.monto_pagado ?? 0,
+    entregado: Number(url.searchParams.get("entregado")) || null,
     empresa,
   };
 
