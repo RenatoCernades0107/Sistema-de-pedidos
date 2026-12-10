@@ -3,7 +3,8 @@
 /**
  * Imprimir el ticket de 80 mm del pedido: la boleta o factura (si ya se emitió
  * en Odoo) o la nota de venta, que va a nombre de "CLIENTES VARIOS" cuando no
- * hay cliente. El PDF se carga en un marco oculto y se manda a imprimir: sale
+ * hay cliente. La nota va en HTML, como la imprime Odoo; la boleta o factura, en
+ * PDF. Se carga en un marco oculto y se manda a imprimir: sale
  * el diálogo con la impresora térmica ya a la medida del papel. Si el navegador
  * no deja, se abre el PDF en otra pestaña.
  */
@@ -22,15 +23,20 @@ export function ImprimirTicket({ codigo, comprobante, mostrarNota }: {
   const ruta = `/pedidos/${encodeURIComponent(codigo)}/ticket`;
 
   const imprimir = async (cual: "comprobante" | "nota") => {
-    const url = cual === "nota" ? `${ruta}?tipo=nota_venta` : ruta;
+    // La nota la arma la app: va en HTML para que la térmica la imprima como Odoo.
+    // La boleta o factura sigue siendo el PDF que da Odoo.
+    const url = cual === "nota" ? `${ruta}?tipo=nota_venta&formato=html` : ruta;
     setImprimiendo(cual);
     try {
       const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) throw new Error((await r.text()) || "No se pudo armar el ticket.");
-      const pdf = URL.createObjectURL(await r.blob());
+      const esHtml = (r.headers.get("Content-Type") ?? "").startsWith("text/html");
+      const archivo = await r.blob();
+      const pdf = URL.createObjectURL(archivo);
       const marco = document.createElement("iframe");
       marco.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-      marco.src = pdf;
+      if (esHtml) marco.srcdoc = await archivo.text();
+      else marco.src = pdf;
       marco.onload = () => {
         try {
           marco.contentWindow?.focus();
