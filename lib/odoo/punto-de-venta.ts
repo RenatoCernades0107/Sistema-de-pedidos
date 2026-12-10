@@ -98,8 +98,10 @@ async function sesionDeCaja(caja: Fila, legado: boolean) {
 }
 
 async function metodoDeCobro(caja: Fila, destino: DestinoCobroNota) {
+  // Odoo 15 no tiene `type` en los métodos de pago: allí lo que no es efectivo es banco.
+  const conTipo = (await camposExistentes("pos.payment.method", ["type"])).includes("type");
   const metodos = await ejecutar<Fila[]>("pos.payment.method", "read", [ids(caja.payment_method_ids)], {
-    fields: ["name", "is_cash_count", "type"],
+    fields: ["name", "is_cash_count", ...(conTipo ? ["type"] : [])],
   });
   const nombreDestino = DESTINOS_COBRO_NOTA[destino];
   const efectivo = destino === "caja";
@@ -108,13 +110,15 @@ async function metodoDeCobro(caja: Fila, destino: DestinoCobroNota) {
     zarela: process.env.ODOO_POS_METODO_ZARELA,
     clever: process.env.ODOO_POS_METODO_CLEVER,
   }[destino]?.trim();
-  const disponibles = metodos.filter((m) => efectivo ? m.is_cash_count === true : m.type === "bank");
+  const disponibles = metodos.filter((m) => efectivo ? m.is_cash_count === true : conTipo ? m.type === "bank" : m.is_cash_count !== true);
   const nombre = (m: Fila) => normalizar(texto(m.name) ?? "");
   const propios = disponibles.filter((m) => nombre(m).includes(normalizar(nombreDestino)));
   const genericos = disponibles.filter((m) => /\byape\b|\bplin\b/.test(nombre(m)) && !/\bzarela\b|\bclever\b/.test(nombre(m)));
+  // Si la caja tiene «Yape» y «Plin» por separado, el cobro se registra como Yape.
+  const soloYape = genericos.filter((m) => /\byape\b/.test(nombre(m)));
   const elegibles = configurado
     ? disponibles.filter((m) => nombre(m) === normalizar(configurado))
-    : efectivo ? disponibles : propios.length ? propios : genericos;
+    : efectivo ? disponibles : propios.length ? propios : genericos.length > 1 && soloYape.length === 1 ? soloYape : genericos;
   if (elegibles.length !== 1) {
     throw new ErrorOdoo(`Configura un método de pago de ${efectivo ? "efectivo" : `Yape/Plin para ${nombreDestino}`} en el Punto de Venta «${caja.name}».`);
   }
