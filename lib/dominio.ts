@@ -332,6 +332,11 @@ export interface PermisosRol {
   asignarResponsable: boolean;
   /** Corregir los datos de la agencia y de quien recoge en un envío a provincia. */
   editarEnvio: boolean;
+  /**
+   * Si puede mover el estado de este pedido. Ventas solo los de tienda (se
+   * entregan o están en tienda). Como `validar_escritura_por_rol()` en la base.
+   */
+  moverEstado: (p: Pedido) => boolean;
   /** Emitir en Odoo la factura o boleta de un pedido. Como `anotar_factura_de_pedido()` en la base. */
   emitirComprobantes: boolean;
   /** Emitir la guía de remisión electrónica. Como las políticas de `guias_remision`. */
@@ -417,6 +422,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: true,
     asignarResponsable: true,
     editarEnvio: true,
+    moverEstado: () => true,
     emitirComprobantes: true,
     emitirGuias: true,
     adjuntarArchivos: true,
@@ -455,6 +461,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: true,
     asignarResponsable: true,
     editarEnvio: true,
+    moverEstado: () => true,
     emitirComprobantes: false,
     emitirGuias: true,
     adjuntarArchivos: true,
@@ -493,6 +500,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: false,
     asignarResponsable: false,
     editarEnvio: false,
+    moverEstado: () => true,
     emitirComprobantes: false,
     emitirGuias: false,
     adjuntarArchivos: false,
@@ -518,9 +526,10 @@ export const ROLES: Record<Rol, PermisosRol> = {
   ventas: {
     nombre: "Ventas",
     descripcion:
-      "Cotiza y registra pedidos · ve montos y pagos · emite facturas y guías · solo lee productos, stock y precios · sin métricas ni configuración",
-    // Abre en los pedidos que registró; "todos" para consultar el estado de cualquiera.
-    alcances: ["mios", "todos"],
+      "Cotiza y registra pedidos · mueve el estado de los de tienda · ve montos y pagos · emite facturas y guías · solo lee productos, stock y precios · sin métricas ni configuración",
+    // Abre en los pedidos que registró; "tienda" para los que puede mover; "todos"
+    // para consultar el estado de cualquiera.
+    alcances: ["mios", "tienda", "todos"],
     base: () => true,
     verCliente: true,
     verTelefonoCliente: true,
@@ -532,6 +541,7 @@ export const ROLES: Record<Rol, PermisosRol> = {
     editarUbicacion: false,
     asignarResponsable: false,
     editarEnvio: false,
+    moverEstado: (p) => ALCANCES.tienda.filtro(p),
     emitirComprobantes: true,
     emitirGuias: true,
     adjuntarArchivos: false,
@@ -563,7 +573,10 @@ export function transicionesValidas(p: Pedido): Estado[] {
   if (p.estado === "entregado" || p.estado === "anulado") return [];
   switch (p.estado) {
     case "registrado":
-      return ["en_proceso", "anulado"];
+      // Una nota de venta es una venta rápida: puede entregarse de una vez.
+      return p.tipoDocumentoVenta === "nota_venta"
+        ? ["en_proceso", "entregado", "anulado"]
+        : ["en_proceso", "anulado"];
     case "en_proceso":
       return ["listo", "observado", "anulado"];
     case "observado":

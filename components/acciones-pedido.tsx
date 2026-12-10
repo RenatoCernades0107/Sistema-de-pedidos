@@ -86,6 +86,9 @@ export function MoverPedido({
     cambiarEstado(p.codigo, nuevo);
   };
 
+  // Un pedido abierto que este rol no mueve (Ventas, uno que no es de tienda): sin botones.
+  if (validas.length > 0 && !permisos.moverEstado(p)) return null;
+
   return (
     <>
       {validas.length === 0 ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROLES, gruposDe, tiposDeLineas } from "./dominio";
+import { ROLES, gruposDe, tiposDeLineas, transicionesValidas, type Pedido } from "./dominio";
 import { FORMATO_CODIGO } from "./esquemas";
 
 describe("tiposDeLineas", () => {
@@ -88,5 +88,21 @@ describe("gruposDe", () => {
 
   it("la biblioteca de procesos la leen todos los roles", () => {
     expect(Object.values(ROLES).every((r) => r.verProcesos)).toBe(true);
+  });
+});
+
+describe("estados para Ventas y notas de venta", () => {
+  const pedido = (p: Partial<Pedido>) => ({ estado: "registrado", esProvincia: false, entrega: "domicilio", ubicacion: "taller", ...p }) as Pedido;
+
+  it("una nota de venta puede pasar de Registrado a Entregado; una boleta o factura, no", () => {
+    expect(transicionesValidas(pedido({ tipoDocumentoVenta: "nota_venta" }))).toContain("entregado");
+    expect(transicionesValidas(pedido({ tipoDocumentoVenta: "boleta_factura" }))).not.toContain("entregado");
+  });
+
+  it("Ventas mueve solo los pedidos de tienda; los demás roles, todos", () => {
+    expect(ROLES.ventas.moverEstado(pedido({ entrega: "tienda" }))).toBe(true);
+    expect(ROLES.ventas.moverEstado(pedido({ ubicacion: "tienda" }))).toBe(true);
+    expect(ROLES.ventas.moverEstado(pedido({}))).toBe(false);
+    expect(ROLES.logistica.moverEstado(pedido({}))).toBe(true);
   });
 });
