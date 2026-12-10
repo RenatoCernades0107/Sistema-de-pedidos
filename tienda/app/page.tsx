@@ -55,7 +55,7 @@ export default async function Inicio() {
                 <Zap className="size-4 text-brand" /> Precio al instante
               </li>
               <li className="flex items-center gap-2">
-                <FileUp className="size-4 text-brand" /> O sube tu DXF/SVG
+                <FileUp className="size-4 text-brand" /> O sube tu DXF, SVG o PDF
               </li>
             </ul>
           </div>
@@ -117,7 +117,7 @@ export default async function Inicio() {
             </div>
             {MODULOS.archivos && <div className="mt-2 flex flex-wrap justify-center gap-2 text-sm">
               <Link href="/corte-laser/archivo" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
-                <FileUp className="size-4" /> ¿Tienes tu diseño? Súbelo en DXF o SVG
+                <FileUp className="size-4" /> ¿Tienes tu diseño? Súbelo en DXF, SVG o PDF vectorial
               </Link>
               <span className="text-muted-foreground">·</span>
               <Link href="/corte-laser/especial" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">

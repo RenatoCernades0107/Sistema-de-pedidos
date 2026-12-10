@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Servicio de corte láser" };
 
 const TODOS = [
   { href: "/corte-laser/figuras", icono: Ruler, titulo: "Piezas a medida", texto: "Arma una lista con distintas figuras, medidas y cantidades en el mismo material. Plano 2D con cotas y precio al instante.", cta: "Armar mi lista", puntos: ["Varias medidas en un pedido", "Medidas en cm o mm", "Precio por pieza y total"] },
-  { href: "/corte-laser/archivo", icono: FileUp, titulo: "Sube tu diseño", texto: "Carga tu archivo DXF o SVG: lo analizamos para mostrarte la vista previa, las medidas y un precio estimado.", cta: "Cargar archivo", puntos: ["DXF y SVG con vista previa", "AI y PDF con revisión", "Precio estimado"] },
+  { href: "/corte-laser/archivo", icono: FileUp, titulo: "Sube tu diseño", texto: "Carga tu archivo DXF, SVG o PDF vectorial: lo analizamos para mostrarte la vista previa, las medidas y el precio al instante.", cta: "Cargar archivo", puntos: ["DXF, SVG o PDF vectorial", "Vista previa y medidas", "Precio al instante"] },
   { href: "/corte-laser/especial", icono: PenTool, titulo: "Proyecto especial", texto: "¿Tienes un boceto, una foto o una idea? Cuéntanos qué necesitas y te ayudamos a preparar el diseño.", cta: "Solicitar asesoría", puntos: ["Imágenes y bocetos", "Asesoría técnica", "Cotización a medida"] },
 ];
 const PROYECTO = { href: "/cotizacion", icono: PenTool, titulo: "Cotiza un proyecto", texto: "¿Tienes un diseño, un boceto o una idea? Cuéntanos qué necesitas, adjunta tus archivos y un asesor te envía la cotización.", cta: "Cotizar mi proyecto", puntos: ["DXF, SVG, AI, PDF o fotos", "Asesoría técnica", "Respuesta por correo o WhatsApp"] };

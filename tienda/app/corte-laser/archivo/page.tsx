@@ -18,7 +18,7 @@ export default async function Pagina() {
       <div className="contenedor pt-6">
         <h1 className="text-3xl font-semibold tracking-tight">Sube tu diseño</h1>
         <p className="mt-2 mb-6 max-w-2xl text-muted-foreground">
-          Recomendamos DXF o SVG con contornos cerrados y a escala real. Analizamos el archivo para mostrarte la vista previa, las medidas, la longitud de corte y un precio estimado sujeto a revisión técnica.
+          Sube tu diseño en DXF, SVG o PDF vectorial, con contornos cerrados y a escala real. Analizamos el archivo para mostrarte la vista previa, las medidas, la longitud de corte y un precio estimado sujeto a revisión técnica.
         </p>
         <CargaArchivo materiales={materiales} servidor={servicios.cortes !== null} />
       </div>
