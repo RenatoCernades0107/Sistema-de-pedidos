@@ -79,8 +79,9 @@ interface ErrorJsonRpc {
 export function lugarDelError(debug: string | undefined): string | null {
   if (!debug) return null;
   const marcos = [...debug.matchAll(/File "([^"]+)", line (\d+), in (\S+)/g)];
-  // El último marco de un módulo (addons/…): el de la librería de Python o del núcleo no dice qué dato faltó.
-  const marco = marcos.reverse().find((m) => /\/addons\//.test(m[1])) ?? marcos[0];
+  /* El marco más profundo de Odoo (módulo o núcleo): los de la librería de
+     Python (re.py…) no dicen qué dato faltó; el del controlador, menos. */
+  const marco = marcos.reverse().find((m) => !/\/python3[^/]*\/(?!.*-packages)|\/controllers\/rpc\.py$/.test(m[1])) ?? marcos[0];
   if (!marco) return null;
   const archivo = marco[1].split("/").slice(-3).join("/");
   return `en ${marco[3]} (${archivo}:${marco[2]})`;
@@ -244,6 +245,10 @@ export async function ejecutar<T = unknown>(
   } catch (e) {
     // La API key pudo rotar mientras el uid seguía en caché.
     if (e instanceof ErrorOdoo && e.tipo?.includes("AccessDenied")) sesion = null;
+    // Un error interno (no de validación) dice además qué llamada lo causó.
+    if (e instanceof ErrorOdoo && e.message.startsWith("Odoo devolvió un error")) {
+      throw new ErrorOdoo(`${e.message} [${modelo}.${metodo}]`, e.tipo);
+    }
     throw e;
   }
 }
