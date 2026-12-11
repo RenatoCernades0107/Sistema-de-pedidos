@@ -102,7 +102,7 @@ const candidatos = Object.entries(camposFactura)
   )
   .map(([c, d]) => ({ campo: c, etiqueta: d.string, tipo: d.type, relacion: d.relation ?? "" }));
 console.table(candidatos);
-console.log("Por defecto la app escribe \"BCP · Op. 123456\" en `ref`. Otro campo: ODOO_CAMPO_OPERACION=<campo>.");
+console.log("La app escribe la orden de compra en `ref` y los abonos (\"Efectivo S/ 200.00 | BCP Op. 123456 S/ 158.00\") en `narration`.");
 const sunat = ["l10n_pe_edi_status", "edi_state"].filter((c) => c in camposFactura);
 console.log(`Estado del envío a SUNAT en la factura: ${sunat.length ? sunat.join(", ") : "(no hay campo)"}`);
 

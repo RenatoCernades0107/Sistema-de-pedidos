@@ -159,6 +159,38 @@ const dinero = z
   .max(99_999_999.99, "El monto es demasiado grande")
   .refine((n) => decimalesDe(n) <= 2, "Como máximo 2 decimales");
 
+/** Cuántos métodos de pago caben en un mismo cobro, contando el primero. */
+export const MAX_METODOS_PAGO = 5;
+
+/**
+ * Otro método con el que se pagó en el mismo cobro (una parte en efectivo y otra
+ * por transferencia, por ejemplo). Es un abono más, con su cuenta y su operación.
+ */
+export const esquemaPagoAdicional = z
+  .object({
+    monto: dinero.refine((n) => n > 0, "El monto tiene que ser mayor que cero"),
+    metodo: metodoPago,
+    cuentaId: cuentaBancariaId.default(null),
+    operacion: operacionPago,
+  })
+  .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
+
+const pagosAdicionales = z
+  .array(esquemaPagoAdicional)
+  .max(MAX_METODOS_PAGO - 1, `Como máximo ${MAX_METODOS_PAGO} métodos de pago`)
+  .default([]);
+
+/**
+ * Una fila de pago tal como la llena el formulario: el monto es texto mientras
+ * se escribe. `lib/pagos-varios.ts` la revisa y la convierte.
+ */
+const filaPagoForm = z.object({
+  monto: z.string(),
+  metodo: metodoPago,
+  cuentaId: z.string().nullable(),
+  operacion: z.string().max(40, "Es muy largo (máximo 40 caracteres)"),
+});
+
 /* ── Reglas compartidas por las dos capas ───────────────────────────────────── */
 
 interface DatosDeTrabajo {
@@ -245,6 +277,8 @@ export const esquemaFormNuevoPedido = z
     /** A qué cuenta entró el abono, si no fue en efectivo. */
     cuentaAbono: z.string().optional(),
     operacionAbono: z.string().trim().max(40, "Es muy largo (máximo 40 caracteres)").optional(),
+    /** Los demás métodos con los que se paga en el acto, además del primero. */
+    pagosAdicionales: z.array(filaPagoForm).optional(),
     /** El cliente pide el comprobante antes de pagar: no se cobra nada al registrar. */
     cobrarDespues: z.boolean().optional(),
     responsableId: z.string().optional(),
@@ -329,6 +363,8 @@ export const esquemaFormAbono = (saldo: number) =>
       metodo: metodoPago,
       cuentaId: cuentaBancariaId,
       operacion: z.string().trim().max(40, "Es muy largo (máximo 40 caracteres)").optional(),
+      /** Los demás métodos de este mismo abono. */
+      adicionales: z.array(filaPagoForm).optional(),
     })
     .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
 
@@ -526,6 +562,8 @@ export const esquemaAbono = z
     metodo: metodoPago,
     cuentaId: cuentaBancariaId.default(null),
     operacion: operacionPago,
+    /** Los demás métodos con los que se pagó en este mismo abono. */
+    adicionales: pagosAdicionales,
   })
   .refine((v) => !pideCuenta(v.metodo) || !!v.cuentaId, { path: ["cuentaId"], message: MENSAJE_CUENTA });
 
@@ -1013,6 +1051,11 @@ export const esquemaRegistroPedido = z
     /** A qué cuenta entró el abono inicial, si no fue en efectivo. */
     cuentaAbono: cuentaBancariaId.default(null),
     operacionAbono: operacionPago,
+    /**
+     * Los demás métodos con los que se paga al registrar, además del primero
+     * (`metodoPago`). Al contado, el primero se lleva lo que falta del total.
+     */
+    pagosAdicionales,
     /** Contado o a cuenta sin cobrar nada al registrar: el pago entra después. */
     cobrarDespues: z.boolean().default(false),
     responsableId: z.uuid().nullable(),
@@ -1080,6 +1123,13 @@ export const esquemaRegistroPedido = z
         path: ["abonoInicial"],
         message: "Un pedido al crédito no cobra nada al registrarse",
       });
+    }
+    if (v.pagosAdicionales.length) {
+      if (v.tipoDocumentoVenta === "nota_venta") {
+        ctx.addIssue({ code: "custom", path: ["pagosAdicionales"], message: "La nota de venta se paga con un solo método." });
+      } else if (!cobra) {
+        ctx.addIssue({ code: "custom", path: ["pagosAdicionales"], message: "Sin cobro al registrar no hay métodos de pago." });
+      }
     }
   });
 

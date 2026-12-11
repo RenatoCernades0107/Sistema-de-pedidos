@@ -9,6 +9,8 @@ import { useStore } from "@/lib/store";
 import { esquemaFormAbono, pideCuenta } from "@/lib/esquemas";
 import { cuentaPorDefecto, tituloCuentaCobro, type CuentaCobro } from "@/lib/cuentas-bancarias";
 import { SelectorCuentaCobro } from "@/components/selector-cuenta-cobro";
+import { PagosAdicionales } from "@/components/pagos-adicionales";
+import { pagosParaEnviar, problemaFilas, sumaFilas, type FilaPago } from "@/lib/pagos-varios";
 import { METODOS, saldoDe, type MetodoPago, type Pedido } from "@/lib/dominio";
 import { money } from "@/lib/formato";
 import { Button } from "@/components/ui/button";
@@ -48,32 +50,51 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
   const form = useForm<Campos>({
     resolver: zodResolver(esquema),
     mode: "onTouched",
-    defaultValues: { monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "" },
+    defaultValues: { monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "", adicionales: [] },
   });
 
   const abrir = (v: boolean) => {
     if (v) {
-      form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "" });
+      form.reset({ monto: "" as unknown as number, metodo: "efectivo", cuentaId: null, operacion: "", adicionales: [] });
+      setErrorMetodos(null);
       setPagadoVisto(p.montoPagado);
     }
     setAbierto(v);
   };
 
+  const [errorMetodos, setErrorMetodos] = useState<string | null>(null);
+  const filas: FilaPago[] = form.watch("adicionales") ?? [];
+  const sumaExtras = sumaFilas(filas);
+
   const guardar = form.handleSubmit(async (v) => {
-    const cuenta = v.metodo === "efectivo" ? undefined : cuentas.find((c) => c.id === v.cuentaId);
+    const extras = v.adicionales ?? [];
+    const problema =
+      problemaFilas(extras) ??
+      (Number(v.monto) + sumaFilas(extras) > saldo + 0.001
+        ? `Entre todos los métodos no pueden pasar el saldo (${money(saldo)}).`
+        : null);
+    setErrorMetodos(problema);
+    if (problema) return;
+
+    const tituloDe = (id: string | null) => {
+      const c = id ? cuentas.find((x) => x.id === id) : undefined;
+      return c ? { id: c.id, titulo: tituloCuentaCobro(c) } : null;
+    };
     const resultado = await registrarAbono(
       p.codigo,
       Number(v.monto),
       v.metodo as MetodoPago,
       pagadoVisto,
-      cuenta ? { id: cuenta.id, titulo: tituloCuentaCobro(cuenta) } : null,
+      v.metodo === "efectivo" ? null : tituloDe(v.cuentaId),
       v.metodo === "transferencia" ? v.operacion : null,
+      pagosParaEnviar(extras).map((a) => ({ ...a, cuenta: tituloDe(a.cuentaId) })),
     );
     if (resultado.ok) setAbierto(false);
   });
 
   const monto = Number(form.watch("monto")) || 0;
-  const restante = Math.max(0, saldo - monto);
+  const montoTotal = monto + sumaExtras;
+  const restante = Math.max(0, saldo - montoTotal);
   // Durante el envío propio el pedido ya pinta el abono nuevo: eso no es un cambio ajeno.
   const enviando = form.formState.isSubmitting;
   const pagado = saldo <= 0 && !enviando;
@@ -92,7 +113,7 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
         Registrar abono
       </DialogTrigger>
 
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className={filas.length ? "sm:max-w-lg" : "sm:max-w-sm"}>
         <DialogHeader>
           <DialogTitle>Registrar abono</DialogTitle>
           <DialogDescription>
@@ -126,11 +147,11 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
 
         <form onSubmit={guardar} noValidate className="flex flex-col gap-4">
           <Campo
-            label="Monto"
+            label={filas.length ? "Monto del método 1" : "Monto"}
             requerido
             error={form.formState.errors.monto?.message}
             ayuda={
-              monto > 0 && monto <= saldo
+              monto > 0 && montoTotal <= saldo
                 ? restante > 0
                   ? `Quedaría un saldo de ${money(restante)}.`
                   : "El pedido quedaría pagado."
@@ -157,7 +178,7 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
                 size="sm"
                 className="shrink-0"
                 onClick={() =>
-                  form.setValue("monto", saldo as unknown as number, {
+                  form.setValue("monto", Math.max(0, Math.round((saldo - sumaExtras) * 100) / 100) as unknown as number, {
                     shouldValidate: true,
                   })
                 }
@@ -167,7 +188,7 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
             </div>
           </Campo>
 
-          <Campo label="Método de pago" requerido>
+          <Campo label={filas.length ? "Método 1" : "Método de pago"} requerido>
             <Select
               value={form.watch("metodo")}
               onValueChange={(v) => {
@@ -215,6 +236,25 @@ export function RegistrarAbono({ pedido: p, cuentas = [] }: { pedido: Pedido; cu
                 {...form.register("operacion")}
               />
             </Campo>
+          )}
+
+          <PagosAdicionales
+            filas={filas}
+            onChange={(nuevas) => {
+              form.setValue("adicionales", nuevas);
+              setErrorMetodos(null);
+            }}
+            cuentas={cuentas}
+          />
+          {filas.length > 0 && (
+            <p className="text-muted-foreground text-xs">
+              En total {money(montoTotal)}. Cada método queda como un abono propio y sale en las observaciones de la factura.
+            </p>
+          )}
+          {errorMetodos && (
+            <p role="alert" className="text-destructive text-sm">
+              {errorMetodos}
+            </p>
           )}
 
           <DialogFooter>

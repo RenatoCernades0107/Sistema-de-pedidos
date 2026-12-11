@@ -5102,6 +5102,7 @@ export type Database = {
           p_nombre_persona_recoge?: string
           p_notas_entrega?: string
           p_orden_compra?: string
+          p_pagos_adicionales?: Json
           p_pos_solicitud?: string
           p_destino_cobro_nota?: string
           p_tipo_documento_venta?: string
@@ -5123,6 +5124,14 @@ export type Database = {
         Returns: string
       }
       despachar_push: { Args: never; Returns: undefined }
+      insertar_pagos: {
+        Args: { p_pagado_visto: number; p_pagos: Json; p_pedido_id: string }
+        Returns: undefined
+      }
+      registrar_abonos: {
+        Args: { p_pagado_visto: number; p_pagos: Json; p_pedido_id: string }
+        Returns: undefined
+      }
       enviar_conteo: {
         Args: { p_coincidencias: number; p_diferencias: number; p_id: string }
         Returns: undefined

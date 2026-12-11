@@ -15,7 +15,7 @@
  * completa esa en vez de crear otra.
  */
 
-import { comprobanteDeOdoo, textoOrdenCompra } from "./facturas-texto";
+import { comprobanteDeOdoo } from "./facturas-texto";
 import {
   camposExistentes,
   descargarReporte,
@@ -41,12 +41,15 @@ export interface DatosFactura {
   tipo: TipoComprobanteOdoo;
   /** Días de crédito. 0 (o null): pago inmediato. */
   plazoDias: number | null;
-  /** La orden de compra del cliente, si mandó una: sale en la factura. */
+  /**
+   * La orden de compra del cliente, si mandó una: va sola en la Referencia, que
+   * es la columna «ORDEN COMPRA / PEDIDO» del PDF.
+   */
   ordenCompra?: string | null;
   /**
-   * Lo que va en las observaciones (Referencia y Notas) al publicar: la orden de
-   * compra y las operaciones de los abonos. Si no se da, solo la orden de compra.
-   * Va antes de publicar porque el PDF de SUNAT se arma al publicar.
+   * Las Notas, que son las «Observaciones» del PDF: cómo se pagó
+   * (`textoPagosFactura`). Va antes de publicar porque el PDF de SUNAT se arma
+   * al publicar.
    */
   observaciones?: string | null;
 }
@@ -79,12 +82,24 @@ export type ResultadoFactura = FacturaOdoo & {
 export const DIRECCION_DE_RELLENO = "-";
 
 /**
- * El campo de la factura donde van las operaciones de los pagos. Por defecto la
- * Referencia (`ref`), que sale en la factura; si la empresa tiene un campo
- * propio, se dice en `ODOO_CAMPO_OPERACION` (`npm run odoo:facturacion` los
- * lista).
+ * Dónde sale cada cosa en el PDF de SUNAT (lo arma la localización, visto en
+ * F010-00038755): la Referencia (`ref`) es la columna «ORDEN COMPRA / PEDIDO»,
+ * y las Notas (`narration`), las «Observaciones».
  */
-const campoOperacion = () => (process.env.ODOO_CAMPO_OPERACION ?? "").trim() || "ref";
+const CAMPO_ORDEN_COMPRA = "ref";
+const CAMPO_OBSERVACIONES = "narration";
+
+/** Lo que se escribe en la factura: la orden de compra sola y los pagos. */
+async function valoresDeObservaciones(
+  ordenCompra: string | null | undefined,
+  observaciones: string | null | undefined,
+): Promise<Record<string, unknown>> {
+  const existentes = await camposExistentes("account.move", [CAMPO_ORDEN_COMPRA, CAMPO_OBSERVACIONES]);
+  const valores: Record<string, unknown> = {};
+  if (existentes.includes(CAMPO_ORDEN_COMPRA)) valores[CAMPO_ORDEN_COMPRA] = ordenCompra?.trim() || false;
+  if (existentes.includes(CAMPO_OBSERVACIONES)) valores[CAMPO_OBSERVACIONES] = observaciones?.trim() || false;
+  return valores;
+}
 
 /** Hoy en Lima, AAAA-MM-DD: la fecha de la factura. */
 export const hoyEnLima = (ahora = new Date()) =>
@@ -269,7 +284,7 @@ async function ponerOrdenCompraEnVenta(orderId: number, ordenCompra: string): Pr
 /**
  * Emite la factura (o boleta) de una venta: la crea si no hay, le pone el tipo,
  * la fecha, el plazo y la orden de compra del cliente (si hay), y la publica.
- * Las operaciones de los pagos se escriben aparte
+ * Los abonos que lleguen después se escriben aparte
  * (`actualizarObservacionesFactura`): pueden llegar después.
  */
 export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactura> {
@@ -299,13 +314,10 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
     valores.l10n_latam_document_type_id = documento;
   }
 
-  /* La orden de compra va en la Referencia y en las Notas antes de publicar: así
-     sale en el PDF que arma la localización al mandarla a SUNAT. Después, las
-     operaciones de los pagos se escriben a continuación sin borrarla. */
-  const textoOc = datos.observaciones?.trim() || textoOrdenCompra(ordenCompra);
-  if (textoOc) {
-    for (const campo of await camposExistentes("account.move", [campoOperacion(), "narration"])) valores[campo] = textoOc;
-  }
+  /* La orden de compra (en su columna) y los pagos (en Observaciones) van antes
+     de publicar: así salen en el PDF que arma la localización al mandarla a
+     SUNAT. Los abonos que lleguen después reescriben las Notas. */
+  Object.assign(valores, await valoresDeObservaciones(ordenCompra, datos.observaciones));
 
   await ejecutar("account.move", "write", [[facturaId], valores]);
   await exigirDocumentoDelCliente(facturaId, datos.tipo);
@@ -320,18 +332,15 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
 
 
 /**
- * Escribe las operaciones de los pagos en la Referencia (o el campo de
- * `ODOO_CAMPO_OPERACION`) y en las Notas de la factura. Sirve también con la
- * factura ya publicada: esos campos se pueden editar.
+ * Pone en la factura la orden de compra (Referencia) y los pagos (Notas). Sirve
+ * también con la factura ya publicada: esos campos se pueden editar.
  */
-export async function actualizarObservacionesFactura(facturaId: number, texto: string): Promise<void> {
-  const pedidos = [campoOperacion(), "narration"];
-  const existentes = await camposExistentes("account.move", pedidos);
-  if (!existentes.includes(campoOperacion())) {
-    throw new ErrorOdoo(`La factura de Odoo no tiene el campo ${campoOperacion()} (ODOO_CAMPO_OPERACION).`);
-  }
-  const valores: Record<string, unknown> = {};
-  for (const campo of new Set(existentes)) valores[campo] = texto;
+export async function actualizarObservacionesFactura(
+  facturaId: number,
+  datos: { ordenCompra: string | null | undefined; observaciones: string | null | undefined },
+): Promise<void> {
+  const valores = await valoresDeObservaciones(datos.ordenCompra, datos.observaciones);
+  if (!(CAMPO_OBSERVACIONES in valores)) throw new ErrorOdoo("La factura de Odoo no tiene el campo de Notas (narration).");
   await ejecutar("account.move", "write", [[facturaId], valores]);
 }
 

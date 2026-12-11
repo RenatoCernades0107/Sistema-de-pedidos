@@ -79,6 +79,8 @@ import { EditorCorte } from "@/components/cortes/editor-corte";
 import type { DatosDiseno } from "@/components/terminados/disenador-terminado";
 import { useTerminadosCad } from "@/components/terminados/use-terminados-cad";
 import { ArchivosDeItem } from "@/components/archivos-de-item";
+import { PagosAdicionales } from "@/components/pagos-adicionales";
+import { pagosParaEnviar, problemaFilas, sumaFilas, type FilaPago } from "@/lib/pagos-varios";
 import type { CatalogoTerminados } from "@/lib/terminados/catalogo";
 
 const esquema = esquemaFormNuevoPedido;
@@ -308,7 +310,6 @@ export function NuevoPedidoForm({
   const fechaPrometida = form.watch("fechaPrometida");
   const direccion = form.watch("direccion") ?? "";
   const total = desdeCotizacion ? desdeCotizacion.total : totalReferencial(lineas);
-  const saldo = Math.max(0, total - abono);
   const hoyIso = hoy();
 
   // P, año y mes: el correlativo lo pone Postgres al registrar.
@@ -318,6 +319,14 @@ export function NuevoPedidoForm({
 
   /** Hay dinero de entrada, así que hay que decir por dónde entró. */
   const cobraAhora = !cobrarDespues && (tipoPago === "contado" || (tipoPago === "a_cuenta" && abono > 0));
+  /** Los demás métodos de pago, además del primero. La nota de venta va con uno solo. */
+  const filasPago: FilaPago[] = form.watch("pagosAdicionales") ?? [];
+  const pagosExtra = !esNota && cobraAhora ? filasPago : [];
+  const sumaExtras = sumaFilas(pagosExtra);
+  const pagadoAhora = cobraAhora ? (tipoPago === "contado" ? total : abono + sumaExtras) : 0;
+  const saldo = Math.max(0, total - pagadoAhora);
+  /** Lo que entra por el primer método: al contado, lo que falta del total. */
+  const primerMonto = tipoPago === "contado" ? Math.round((total - sumaExtras) * 100) / 100 : abono;
 
   async function elegirTipoDocumento(tipo: TipoDocumentoVenta) {
     form.setValue("tipoDocumentoVenta", tipo, { shouldDirty: true });
@@ -338,6 +347,7 @@ export function NuevoPedidoForm({
     form.setValue("metodoPago", "efectivo");
     form.setValue("cuentaAbono", undefined);
     form.setValue("operacionAbono", undefined);
+    form.setValue("pagosAdicionales", []);
     form.setValue("destinoCobroNota", "caja");
 
     if (desdeCotizacion || cliente || cargandoClienteVarios) return;
@@ -456,7 +466,12 @@ export function NuevoPedidoForm({
       ? "Elige el plazo del crédito."
       : tipoPago === "a_cuenta" && abono > total && total > 0
         ? "El abono pasa el total."
-        : null);
+        : (problemaFilas(pagosExtra) ??
+          (pagosExtra.length && tipoPago === "contado" && total > 0 && sumaExtras >= total
+            ? "Los demás métodos de pago tienen que sumar menos que el total."
+            : pagosExtra.length && tipoPago === "a_cuenta" && abono + sumaExtras > total && total > 0
+              ? "Los abonos pasan el total."
+              : null)));
   const pagoListo = !problemaPago;
   const faltante = problemaLineas ?? problemaEntrega ?? problemaPago;
 
@@ -464,7 +479,7 @@ export function NuevoPedidoForm({
     tipoPago === "a_cuenta" && abono > 0
       ? [
           { etiqueta: "Total", valor: money(total) },
-          { etiqueta: "Abono", valor: money(abono) },
+          { etiqueta: "Abono", valor: money(abono + sumaExtras) },
           { etiqueta: "Saldo", valor: money(saldo) },
         ]
       : [
@@ -606,6 +621,7 @@ export function NuevoPedidoForm({
           metodoPago: v.metodoPago,
           cuentaAbono: v.metodoPago === "efectivo" ? null : v.cuentaAbono || null,
           operacionAbono: v.metodoPago === "transferencia" ? v.operacionAbono || null : null,
+          pagosAdicionales: pagosParaEnviar(pagosExtra),
           // El responsable es del taller: si lo atiende la tienda, no hay.
           responsableId: v.ubicacion === "taller" ? v.responsableId || null : null,
           notasEntrega: v.notasEntrega || null,
@@ -1348,10 +1364,12 @@ export function NuevoPedidoForm({
 
           {cobraAhora && (
             <Campo
-              label="Método de pago"
+              label={pagosExtra.length ? "Método 1" : "Método de pago"}
               ayuda={
                 tipoPago === "contado"
-                  ? `Por dónde entran los ${money(total)}.`
+                  ? pagosExtra.length
+                    ? `Por dónde entra el resto: ${money(Math.max(0, primerMonto))}.`
+                    : `Por dónde entran los ${money(total)}.`
                   : `Por dónde entra el abono de ${money(abono)}.`
               }
             >
@@ -1428,6 +1446,23 @@ export function NuevoPedidoForm({
                   {...form.register("operacionAbono")}
                 />
               </Campo>
+            </div>
+          )}
+          {!esNota && cobraAhora && (
+            <div className="max-w-2xl">
+              <PagosAdicionales
+                filas={filasPago}
+                onChange={(filas) => form.setValue("pagosAdicionales", filas, { shouldDirty: true })}
+                cuentas={cuentasCobro}
+              />
+              {pagosExtra.length > 0 && (
+                <p className="text-muted-foreground mt-2 text-xs" data-testid="resumen-metodos">
+                  {tipoPago === "contado"
+                    ? `Método 1: ${money(Math.max(0, primerMonto))} · otros: ${money(sumaExtras)} · total ${money(total)}.`
+                    : `Abonos: ${money(abono + sumaExtras)} · saldo ${money(saldo)}.`}{" "}
+                  Cada método sale en las observaciones de la factura.
+                </p>
+              )}
             </div>
           )}
           {!esNota && <div className="max-w-md">
