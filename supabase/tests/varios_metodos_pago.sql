@@ -1,4 +1,4 @@
--- Verificación de la migración 20270208000100 (varios métodos de pago en un
+-- Verificación de la migración 20270208000200 (varios métodos de pago en un
 -- mismo cobro), contra el proyecto real.
 --
 --   npx supabase db query --linked -f supabase/tests/varios_metodos_pago.sql
