@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { ExternalLink, FileText, ShieldCheck } from "lucide-react";
+import { BookOpenCheck, ExternalLink, FileText, ShieldCheck } from "lucide-react";
 import { esExterno, nombreActor } from "@/lib/biblioteca/consultas";
+import { guiaPorSlug } from "@/lib/biblioteca/guias";
 import type { Paso, Subproceso } from "@/lib/biblioteca/tipos";
 import { cn } from "@/lib/utils";
 import { EnlacePuesto, PorValidar } from "./comun";
@@ -22,6 +23,7 @@ export function Procedimiento({ subproceso }: { subproceso: Subproceso }) {
 
 function PasoProcedimiento({ paso, n, id, ultimo }: { paso: Paso; n: number; id: string; ultimo: boolean }) {
   const decision = paso.tipo === "decision";
+  const guia = paso.guia ? guiaPorSlug(paso.guia) : undefined;
   return (
     <li id={id} className="group/paso relative flex scroll-mt-24 gap-3 break-inside-avoid target:[&>div:last-child]:bg-primary/5">
       {/* La línea que une los pasos */}
@@ -88,6 +90,15 @@ function PasoProcedimiento({ paso, n, id, ultimo }: { paso: Paso; n: number; id:
           </p>
         )}
         {paso.porValidar && <PorValidar className="mt-1.5">{paso.porValidar}</PorValidar>}
+        {guia && (
+          <Link
+            href={`/procesos/guias/${guia.slug}`}
+            className="bg-primary/10 text-primary hover:bg-primary/15 mt-1.5 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium print:hidden"
+          >
+            <BookOpenCheck className="size-3.5" aria-hidden />
+            Ver cómo se hace en el sistema
+          </Link>
+        )}
       </div>
     </li>
   );

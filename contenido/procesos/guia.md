@@ -74,6 +74,20 @@ Si un puesto nuevo no tiene ninguna letra en el RACI, todavía no tiene funcione
 
 > Dos personas que hacen lo mismo ocupan **el mismo puesto**: no se crea un puesto por persona.
 
+## Agregar una guía de uso
+
+La ficha del proceso dice **qué** se hace, **quién** y **cuándo**. La guía de uso enseña **cómo** se hace en la pantalla, clic por clic, a quien lo hace por primera vez. Una guía cuelga de un subproceso; un subproceso puede tener varias guías o ninguna (los pasos que no pasan por el sistema no la necesitan).
+
+1. **Elegir la tarea.** Una por guía, con un resultado claro: "Crear y enviar una cotización", no "Cotizaciones".
+2. **Hacerla de verdad en la app** y anotar cada clic con el nombre exacto del botón o del campo, como aparece en pantalla.
+3. **Agruparla en partes** de 1 a 4 pasos: elegir al cliente, agregar productos, enviar…
+4. **Tomar las capturas** de la pantalla real y guardarlas en `public/guias/<la-guía>/`, numeradas (`01-lista.png`). Sin datos de clientes reales a la vista.
+5. **Marcar los consejos y los cuidados.** Consejo: lo que ahorra tiempo. Cuidado: lo que tiene consecuencia y no se deshace.
+6. **Escribir los problemas comunes** y qué hacer con cada uno.
+7. **Citarla desde la ficha:** en cada paso del procedimiento que se hace con ella va `guia: "<la-guía>"`; ahí aparece el enlace "Ver cómo se hace en el sistema".
+
+Cuando la pantalla cambia, se corrige el texto y se rehacen las capturas, con la fecha nueva en `revisada`. Las pruebas fallan si una guía cita un subproceso o una captura que no existe.
+
 ## Cada cuánto se revisa
 
 Cada proceso se revisa al menos **una vez al año**, o antes si cambia la forma de trabajar o la app. Se sigue el ciclo de mejora continua (PHVA):
