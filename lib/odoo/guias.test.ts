@@ -118,6 +118,38 @@ describe("transporte privado de la guía", () => {
   });
 });
 
+describe("nota de la entrega", () => {
+  it("deja una nota vacía en vez de False: el módulo de la guía de Odoo falla con «expected string or bytes-like object»", async () => {
+    meta.note = { type: "html", string: "Notes" };
+
+    await emitirGuia(entrega, { ...datos, nota: "  " });
+
+    expect(llamada("stock.picking", "write")?.[2]).toEqual([[14], { es_guia: true, note: "<p><br></p>" }]);
+    expect(llamada("stock.picking", "generar")).toBeDefined();
+  });
+
+  it("no pisa la nota que la entrega ya tiene cuando la guía no trae nota", async () => {
+    meta.note = { type: "html", string: "Notes" };
+    const original = ejecutar.getMockImplementation()!;
+    ejecutar.mockImplementation(async (modelo: string, metodo: string, args: unknown[], kw?: { fields?: string[] }) =>
+      modelo === "stock.picking" && metodo === "read" && kw?.fields?.includes("note")
+        ? [{ note: "<p>Recoge Juan</p>" }]
+        : original(modelo, metodo, args, kw));
+
+    await emitirGuia(entrega, { ...datos, nota: "" });
+
+    expect(llamada("stock.picking", "write")?.[2]).toEqual([[14], { es_guia: true }]);
+  });
+
+  it("escribe la nota de la guía", async () => {
+    meta.note = { type: "html", string: "Notes" };
+
+    await emitirGuia(entrega, datos);
+
+    expect(llamada("stock.picking", "write")?.[2]).toEqual([[14], { es_guia: true, note: "AGENCIA SELVA" }]);
+  });
+});
+
 describe("dirección de llegada de la guía", () => {
   it("muestra la dirección actual de la entrega", async () => {
     expect(await direccionDeEntrega(14)).toBe("Jr. Lima 100\nLima");
