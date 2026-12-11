@@ -96,6 +96,7 @@ export default async function Page({ params }: PageProps<"/cotizaciones/[id]/edi
         lineas,
         conservadas: c.lineas.filter((l) => !esProducto(l)),
         notas: c.notas ?? "",
+        observaciones: c.observaciones ?? "",
         formaPago: c.formaPago,
         plazoCreditoDias: c.plazoCreditoDias,
       }}

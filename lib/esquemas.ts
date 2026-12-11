@@ -846,6 +846,8 @@ export const esquemaNuevaCotizacion = z.object({
     .min(1, "Agrega al menos un producto")
     .max(100, "Son demasiados productos para una cotización"),
   notas: z.string().trim().max(2000, "Las notas son demasiado largas").nullable(),
+  /** Texto para el cliente: sale en el PDF. */
+  observaciones: z.string().trim().max(2000, "Las observaciones son demasiado largas").nullish(),
   /** Al contado o al crédito. Al crédito pide el plazo (lo revisa `formaPagoDe`). */
   formaPago: z.enum(["contado", "credito"]).optional(),
   plazoCreditoDias: plazoCredito.nullish(),

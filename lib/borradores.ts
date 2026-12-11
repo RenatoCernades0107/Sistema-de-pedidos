@@ -41,6 +41,8 @@ export interface DatosBorradorCotizacion {
   contacto?: ContactoOdoo | null;
   lineas: Linea[];
   notas: string;
+  /** Texto para el cliente (sale en el PDF). Los borradores de antes no lo tienen. */
+  observaciones?: string;
   /** Al contado o al crédito, y a cuántos días. Los borradores de antes no la tienen: al contado. */
   formaPago?: "contado" | "credito";
   plazoCreditoDias?: number | null;
@@ -150,6 +152,7 @@ export const esquemaDatosCotizacion = z.object({
   contacto: esquemaContacto,
   lineas: z.array(esquemaLinea).max(500),
   notas: z.string().max(2000),
+  observaciones: z.string().max(2000).optional(),
   formaPago: z.enum(["contado", "credito"]).optional(),
   plazoCreditoDias: z.number().int().min(0).max(365).nullish(),
   disenosDeLinea: esquemaClaves,

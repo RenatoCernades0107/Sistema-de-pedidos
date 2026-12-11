@@ -111,6 +111,7 @@ export function FormCotizacion({
     lineas: Linea[];
     conservadas: LineaGuardada[];
     notas: string;
+    observaciones: string;
     formaPago: FormaPago;
     plazoCreditoDias: PlazoCredito | null;
   } | null;
@@ -140,6 +141,7 @@ export function FormCotizacion({
     setCorte({ clave, borrador });
   };
   const [notas, setNotas] = useState(edicion?.notas ?? previo?.notas ?? "");
+  const [observaciones, setObservaciones] = useState(edicion?.observaciones ?? previo?.observaciones ?? "");
   const [formaPago, setFormaPago] = useState<FormaPago>(edicion?.formaPago ?? previo?.formaPago ?? "contado");
   const [plazoCredito, setPlazoCredito] = useState<PlazoCredito>(() => {
     const guardado = edicion?.plazoCreditoDias ?? previo?.plazoCreditoDias;
@@ -250,6 +252,7 @@ export function FormCotizacion({
       contacto,
       lineas,
       notas,
+      observaciones,
       ...pago,
       // Solo las de líneas que siguen en la cotización.
       disenosDeLinea: Object.fromEntries(
@@ -259,7 +262,7 @@ export function FormCotizacion({
     },
     resumen: resumenDe(cliente, lineas, editoresPendientes[0]),
     conContenido: !!borrador || !!cliente || (enConversacion && canal !== "whatsapp") === true ||
-      lineas.length > 0 || notas.trim() !== "" || formaPago !== "contado" || editoresPendientes.length > 0,
+      lineas.length > 0 || notas.trim() !== "" || observaciones.trim() !== "" || formaPago !== "contado" || editoresPendientes.length > 0,
     // Editar una cotización no es llenar una nueva: no hay borrador que guardar.
     activo: !creada && !edicion,
   });
@@ -286,6 +289,7 @@ export function FormCotizacion({
             ...lineas.map(lineaParaEnviar),
           ],
           notas: notas.trim() || null,
+          observaciones: observaciones.trim() || null,
           ...pago,
         });
         if (!r.ok) {
@@ -307,6 +311,7 @@ export function FormCotizacion({
         contactoId: cliente.esEmpresa ? (contacto?.id ?? null) : null,
         lineas: lineas.map(lineaParaEnviar),
         notas: notas.trim() || null,
+        observaciones: observaciones.trim() || null,
         ...pago,
       });
 
@@ -513,8 +518,18 @@ export function FormCotizacion({
           )}
         </Seccion>
 
-        <Seccion n={3} titulo="Notas" nota="Opcional">
-          <Campo label="Notas internas" ayuda="Quedan en el sistema; no salen en la cotización de Odoo.">
+        <Seccion n={3} titulo="Observaciones y notas" nota="Opcional">
+          <Campo label="Observaciones" ayuda="Salen en el PDF que recibe el cliente.">
+            <Textarea
+              rows={3}
+              value={observaciones}
+              onChange={(e) => setObservaciones(e.target.value)}
+              maxLength={2000}
+              placeholder="Ej. Entrega en 5 días hábiles tras el adelanto; precios no incluyen instalación"
+              data-testid="observaciones"
+            />
+          </Campo>
+          <Campo label="Notas internas" ayuda="Quedan en el sistema; no salen en el PDF ni en la cotización de Odoo.">
             <Textarea
               rows={2}
               value={notas}

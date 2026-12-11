@@ -617,6 +617,13 @@ export function DetalleCotizacion({
           </p>
         </section>
 
+        {c.observaciones && (
+          <section className="bg-card rounded-xl border p-4" data-testid="observaciones-cotizacion">
+            <p className="eyebrow mb-1.5">Observaciones (salen en el PDF)</p>
+            <p className="text-sm whitespace-pre-line">{c.observaciones}</p>
+          </section>
+        )}
+
         {c.notas && (
           <section className="bg-card rounded-xl border p-4">
             <p className="eyebrow mb-1.5">Notas internas</p>

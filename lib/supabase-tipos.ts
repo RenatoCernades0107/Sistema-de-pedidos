@@ -1796,6 +1796,7 @@ export type Database = {
           monto_sin_impuestos: number | null
           monto_total: number | null
           notas: string | null
+          observaciones: string | null
           forma_pago: string
           plazo_credito_dias: number | null
           odoo_contacto_id: number | null
@@ -1839,6 +1840,7 @@ export type Database = {
           monto_sin_impuestos?: number | null
           monto_total?: number | null
           notas?: string | null
+          observaciones?: string | null
           forma_pago?: string
           plazo_credito_dias?: number | null
           odoo_contacto_id?: number | null
@@ -1882,6 +1884,7 @@ export type Database = {
           monto_sin_impuestos?: number | null
           monto_total?: number | null
           notas?: string | null
+          observaciones?: string | null
           forma_pago?: string
           plazo_credito_dias?: number | null
           odoo_contacto_id?: number | null
