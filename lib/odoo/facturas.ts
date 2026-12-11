@@ -234,6 +234,23 @@ async function rellenarDireccion(facturaId: number): Promise<boolean> {
 }
 
 /**
+ * La facturación electrónica de Odoo lee el RUC o DNI del cliente (`vat`) y,
+ * si está vacío, se cae con un error de Python ("expected string or
+ * bytes-like object") en vez de decir qué falta. Se revisa antes de publicar.
+ */
+async function exigirDocumentoDelCliente(facturaId: number, tipo: TipoComprobanteOdoo): Promise<void> {
+  if (!(await camposExistentes("res.partner", ["vat"])).length) return;
+  const [factura] = await ejecutar<Fila[]>("account.move", "read", [[facturaId]], { fields: ["partner_id"] });
+  const cliente = Array.isArray(factura?.partner_id) ? factura.partner_id : null;
+  if (!cliente) throw new ErrorOdoo("La factura no tiene cliente en Odoo.");
+  const [fila] = await ejecutar<Fila[]>("res.partner", "read", [[cliente[0] as number]], { fields: ["vat"] });
+  if (texto(fila?.vat)?.trim()) return;
+  throw new ErrorOdoo(
+    `El cliente ${texto(cliente[1]) ?? `#${cliente[0]}`} no tiene ${tipo === "factura" ? "RUC" : "DNI o RUC"} en Odoo. Ponle el número de documento y vuelve a emitir.`,
+  );
+}
+
+/**
  * Pone la orden de compra del cliente en la venta (`client_order_ref`, la
  * "Referencia del cliente" de Odoo), si este Odoo tiene el campo. Una venta
  * confirmada lo deja editar.
@@ -285,6 +302,7 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
   }
 
   await ejecutar("account.move", "write", [[facturaId], valores]);
+  await exigirDocumentoDelCliente(facturaId, datos.tipo);
   const direccionRellenada = datos.tipo === "boleta" && (await rellenarDireccion(facturaId));
   await ejecutar("account.move", "action_post", [[facturaId]]);
 

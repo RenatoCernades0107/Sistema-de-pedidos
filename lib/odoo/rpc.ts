@@ -68,7 +68,22 @@ export function enlaceOdoo(modelo: string, id: number): string | null {
 
 interface ErrorJsonRpc {
   message?: string;
-  data?: { name?: string; message?: string; arguments?: unknown[] };
+  data?: { name?: string; message?: string; arguments?: unknown[]; debug?: string };
+}
+
+/**
+ * Dónde falló Odoo por dentro, del traceback (`data.debug`): la última función
+ * del código de Odoo, "en _l10n_pe_edi_get_… (l10n_pe_edi/models/account_move.py)".
+ * Un error de programación de Odoo (`TypeError`) sin esto no dice nada útil.
+ */
+export function lugarDelError(debug: string | undefined): string | null {
+  if (!debug) return null;
+  const marcos = [...debug.matchAll(/File "([^"]+)", line (\d+), in (\S+)/g)];
+  // El último marco de un módulo (addons/…): el de la librería de Python o del núcleo no dice qué dato faltó.
+  const marco = marcos.reverse().find((m) => /\/addons\//.test(m[1])) ?? marcos[0];
+  if (!marco) return null;
+  const archivo = marco[1].split("/").slice(-3).join("/");
+  return `en ${marco[3]} (${archivo}:${marco[2]})`;
 }
 
 /**
@@ -96,7 +111,9 @@ export function errorDeOdoo(error: ErrorJsonRpc): ErrorOdoo {
   if (tipo?.includes("MissingError")) {
     return new ErrorOdoo("Ese registro ya no existe en Odoo.", tipo);
   }
-  return new ErrorOdoo(`Odoo devolvió un error${detalle ? `: ${detalle}` : "."}`, tipo);
+  const lugar = lugarDelError(error.data?.debug);
+  if (error.data?.debug) console.error("[odoo] traceback", error.data.debug);
+  return new ErrorOdoo(`Odoo devolvió un error${detalle ? `: ${detalle}` : "."}${lugar ? ` (${lugar})` : ""}`, tipo);
 }
 
 /* ── Transporte ────────────────────────────────────────────────────────────── */
