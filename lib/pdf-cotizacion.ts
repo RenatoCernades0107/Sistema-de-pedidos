@@ -392,7 +392,10 @@ export async function generarPdfCotizacion(
   /* Observaciones: texto para el cliente. Cada renglón se revisa solo, para que parta bien entre hojas. */
   const observaciones = c.observaciones?.trim();
   if (observaciones) {
-    const renglones = partirEnRenglones(observaciones, normal, 9, A4[0] - 2 * MARGEN);
+    // Los saltos de línea que escribió la persona se respetan: cada párrafo se parte aparte.
+    const renglones = observaciones
+      .split(/\r?\n/)
+      .flatMap((parrafo) => (parrafo.trim() ? partirEnRenglones(parrafo, normal, 9, A4[0] - 2 * MARGEN) : [""]));
     y -= 26;
     if (y - 16 - 2 * 12 < MARGEN + 10) {
       pagina = pdf.addPage(A4);

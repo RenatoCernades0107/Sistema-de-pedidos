@@ -76,6 +76,13 @@ describe("observaciones de la cotización", () => {
     expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(1);
   });
 
+  it("respeta los saltos de línea que escribió la persona", async () => {
+    const pdf = await generarPdfCotizacion(cotizacion({ observaciones: "Primera condición\nSegunda condición" }), null);
+    const lineas = (await textoDe(pdf)).split("\n");
+    expect(lineas).toContain("Primera condición");
+    expect(lineas).toContain("Segunda condición");
+  });
+
   it("van en el texto que se comparte, sin las notas internas", () => {
     const t = textoCotizacion(cotizacion({ observaciones: "Entrega en 5 días hábiles" }));
     expect(t).toContain("OBSERVACIONES\nEntrega en 5 días hábiles");
