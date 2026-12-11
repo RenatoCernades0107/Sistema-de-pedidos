@@ -14,6 +14,14 @@ export const metadata: Metadata = {
   // Entorno de demostración: no indexar.
   robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
   icons: { icon: "/icono.svg" },
+  // Vista previa al compartir el enlace (WhatsApp, redes). En Vercel, Next toma el
+  // dominio de producción como base para volver absoluta esta ruta.
+  openGraph: {
+    type: "website",
+    locale: "es_PE",
+    siteName: "Plexiacril",
+    images: [{ url: "/imagenes/og-plexiacril.jpg", width: 1200, height: 630, alt: "Piezas de acrílico cortadas con láser" }],
+  },
 };
 
 export const viewport: Viewport = {

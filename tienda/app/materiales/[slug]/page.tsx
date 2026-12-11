@@ -4,7 +4,8 @@ import { Check } from "lucide-react";
 import { servicios } from "@/lib/servicios";
 import { soles } from "@/lib/formato";
 import { Migas } from "@/components/catalogo/migas";
-import { Ilustracion } from "@/components/catalogo/ilustracion";
+import Image from "next/image";
+import { fotoDeMaterial } from "@/lib/config/fotos";
 import { ComprarPlancha } from "@/components/catalogo/comprar-plancha";
 
 export async function generateMetadata({
@@ -55,12 +56,8 @@ export default async function Pagina({
       />
       <div className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
         <div className="flex flex-col gap-6">
-          <div className="grid aspect-[4/3] place-items-center rounded-3xl border border-border bg-gradient-to-b from-card to-primary-soft/50 reticula p-10">
-            <Ilustracion
-              id="planchas"
-              tono={material.colores[0].hex}
-              className="h-full max-h-72 w-auto"
-            />
+          <div className="relative aspect-[4/3] overflow-hidden rounded-3xl border border-border bg-muted">
+            <Image src={fotoDeMaterial(material)} alt={`Planchas de ${material.nombre}`} fill priority sizes="(min-width: 1024px) 55vw, 100vw" className="object-cover" />
           </div>
           <div
             className={
