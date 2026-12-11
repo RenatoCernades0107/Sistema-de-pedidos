@@ -236,6 +236,8 @@ export interface PedidoParaFacturar {
   plazoDias: number | null;
   /** La orden de compra del cliente, si el pedido tiene una: sale en la factura. */
   ordenCompra?: string | null;
+  /** Orden de compra y operaciones de los abonos, para las observaciones de la factura. */
+  observaciones?: string | null;
 }
 
 /**
@@ -275,6 +277,7 @@ export async function facturarPedido(
         tipo: datos.tipo,
         plazoDias: datos.plazoDias,
         ordenCompra: datos.ordenCompra,
+        observaciones: datos.observaciones,
       });
       resultado = { ok: true, id: f.id, nombre: f.nombre, direccionRellenada: f.direccionRellenada ?? false };
     } catch (e) {

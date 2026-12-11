@@ -43,6 +43,12 @@ export interface DatosFactura {
   plazoDias: number | null;
   /** La orden de compra del cliente, si mandó una: sale en la factura. */
   ordenCompra?: string | null;
+  /**
+   * Lo que va en las observaciones (Referencia y Notas) al publicar: la orden de
+   * compra y las operaciones de los abonos. Si no se da, solo la orden de compra.
+   * Va antes de publicar porque el PDF de SUNAT se arma al publicar.
+   */
+  observaciones?: string | null;
 }
 
 export interface FacturaOdoo {
@@ -296,7 +302,7 @@ export async function emitirFactura(datos: DatosFactura): Promise<ResultadoFactu
   /* La orden de compra va en la Referencia y en las Notas antes de publicar: así
      sale en el PDF que arma la localización al mandarla a SUNAT. Después, las
      operaciones de los pagos se escriben a continuación sin borrarla. */
-  const textoOc = textoOrdenCompra(ordenCompra);
+  const textoOc = datos.observaciones?.trim() || textoOrdenCompra(ordenCompra);
   if (textoOc) {
     for (const campo of await camposExistentes("account.move", [campoOperacion(), "narration"])) valores[campo] = textoOc;
   }
