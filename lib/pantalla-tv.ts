@@ -5,7 +5,7 @@
  * Pura y sin React, para poder probarla sin navegador.
  */
 
-import { esTerminal, type Estado, type Pedido } from "@/lib/dominio";
+import { esTerminal, type Alcance, type Estado, type Pedido, type PermisosRol } from "@/lib/dominio";
 import { hoy } from "@/lib/fecha";
 import { porUrgencia } from "@/lib/formato";
 
@@ -100,10 +100,21 @@ export function avisosEntre(antes: Map<string, Pedido>, ahora: Pedido[]): AvisoT
   return avisos;
 }
 
-/** "LCL_0142_K7QM" → ["LCL_0142", "_K7QM"]: lo que se lee de lejos y la cola. */
-export function partirCodigo(codigo: string): [string, string] {
-  const i = codigo.lastIndexOf("_");
-  return i > 0 && codigo.indexOf("_") !== i ? [codigo.slice(0, i), codigo.slice(i)] : [codigo, ""];
+/**
+ * Cómo se lee el código de lejos. Los códigos son `P2612-036`: P de pedido,
+ * año y mes, y el correlativo del mes. En la tele basta el correlativo ("036");
+ * el prefijo solo hace falta si el pedido es de otro mes, porque entonces el
+ * mismo número puede repetirse. Devuelve [prefijo, correlativo], con el prefijo
+ * vacío cuando sobra.
+ *
+ * Un código de antes de ese formato no se recorta: va entero, en el prefijo.
+ */
+export function codigoTV(codigo: string, dia = hoy()): [string, string] {
+  const m = /^(P(\d{2})(\d{2})-)(\d{3})$/.exec(codigo);
+  if (!m) return [codigo, ""];
+  const [, prefijo, año, mes, correlativo] = m;
+  const delMes = `${año}${mes}` === dia.slice(2, 4) + dia.slice(5, 7);
+  return [delMes ? "" : prefijo, correlativo];
 }
 
 /** "Jorge Medina" → "JM"; "Ana" → "AN". */
@@ -112,4 +123,29 @@ export function iniciales(nombre: string): string {
   if (partes.length === 0) return "?";
   if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
   return (partes[0][0] + partes[1][0]).toUpperCase();
+}
+
+/** Lo que se puede elegir en la tele: el taller, la tienda o los dos. */
+export const ALCANCES_TV = ["todos", "taller", "tienda"] as const satisfies readonly Alcance[];
+export type AlcanceTV = (typeof ALCANCES_TV)[number];
+
+export const TITULO_ALCANCE_TV: Record<AlcanceTV, string> = {
+  todos: "Taller y tienda",
+  taller: "Taller",
+  tienda: "Tienda",
+};
+
+/** Los de `ALCANCES_TV` que el rol tiene. Puede quedar uno solo: entonces no hay nada que elegir. */
+export const alcancesTV = (permisos: Pick<PermisosRol, "alcances">): AlcanceTV[] =>
+  ALCANCES_TV.filter((a) => permisos.alcances.includes(a));
+
+/**
+ * El `?ver=` de la URL si el rol lo tiene; si no, todos, o lo único que le toca.
+ * Un rol sin taller ni tienda (logística) ve lo suyo completo.
+ */
+export function alcanceTV(permisos: Pick<PermisosRol, "alcances">, pedido: string | null): AlcanceTV {
+  const posibles = alcancesTV(permisos);
+  if (pedido && (posibles as string[]).includes(pedido)) return pedido as AlcanceTV;
+  if (posibles.includes("todos") || posibles.length === 0) return "todos";
+  return posibles[0];
 }
