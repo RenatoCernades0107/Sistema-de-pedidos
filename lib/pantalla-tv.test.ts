@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Pedido } from "./dominio";
 import {
+  alcanceTV,
+  alcancesTV,
   avisosEntre,
   columnasTV,
   duracionTexto,
@@ -136,5 +138,24 @@ describe("partirCodigo e iniciales", () => {
   it("saca dos letras del nombre", () => {
     expect(iniciales("Jorge Medina")).toBe("JM");
     expect(iniciales("ana")).toBe("AN");
+  });
+});
+
+describe("alcanceTV", () => {
+  const admin = { alcances: ["todos", "mios", "taller", "tienda", "logistica"] as const };
+  const taller = { alcances: ["taller"] as const };
+  const ventas = { alcances: ["mios", "tienda", "todos"] as const };
+
+  it("respeta lo elegido si el rol lo tiene", () => {
+    expect(alcanceTV({ alcances: [...admin.alcances] }, "tienda")).toBe("tienda");
+    expect(alcanceTV({ alcances: [...ventas.alcances] }, "taller")).toBe("todos");
+  });
+  it("sin elección abre con todos, o con lo único que le toca", () => {
+    expect(alcanceTV({ alcances: [...admin.alcances] }, null)).toBe("todos");
+    expect(alcanceTV({ alcances: [...taller.alcances] }, "tienda")).toBe("taller");
+  });
+  it("lista solo los que el rol tiene, en orden", () => {
+    expect(alcancesTV({ alcances: [...ventas.alcances] })).toEqual(["todos", "tienda"]);
+    expect(alcancesTV({ alcances: [...taller.alcances] })).toEqual(["taller"]);
   });
 });

@@ -13,6 +13,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Bell,
@@ -32,9 +33,12 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import { useRefrescoPeriodico } from "@/lib/use-refresco-periodico";
 import { hoy } from "@/lib/fecha";
-import { sumarDias, type ClaseItem, type LugarEntrega, type Pedido } from "@/lib/dominio";
+import { ALCANCES, sumarDias, type ClaseItem, type LugarEntrega, type Pedido } from "@/lib/dominio";
 import { diaMesTexto, urgenciaDe } from "@/lib/formato";
 import {
+  TITULO_ALCANCE_TV,
+  alcanceTV,
+  alcancesTV,
   avisosEntre,
   columnasTV,
   duracionTexto,
@@ -228,7 +232,17 @@ export function PantallaTV() {
   );
 
   const delRol = useMemo(() => pedidos.filter(permisos.base), [pedidos, permisos]);
-  const columnas = useMemo(() => columnasTV(delRol), [delRol]);
+
+  /* Taller, tienda o los dos. Vive en `?ver=` para que la tele, al recargar,
+     vuelva a lo mismo; se escribe con `replaceState`, sin ir al servidor. */
+  const params = useSearchParams();
+  const alcance = alcanceTV(permisos, params.get("ver"));
+  const opciones = alcancesTV(permisos);
+  const filtro = ALCANCES[alcance].filtro;
+  const elegirAlcance = (a: (typeof opciones)[number]) =>
+    window.history.replaceState(null, "", a === "todos" ? location.pathname : `${location.pathname}?ver=${a}`);
+  const visibles = useMemo(() => delRol.filter(filtro), [delRol, filtro]);
+  const columnas = useMemo(() => columnasTV(visibles), [visibles]);
 
   /* Avisos: se comparan los pedidos de este refresco con los del anterior.
      Se hace al pintar (y no en un efecto) para que el aviso salga en el mismo
@@ -241,7 +255,10 @@ export function PantallaTV() {
     const llegaron = avisosEntre(new Map(previos.map((p) => [p.codigo, p])), delRol);
     setPrevios(delRol);
     if (llegaron.length > 0) {
-      setAvisos((cola) => [...cola, ...llegaron.filter((a) => !cola.some((c) => c.id === a.id))]);
+      // Se compara todo lo del rol, no lo filtrado: cambiar de Taller a Tienda
+      // no es que hayan llegado pedidos. Pero solo avisa lo que se está mirando.
+      const aMostrar = llegaron.filter((a) => filtro(a.pedido));
+      setAvisos((cola) => [...cola, ...aMostrar.filter((a) => !cola.some((c) => c.id === a.id))]);
       // El tic del reloj y no Date.now(): al pintar no se lee la hora.
       const marca = ahora ?? 0;
       setNuevos((m) => {
@@ -310,7 +327,7 @@ export function PantallaTV() {
           <div>
             <h1 className="text-[30px] leading-tight font-bold tracking-wide">Producción en vivo</h1>
             <p className="mt-0.5 text-[17px] font-medium tracking-[0.12em] text-[#9aa4d6] uppercase">
-              Taller · Pedidos de hoy
+              {TITULO_ALCANCE_TV[alcance]} · Pedidos de hoy
             </p>
           </div>
           <div className="ml-auto flex gap-3.5">
@@ -473,6 +490,24 @@ export function PantallaTV() {
           inactivo ? "pointer-events-none opacity-0" : "opacity-100",
         )}
       >
+        {opciones.length > 1 && (
+          <div role="group" aria-label="Qué pedidos mostrar" className="flex rounded-xl bg-white/10 p-0.5">
+            {opciones.map((a) => (
+              <button
+                key={a}
+                type="button"
+                onClick={() => elegirAlcance(a)}
+                aria-pressed={alcance === a}
+                className={cn(
+                  "rounded-[10px] px-3 py-1.5 transition-colors",
+                  alcance === a ? "bg-[#f2d40c] font-semibold text-[#1c1800]" : "text-white/80 hover:text-white",
+                )}
+              >
+                {ALCANCES[a].corto}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           onClick={alternarPantallaCompleta}

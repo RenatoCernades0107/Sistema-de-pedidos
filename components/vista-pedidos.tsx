@@ -156,10 +156,11 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
           </p>
         </div>
         <div className="flex-1" />
-        {/* Para la tele del taller. La pantalla completa se pide aquí porque el
-            navegador solo la concede con un clic de por medio. */}
+        {/* Para la tele del taller; abre con el alcance que se está mirando. La
+            pantalla completa se pide aquí porque el navegador solo la concede
+            con un clic de por medio. */}
         <Button
-          render={<Link href="/pedidos/tv" />}
+          render={<Link href={alcance === "taller" || alcance === "tienda" ? `/pedidos/tv?ver=${alcance}` : "/pedidos/tv"} />}
           nativeButton={false}
           variant="outline"
           onClick={() => void document.documentElement.requestFullscreen?.().catch(() => {})}

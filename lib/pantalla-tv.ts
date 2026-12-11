@@ -5,7 +5,7 @@
  * Pura y sin React, para poder probarla sin navegador.
  */
 
-import { esTerminal, type Estado, type Pedido } from "@/lib/dominio";
+import { esTerminal, type Alcance, type Estado, type Pedido, type PermisosRol } from "@/lib/dominio";
 import { hoy } from "@/lib/fecha";
 import { porUrgencia } from "@/lib/formato";
 
@@ -112,4 +112,29 @@ export function iniciales(nombre: string): string {
   if (partes.length === 0) return "?";
   if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
   return (partes[0][0] + partes[1][0]).toUpperCase();
+}
+
+/** Lo que se puede elegir en la tele: el taller, la tienda o los dos. */
+export const ALCANCES_TV = ["todos", "taller", "tienda"] as const satisfies readonly Alcance[];
+export type AlcanceTV = (typeof ALCANCES_TV)[number];
+
+export const TITULO_ALCANCE_TV: Record<AlcanceTV, string> = {
+  todos: "Taller y tienda",
+  taller: "Taller",
+  tienda: "Tienda",
+};
+
+/** Los de `ALCANCES_TV` que el rol tiene. Puede quedar uno solo: entonces no hay nada que elegir. */
+export const alcancesTV = (permisos: Pick<PermisosRol, "alcances">): AlcanceTV[] =>
+  ALCANCES_TV.filter((a) => permisos.alcances.includes(a));
+
+/**
+ * El `?ver=` de la URL si el rol lo tiene; si no, todos, o lo único que le toca.
+ * Un rol sin taller ni tienda (logística) ve lo suyo completo.
+ */
+export function alcanceTV(permisos: Pick<PermisosRol, "alcances">, pedido: string | null): AlcanceTV {
+  const posibles = alcancesTV(permisos);
+  if (pedido && (posibles as string[]).includes(pedido)) return pedido as AlcanceTV;
+  if (posibles.includes("todos") || posibles.length === 0) return "todos";
+  return posibles[0];
 }
