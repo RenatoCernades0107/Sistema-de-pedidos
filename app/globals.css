@@ -369,6 +369,11 @@
   animation: brillo-barrido 9s ease-in-out infinite;
 }
 
+/* La cinta de entregas del modo TV: el contenido va dos veces y se corre media. */
+@keyframes tv-cinta {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
 @keyframes plancha-flota {
   0%   { transform: translate(0, 0) rotate(0deg); }
   50%  { transform: translate(-14px, 22px) rotate(2.5deg); }

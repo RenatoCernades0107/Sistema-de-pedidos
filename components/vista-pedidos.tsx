@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Tv,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -155,6 +156,18 @@ export function VistaPedidos({ borradores }: { borradores?: React.ReactNode } = 
           </p>
         </div>
         <div className="flex-1" />
+        {/* Para la tele del taller. La pantalla completa se pide aquí porque el
+            navegador solo la concede con un clic de por medio. */}
+        <Button
+          render={<Link href="/pedidos/tv" />}
+          nativeButton={false}
+          variant="outline"
+          onClick={() => void document.documentElement.requestFullscreen?.().catch(() => {})}
+          className="gap-1.5 max-md:hidden"
+        >
+          <Tv className="size-4" />
+          Modo TV
+        </Button>
         {permisos.crearPedido && (
           <Button
             render={<Link href="/pedidos/nuevo" />}
