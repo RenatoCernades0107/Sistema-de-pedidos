@@ -6,7 +6,6 @@ import { MODULOS } from "@/lib/config/modulos";
 import { FIGURAS } from "@/lib/configurador/plantillas/pieza-laser";
 import { enumerar, soles } from "@/lib/formato";
 import { BotonEnlace } from "@/components/ui/boton";
-import { Ilustracion } from "@/components/catalogo/ilustracion";
 import { TarjetaProducto } from "@/components/catalogo/tarjeta-producto";
 import { FiguraIcono } from "@/components/configurador/figura-icono";
 import { Muestra } from "@/components/configurador/controles";
@@ -71,13 +70,13 @@ export default async function Inicio() {
       <section className="contenedor py-14 lg:py-20" aria-label="¿Qué necesitas?">
         <div className={MODULOS.accesorios ? "grid grid-cols-1 gap-4 md:grid-cols-3" : "grid grid-cols-1 gap-4 md:grid-cols-2"}>
           {[
-            { href: "/corte-laser", t: "Corte láser a medida", d: "Piezas con tus medidas, desde tu lista o tu archivo.", il: "laser" as const, cta: "Cortar piezas", destacado: true },
-            { href: "/materiales", t: "Planchas enteras", d: materiales.length ? `${enumerar(materiales.map((m) => m.nombre))} en varios espesores y colores.` : "En varios espesores y colores.", il: "planchas" as const, cta: "Ver planchas" },
-            ...(MODULOS.accesorios ? [{ href: "/catalogo/accesorios", t: "Accesorios", d: "Separadores, adhesivos, bisagras, cintas y más para instalar y armar.", il: "accesorios" as const, cta: "Ver accesorios" }] : []),
+            { href: "/corte-laser", t: "Corte láser a medida", d: "Piezas con tus medidas, desde tu lista o tu archivo.", foto: FOTOS.lineaLaser, cta: "Cortar piezas", destacado: true },
+            { href: "/materiales", t: "Planchas enteras", d: materiales.length ? `${enumerar(materiales.map((m) => m.nombre))} en varios espesores y colores.` : "En varios espesores y colores.", foto: FOTOS.lineaPlanchas, cta: "Ver planchas" },
+            ...(MODULOS.accesorios ? [{ href: "/catalogo/accesorios", t: "Accesorios", d: "Separadores, adhesivos, bisagras, cintas y más para instalar y armar.", foto: FOTOS.lineaAccesorios, cta: "Ver accesorios" }] : []),
           ].map((a) => (
             <Link key={a.href} href={a.href} className={"group flex flex-col gap-3 rounded-2xl border p-5 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-float " + (a.destacado ? "border-primary bg-primary text-white" : "border-border bg-card hover:border-primary/40")}>
-              <div className={"grid h-36 place-items-center rounded-xl " + (a.destacado ? "bg-white/10" : "bg-muted/60 reticula")}>
-                <Ilustracion id={a.il} className="h-28 w-auto transition-transform duration-300 group-hover:scale-105" />
+              <div className={"relative h-44 overflow-hidden rounded-xl " + (a.destacado ? "bg-white/10" : "bg-muted")}>
+                <Image src={a.foto} alt="" fill sizes="(min-width: 768px) 33vw, 100vw" className="object-cover transition-transform duration-300 group-hover:scale-105" />
               </div>
               <h2 className="text-lg font-semibold tracking-tight">{a.t}</h2>
               <p className={"text-sm " + (a.destacado ? "text-white/80" : "text-muted-foreground")}>{a.d}</p>
