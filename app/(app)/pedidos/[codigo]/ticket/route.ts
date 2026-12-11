@@ -97,11 +97,9 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     if (deOdoo) return new Response(deOdoo.pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, deOdoo.pdf) });
   }
 
-  const { data: abonos } = await supabase
-    .from("pagos_pedido")
-    .select("cuenta, operacion, fecha")
-    .eq("pedido_id", pedido.id)
-    .order("fecha", { ascending: true });
+  const { data: abonos } = pedido.id
+    ? await supabase.from("pagos_pedido").select("cuenta, operacion, fecha").eq("pedido_id", pedido.id).order("fecha", { ascending: true })
+    : { data: null };
 
   const datos: DatosTicket = {
     tipo,
