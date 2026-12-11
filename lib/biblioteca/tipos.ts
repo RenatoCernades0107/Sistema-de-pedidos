@@ -115,6 +115,8 @@ export interface Paso {
   /** Punto de control: lo que se verifica antes de seguir. */
   control?: string;
   porValidar?: string;
+  /** La guía de uso que enseña a hacer este paso en la app (`slug` de `GUIAS`). */
+  guia?: string;
 }
 
 /** Un subproceso: un tramo del proceso con un resultado propio y su fila en el RACI. */
@@ -198,4 +200,53 @@ export interface Proceso {
   /** Con qué otros procesos se conecta. */
   relacionados: { codigo: string; relacion: "recibe de" | "entrega a" }[];
   detalle?: DetalleProceso;
+}
+
+/* ── Guías de uso ── */
+
+/**
+ * Una guía de uso: cómo se hace una tarea en la app, clic por clic y con capturas.
+ *
+ * No repite la ficha del proceso. La ficha dice *qué* se hace, *quién* y *cuándo*;
+ * la guía dice *cómo* en la pantalla, para quien la usa por primera vez. Cuelga de
+ * un subproceso, y los pasos del procedimiento que se hacen con ella la citan
+ * (`Paso.guia`), así que desde la ficha se llega a la guía y desde la guía a la ficha.
+ */
+export interface Guia {
+  /** Parte de la URL: `/procesos/guias/crear-cotizacion`. */
+  slug: string;
+  titulo: string;
+  /** Para qué sirve, en una frase. */
+  resumen: string;
+  /** El subproceso al que pertenece: `OPR-03.02`. */
+  subproceso: string;
+  /** Los puestos que la usan. */
+  paraQuien: string[];
+  /** Minutos que toma la primera vez, para saber qué esperar. */
+  minutos: number;
+  /** Lo que hay que tener antes de empezar. */
+  antes: string[];
+  /** Las partes de la guía, en orden. Cada una agrupa sus pasos con un título. */
+  partes: { titulo: string; pasos: PasoGuia[] }[];
+  /** Los problemas que más aparecen y qué hacer. */
+  problemas?: { problema: string; solucion: string }[];
+  /** Las guías que siguen o que se usan junto con esta. */
+  siguientes?: string[];
+  /** Fecha `AAAA-MM-DD` de las capturas: si la pantalla cambió después, se rehacen. */
+  revisada: string;
+}
+
+/** Un paso de la guía: una acción en la pantalla. */
+export interface PasoGuia {
+  titulo: string;
+  /** Qué tocar y qué escribir. Admite **negritas** para los nombres de botones y campos. */
+  texto: string;
+  /** Archivo en `public/guias/<slug>/`, sin la carpeta. */
+  captura?: string;
+  /** Qué muestra la captura, para quien no la ve. */
+  capturaAlt?: string;
+  /** Un consejo que ahorra tiempo. */
+  consejo?: string;
+  /** Lo que no se debe hacer o tiene consecuencia. */
+  cuidado?: string;
 }

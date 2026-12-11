@@ -120,6 +120,7 @@ export const VENTAS: DetalleProceso = {
           actor: "ATC-N2-01",
           tipo: "inicio",
           accion: "Crea la cotización con el cliente",
+          guia: "crear-cotizacion",
           detalle:
             "Busca al cliente (viene de Odoo). Si es nuevo, lo registra con su DNI o, si pide factura, con su RUC.",
           sistema: { nombre: "Nueva cotización", href: "/cotizaciones/nueva" },
@@ -128,6 +129,7 @@ export const VENTAS: DetalleProceso = {
         {
           actor: "ATC-N2-01",
           accion: "Agrega productos, cortes y terminados",
+          guia: "crear-cotizacion",
           detalle:
             "Planchas enteras con el buscador; cortes a medida con el editor de cortes (elige el formato de plancha que más conviene); productos terminados; y para piezas especiales, un diseño en Diseños.",
           sistema: { nombre: "Cotizaciones", href: "/cotizaciones" },
@@ -142,6 +144,7 @@ export const VENTAS: DetalleProceso = {
         {
           actor: "ATC-N2-01",
           accion: "Revisa la cotización antes de enviar",
+          guia: "crear-cotizacion",
           detalle:
             "Revisa medidas, espesores, cantidades, el almacén de despacho y lo que faltaría de stock. Los precios los pone el sistema: no se cambian a mano.",
           control: "La cotización se revisa completa antes de enviarla: al enviarla queda bloqueada.",
@@ -149,6 +152,7 @@ export const VENTAS: DetalleProceso = {
         {
           actor: "ATC-N2-01",
           accion: "Envía la cotización",
+          guia: "crear-cotizacion",
           detalle: "Por WhatsApp, correo, enlace o PDF desde el detalle de la cotización. Queda «enviada» y ya no se puede editar.",
           sistema: { nombre: "Cotizaciones", href: "/cotizaciones" },
           registro: "Cotización (estado «enviada», con su orden de venta en Odoo).",

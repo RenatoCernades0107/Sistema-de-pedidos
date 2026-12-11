@@ -8,10 +8,11 @@ const SECCIONES = [
   { href: "/procesos", titulo: "Mapa de procesos", activa: (p: string) => p === "/procesos" || /^\/procesos\/[A-Z]{3}-\d/.test(p) },
   { href: "/procesos/puestos", titulo: "Puestos", activa: (p: string) => p.startsWith("/procesos/puestos") },
   { href: "/procesos/raci", titulo: "Matriz RACI", activa: (p: string) => p.startsWith("/procesos/raci") },
-  { href: "/procesos/guia", titulo: "Guía", activa: (p: string) => p.startsWith("/procesos/guia") },
+  { href: "/procesos/guias", titulo: "Guías de uso", activa: (p: string) => p.startsWith("/procesos/guias") },
+  { href: "/procesos/guia", titulo: "Cómo leer la biblioteca", activa: (p: string) => p === "/procesos/guia" },
 ];
 
-/** Las cuatro partes de la biblioteca. Se desplaza de lado en el celular en vez de partirse. */
+/** Las partes de la biblioteca. Se desplaza de lado en el celular en vez de partirse. */
 export function SubnavProcesos() {
   const pathname = decodeURIComponent(usePathname());
   return (

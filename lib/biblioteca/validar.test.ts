@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { PROCESOS } from "./procesos";
 import { PUESTOS } from "./puestos";
 import { responsabilidadesDe } from "./consultas";
-import { validarBiblioteca } from "./validar";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { GUIAS, rutaCaptura } from "./guias";
+import { validarBiblioteca, validarGuias } from "./validar";
 import type { Proceso } from "./tipos";
 
 describe("biblioteca de procesos", () => {
@@ -35,5 +38,22 @@ describe("biblioteca de procesos", () => {
     const mal = { ...PUESTOS[1], codigo: "ADF-N2-09" };
     const errores = validarBiblioteca([], [PUESTOS[0], mal]);
     expect(errores).toContain("Puesto ADF-N2-09: el código debe ser ADF-N4-NN");
+  });
+
+  it("las guías de uso cumplen sus reglas", () => {
+    expect(validarGuias(GUIAS, PROCESOS, PUESTOS)).toEqual([]);
+  });
+
+  it("cada captura de una guía existe en public/", () => {
+    const faltan = GUIAS.flatMap((g) =>
+      g.partes.flatMap((p) => p.pasos.filter((s) => s.captura).map((s) => rutaCaptura(g, s.captura!))),
+    ).filter((ruta) => !existsSync(join(process.cwd(), "public", ruta)));
+    expect(faltan).toEqual([]);
+  });
+
+  it("detecta un paso que cita una guía que no existe", () => {
+    const roto: Proceso = structuredClone(PROCESOS.find((p) => p.codigo === "OPR-03")!);
+    roto.detalle!.subprocesos[1].pasos[0].guia = "no-existe";
+    expect(validarGuias(GUIAS, [roto], PUESTOS)).toContain("Subproceso OPR-03.02 paso 1: cita la guía no-existe, que no existe");
   });
 });

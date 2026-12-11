@@ -1,6 +1,6 @@
 import { ACTORES_EXTERNOS, AREAS, NIVELES } from "./estructura";
 import { aprueba, hace } from "./consultas";
-import type { Proceso, Puesto } from "./tipos";
+import type { Guia, Proceso, Puesto } from "./tipos";
 
 /**
  * Las reglas que mantienen la biblioteca en orden. Las corre `validar.test.ts`,
@@ -79,6 +79,39 @@ export function validarBiblioteca(procesos: Proceso[], puestos: Puesto[]): strin
           errores.push(`${donde}: ${puesto} es R pero no hace ningún paso`);
     });
   }
+
+  return errores;
+}
+
+/**
+ * Las reglas de las guías de uso: cada guía cuelga de un subproceso que existe,
+ * es para puestos que existen, y cada paso que cita una guía cita una que existe.
+ * Que las capturas existan lo comprueba la prueba, que sí puede leer `public/`.
+ */
+export function validarGuias(guias: Guia[], procesos: Proceso[], puestos: Puesto[]): string[] {
+  const errores: string[] = [];
+  const codigosPuesto = new Set(puestos.map((p) => p.codigo));
+  const subprocesos = new Set(procesos.flatMap((p) => p.detalle?.subprocesos.map((s) => s.codigo) ?? []));
+  const slugs = new Set<string>();
+
+  for (const g of guias) {
+    const donde = `Guía ${g.slug}`;
+    if (slugs.has(g.slug)) errores.push(`${donde}: slug repetido`);
+    slugs.add(g.slug);
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(g.slug)) errores.push(`${donde}: el slug va en minúsculas y con guiones`);
+    if (!subprocesos.has(g.subproceso)) errores.push(`${donde}: cuelga de ${g.subproceso}, que no es un subproceso escrito`);
+    for (const c of g.paraQuien) if (!codigosPuesto.has(c)) errores.push(`${donde}: es para ${c}, que no es un puesto`);
+    if (g.partes.length === 0 || g.partes.some((p) => p.pasos.length === 0)) errores.push(`${donde}: tiene una parte sin pasos`);
+  }
+
+  for (const g of guias)
+    for (const s of g.siguientes ?? []) if (!slugs.has(s)) errores.push(`Guía ${g.slug}: sigue con ${s}, que no existe`);
+
+  for (const pr of procesos)
+    for (const s of pr.detalle?.subprocesos ?? [])
+      s.pasos.forEach((p, j) => {
+        if (p.guia && !slugs.has(p.guia)) errores.push(`Subproceso ${s.codigo} paso ${j + 1}: cita la guía ${p.guia}, que no existe`);
+      });
 
   return errores;
 }
