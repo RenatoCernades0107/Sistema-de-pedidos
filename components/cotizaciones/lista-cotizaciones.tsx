@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { FileText, MessageSquareText, Plus, Search } from "lucide-react";
 import { coincide } from "@/lib/busqueda";
@@ -37,6 +38,7 @@ export function ListaCotizaciones({
   /** Las cotizaciones a medio llenar de quien mira, arriba de la lista. */
   borradores?: React.ReactNode;
 }) {
+  const router = useRouter();
   const [consulta, setConsulta] = useState("");
   const [canal, setCanal] = useState<Filtro>("todas");
 
@@ -144,11 +146,21 @@ export function ListaCotizaciones({
               </thead>
               <tbody>
                 {visibles.map((c) => (
-                  <tr key={c.id} className="hover:bg-muted/40 relative border-t">
+                  <tr
+                    key={c.id}
+                    className="hover:bg-muted/40 cursor-pointer border-t"
+                    // Toda la fila abre la cotización. No con un `::after` absoluto en el
+                    // enlace: en navegadores donde `relative` no aplica a una fila de tabla,
+                    // ese velo tapa la página entera y cualquier clic abría esta cotización.
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a, button")) return;
+                      router.push(`/cotizaciones/${c.id}`);
+                    }}
+                  >
                     <td className="px-4 py-2.5">
                       <Link
                         href={`/cotizaciones/${c.id}`}
-                        className="text-primary font-medium after:absolute after:inset-0"
+                        className="text-primary font-medium"
                       >
                         {referenciaDe(c)}
                       </Link>
