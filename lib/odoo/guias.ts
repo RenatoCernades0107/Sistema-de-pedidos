@@ -411,7 +411,12 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
     await poner("modoTransporte", datos.modoTransporte, true);
     await poner("vehiculoM1", datos.vehiculoM1);
     await poner("programada", false);
-    if (meta.note && datos.nota.trim()) valores.note = datos.nota.trim();
+    if (meta.note) {
+      if (datos.nota.trim()) valores.note = datos.nota.trim();
+      // El módulo de la guía pasa la nota por una expresión regular al generar y
+      // falla con «expected string or bytes-like object» si está en False.
+      else if (!(await notaDe(e.pickingId))) valores.note = NOTA_VACIA;
+    }
     if (datos.modoTransporte !== "Transporte privado" || !datos.vehiculoM1) {
       Object.assign(valores, await valoresDeTransporte(meta, c, datos.transporte));
     }
@@ -437,6 +442,14 @@ export async function emitirGuia(e: EntregaDeVenta, datos: DatosGuia): Promise<G
 
   await enviarASunat(e.pickingId, c);
   return leerGuia(e.pickingId);
+}
+
+/** Lo que Odoo guarda en una nota HTML vaciada desde su editor. */
+const NOTA_VACIA = "<p><br></p>";
+
+async function notaDe(pickingId: number): Promise<string | null> {
+  const [f] = await ejecutar<Fila[]>("stock.picking", "read", [[pickingId]], { fields: ["note"] });
+  return texto(f?.note);
 }
 
 /** Un registro de otro modelo por lo que se escribe en él (RUC, DNI, placa o nombre). */
