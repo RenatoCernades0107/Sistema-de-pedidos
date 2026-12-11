@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Ban, Calculator, FileUp, Layers3, ListPlus, PenTool, Ruler, ScanLine, ShieldCheck, Truck, Zap } from "lucide-react";
 import { servicios } from "@/lib/servicios";
@@ -10,6 +11,7 @@ import { TarjetaProducto } from "@/components/catalogo/tarjeta-producto";
 import { FiguraIcono } from "@/components/configurador/figura-icono";
 import { Muestra } from "@/components/configurador/controles";
 import { HeroLista } from "@/components/inicio/hero-lista";
+import { FOTOS, fotoDeMaterial } from "@/lib/config/fotos";
 
 const PASOS = [
   { icono: Layers3, titulo: "Elige el material", texto: "Material, espesor y color. Solo te mostramos lo que nuestras máquinas cortan." },
@@ -26,6 +28,8 @@ export default async function Inicio() {
     <>
       {/* ── Héroe ── */}
       <section className="relative overflow-hidden bg-ink text-white reticula-oscura">
+        <Image src={FOTOS.heroLaser} alt="" fill priority sizes="100vw" className="pointer-events-none object-cover object-right opacity-60" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-ink via-ink/85 to-ink/30" />
         <div className="pointer-events-none absolute -top-40 -right-40 size-[36rem] rounded-full bg-primary/40 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-48 -left-24 size-[28rem] rounded-full bg-brand/10 blur-3xl" />
         <div className="contenedor relative grid grid-cols-1 items-center gap-10 py-14 lg:grid-cols-[1.05fr_1fr] lg:py-20">
@@ -144,6 +148,9 @@ export default async function Inicio() {
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {materiales.map((m, i) => (
             <Link key={m.id} href={`/materiales/${m.id}`} className="group flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 transition-all hover:border-primary/40 hover:shadow-card">
+              <div className="relative -mx-4 -mt-4 aspect-[3/2] overflow-hidden rounded-t-2xl bg-muted">
+                <Image src={fotoDeMaterial(m)} alt={`Planchas de ${m.nombre}`} fill sizes="(min-width: 1024px) 33vw, 50vw" className="object-cover transition-transform duration-300 group-hover:scale-105" />
+              </div>
               <div className="flex -space-x-2">
                 {m.colores.slice(0, 6).map((c) => (
                   <Muestra key={c.id} hex={c.hex} acabado={c.acabado} className="size-8 ring-2 ring-card" />

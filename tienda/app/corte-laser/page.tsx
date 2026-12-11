@@ -1,5 +1,6 @@
 import { MODULOS } from "@/lib/config/modulos";
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check, FileUp, PenTool, Ruler } from "lucide-react";
 import { servicios } from "@/lib/servicios";
@@ -7,6 +8,7 @@ import { AREA_UTIL, FIGURAS } from "@/lib/configurador/plantillas/pieza-laser";
 import { Migas } from "@/components/catalogo/migas";
 import { FiguraIcono } from "@/components/configurador/figura-icono";
 import { MaterialesCompatibles } from "@/components/corte-laser/materiales-compatibles";
+import { FOTOS } from "@/lib/config/fotos";
 
 export const metadata: Metadata = { title: "Servicio de corte láser" };
 
@@ -24,15 +26,20 @@ export default async function Pagina() {
   return (
     <>
       <Migas items={[{ etiqueta: "Corte láser" }]} />
-      <section className="contenedor pt-6 pb-10">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Servicio de corte láser</h1>
-        <p className="mt-3 max-w-2xl text-muted-foreground">Fabricamos piezas exactas a partir de una figura, de tu archivo o de tu idea. Solo ofrecemos materiales y espesores aptos para nuestras máquinas láser.</p>
-        <div className="mt-6 flex flex-wrap gap-2">
-          {FIGURAS.map((f) => (
-            <Link key={f.valor} href={`/corte-laser/figuras?figura=${f.valor}`} className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pr-3 pl-1 text-sm hover:border-primary/40">
-              <FiguraIcono figura={f.valor} className="size-7" /> {f.etiqueta}
-            </Link>
-          ))}
+      <section className="contenedor grid grid-cols-1 items-center gap-8 pt-6 pb-10 lg:grid-cols-[1.2fr_1fr]">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Servicio de corte láser</h1>
+          <p className="mt-3 max-w-2xl text-muted-foreground">Fabricamos piezas exactas a partir de una figura, de tu archivo o de tu idea. Solo ofrecemos materiales y espesores aptos para nuestras máquinas láser.</p>
+          <div className="mt-6 flex flex-wrap gap-2">
+            {FIGURAS.map((f) => (
+              <Link key={f.valor} href={`/corte-laser/figuras?figura=${f.valor}`} className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pr-3 pl-1 text-sm hover:border-primary/40">
+                <FiguraIcono figura={f.valor} className="size-7" /> {f.etiqueta}
+              </Link>
+            ))}
+          </div>
+        </div>
+        <div className="relative aspect-[3/2] overflow-hidden rounded-3xl border border-border bg-ink shadow-card">
+          <Image src={FOTOS.corteLaser} alt="Piezas de acrílico recién cortadas con láser" fill priority sizes="(min-width: 1024px) 40vw, 100vw" className="object-cover" />
         </div>
       </section>
       <section className="contenedor grid grid-cols-1 gap-4 lg:grid-cols-3">
