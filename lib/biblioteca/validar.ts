@@ -102,6 +102,13 @@ export function validarGuias(guias: Guia[], procesos: Proceso[], puestos: Puesto
     if (!subprocesos.has(g.subproceso)) errores.push(`${donde}: cuelga de ${g.subproceso}, que no es un subproceso escrito`);
     for (const c of g.paraQuien) if (!codigosPuesto.has(c)) errores.push(`${donde}: es para ${c}, que no es un puesto`);
     if (g.partes.length === 0 || g.partes.some((p) => p.pasos.length === 0)) errores.push(`${donde}: tiene una parte sin pasos`);
+    const pasos = g.partes.flatMap((p) => p.pasos);
+    for (const p of pasos) {
+      if (!p.corto.trim()) errores.push(`${donde}: el paso «${p.titulo}» no tiene su línea para la hoja rápida`);
+      if (p.enHoja && !p.captura) errores.push(`${donde}: el paso «${p.titulo}» va con captura en la hoja rápida pero no tiene captura`);
+    }
+    // La hoja rápida tiene que caber en una o dos hojas: pocas capturas.
+    if (pasos.filter((p) => p.enHoja).length > 3) errores.push(`${donde}: más de 3 capturas en la hoja rápida`);
   }
 
   for (const g of guias)

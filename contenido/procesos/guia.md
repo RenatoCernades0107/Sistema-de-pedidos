@@ -84,7 +84,8 @@ La ficha del proceso dice **qué** se hace, **quién** y **cuándo**. La guía d
 4. **Tomar las capturas** de la pantalla real y guardarlas en `public/guias/<la-guía>/`, numeradas (`01-lista.png`). Sin datos de clientes reales a la vista.
 5. **Marcar los consejos y los cuidados.** Consejo: lo que ahorra tiempo. Cuidado: lo que tiene consecuencia y no se deshace.
 6. **Escribir los problemas comunes** y qué hacer con cada uno.
-7. **Citarla desde la ficha:** en cada paso del procedimiento que se hace con ella va `guia: "<la-guía>"`; ahí aparece el enlace "Ver cómo se hace en el sistema".
+7. **Escribir la línea corta de cada paso** (`corto`), para la hoja rápida que se imprime en una hoja A4, y marcar con `enHoja` hasta 3 capturas que también salen en ella.
+8. **Citarla desde la ficha:** en cada paso del procedimiento que se hace con ella va `guia: "<la-guía>"`; ahí aparece el enlace "Ver cómo se hace en el sistema".
 
 Cuando la pantalla cambia, se corrige el texto y se rehacen las capturas, con la fecha nueva en `revisada`. Las pruebas fallan si una guía cita un subproceso o una captura que no existe.
 
