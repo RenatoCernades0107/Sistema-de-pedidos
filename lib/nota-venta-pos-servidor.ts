@@ -2,7 +2,7 @@ import { lineasParaOdoo, productosPieza } from "./cotizaciones-servidor";
 import type { Cotizacion } from "./cotizaciones";
 import { mensajeDeError } from "./errores";
 import type { DestinoCobroNota } from "./nota-venta";
-import { cobrarNotaPos, prepararNotaPos, recuperarNotaPos, type NotaPosPreparada } from "./odoo/punto-de-venta";
+import { cobrarNotaPos, emitirNotaVentaPos, prepararNotaPos, recuperarNotaPos, type NotaPosPreparada } from "./odoo/punto-de-venta";
 import { ejecutar, ErrorOdoo } from "./odoo/rpc";
 import { reservarSobrantes } from "./produccion-servidor";
 import { clienteServidor } from "./supabase-servidor";
@@ -58,6 +58,9 @@ export async function enviarNotaDePedido(datos: {
       p_codigo: codigo, p_id: cobrada.id, p_referencia: cobrada.referencia,
     });
     if (error) throw new ErrorOdoo(`Odoo cobró la nota ${cobrada.referencia}, pero falta enlazarla aquí: ${mensajeDeError(error)}`);
+    // La nota de venta de Odoo (NV01-…), como la emite la caja. El cobro ya está hecho:
+    // si falla, se vuelve a intentar al imprimir el ticket.
+    await emitirNotaVentaPos(cobrada.id).catch((e) => console.error("[pedidos] emitir nota de venta en Odoo", cobrada.id, e));
     return { ok: true };
   } catch (e) {
     if (!(e instanceof ErrorOdoo)) console.error("[pedidos] enviar nota a POS", e);

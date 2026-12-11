@@ -199,6 +199,8 @@ function sembrar() {
       { id: 1, code: "01", name: "Factura" },
       { id: 2, code: "03", name: "Boleta" },
       { id: 3, code: "07", name: "Nota de crédito" },
+      // Con este la caja emite la nota de venta (NV01-…), que no va a SUNAT.
+      { id: 16, code: "00", name: "Otros" },
     ] as Registro[],
     "res.country": [{ id: 173, code: "PE", name: "Perú" }] as Registro[],
     "res.city": [{ id: 8, name: "Huaraz", state_id: [1150, "Áncash"], country_id: [173, "Perú"] }] as Registro[],
@@ -270,7 +272,10 @@ const CAMPOS: Record<string, string[]> = {
     "name", "default_code", "list_price", "sale_ok", "categ_id", "uom_id", "active", "write_date",
   ],
   "product.category": ["name"],
-  "pos.order": ["uuid", "general_note", "name", "pos_reference", "state", "amount_total", "amount_paid", "picking_ids", "failed_pickings"],
+  "pos.order": [
+    "uuid", "general_note", "name", "pos_reference", "state", "amount_total", "amount_paid", "picking_ids", "failed_pickings",
+    "partner_id", "config_id", "company_id", "account_move", "l10n_latam_document_type_id",
+  ],
   "sale.order": [
     "name", "partner_id", "origin", "order_line", "amount_untaxed", "amount_tax", "amount_total", "state", "warehouse_id",
     "invoice_ids",
@@ -989,6 +994,29 @@ export async function crearOdooFalso(
       return [id];
     }
 
+    // Facturar una venta de caja: con el tipo «(00) Otros», la nota de venta NV01-…
+    if (modelo === "pos.order" && metodo === "action_pos_order_invoice") {
+      if (modo === "caido") throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: caído a propósito.");
+      const facturas = tabla("account.move");
+      for (const orden of tabla(modelo).filter((o) => (args[0] as number[]).includes(o.id))) {
+        if (orden.account_move) continue;
+        const tipo = valorDe(orden, "l10n_latam_document_type_id")
+          || (contextoActual?.default_l10n_latam_document_type_id as number | undefined);
+        if (tipo !== 16) throw new ErrorRpc("odoo.exceptions.UserError", "Odoo falso: solo emite notas de venta.");
+        const n = facturas.filter((x) => String(x.name).includes("NV01-")).length + 1;
+        const id = siguienteId(facturas);
+        const nombre = `N NV01-${String(n).padStart(8, "0")}`;
+        facturas.push({
+          id, name: nombre, state: "posted", move_type: "out_invoice", partner_id: orden.partner_id ?? false,
+          invoice_origin: orden.name, amount_total: orden.amount_total, invoice_date: ahora().slice(0, 10),
+          l10n_latam_document_type_id: [16, "Otros"], l10n_pe_edi_status: false, payment_state: "paid", amount_residual: 0,
+        });
+        orden.account_move = [id, nombre];
+        orden.state = "invoiced";
+      }
+      return { type: "ir.actions.act_window", res_model: "account.move" };
+    }
+
     switch (metodo) {
       case "fields_get":
         // Como Odoo: un modelo de una app que no está instalada no existe.
@@ -1608,6 +1636,7 @@ export async function crearOdooFalso(
       ...p,
       movimientos: datos["stock.move"].filter((m) => valorDe(m, "picking_id") === p.id),
     })),
+    tiposDocumento: datos["l10n_latam.document.type"],
     llamadas: llamadas.map(({ modelo, metodo, args, kwargs }) => ({ modelo, metodo, args, kwargs })),
   });
 

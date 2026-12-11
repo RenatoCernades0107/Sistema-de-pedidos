@@ -350,3 +350,65 @@ export async function cobrarNotaPos(preparada: NotaPosPreparada, codigo: string)
   if (errorDeCobro) throw errorDeCobro;
   throw new ErrorOdoo("Odoo no devolvió la nota cobrada. Reintenta desde el pedido.");
 }
+
+/* ── La nota de venta (NV01-…) que emite Odoo ─────────────────────────────── */
+
+/** El tipo de documento «(00) Otros»: con él, la caja emite la nota de venta (NV01-…). */
+const CODIGO_NOTA_VENTA = "00";
+
+export interface NotaVentaOdoo {
+  /** El `account.move` de la nota: su ticket es el que imprime Odoo. */
+  id: number;
+  nombre: string;
+}
+
+/** Un many2one leído (`[id, nombre]`) o ya como id. */
+const idM2o = (m: unknown) => (typeof m === "number" ? m : idDe(m));
+
+async function tipoNotaVenta(caja: Fila | undefined) {
+  const dominio: unknown[] = [["code", "=", CODIGO_NOTA_VENTA]];
+  // La caja dice qué documentos emite; si lo dice, la nota sale de esos.
+  const permitidos = ids(caja?.documento_venta_ids);
+  if (permitidos.length) dominio.push(["id", "in", permitidos]);
+  const [tipo] = await ejecutar<number[]>("l10n_latam.document.type", "search", [dominio], { limit: 1 });
+  return tipo ?? null;
+}
+
+/**
+ * La nota de venta de una venta de caja, como la emite el Punto de Venta de la
+ * empresa: la orden se factura con el tipo «(00) Otros» y Odoo le da su número
+ * (NV01-…), que no va a SUNAT. Si ya la tiene, la devuelve. `null` si este Odoo
+ * no emite notas así (sin tipos de documento en la caja).
+ */
+export async function emitirNotaVentaPos(posId: number): Promise<NotaVentaOdoo | null> {
+  const campos = await camposExistentes(ORDEN, ["account_move", "l10n_latam_document_type_id", "config_id", "company_id"]);
+  if (!campos.includes("account_move") || !campos.includes("l10n_latam_document_type_id")) return null;
+  const leer = async () => (await ejecutar<Fila[]>(ORDEN, "read", [[posId]], { fields: ["state", ...campos] }))[0];
+  let orden = await leer();
+  if (!orden) throw new ErrorOdoo("La venta de caja ya no existe en Odoo.");
+
+  if (!idM2o(orden.account_move)) {
+    if (!["paid", "done"].includes(String(orden.state))) {
+      throw new ErrorOdoo("La venta de caja no está cobrada en Odoo: no se puede emitir su nota de venta.");
+    }
+    const camposCaja = await camposExistentes(PUNTO, ["documento_venta_ids"]);
+    const caja = idM2o(orden.config_id) && camposCaja.length
+      ? (await ejecutar<Fila[]>(PUNTO, "read", [[idM2o(orden.config_id)]], { fields: camposCaja }))[0]
+      : undefined;
+    const tipo = await tipoNotaVenta(caja);
+    if (!tipo) return null;
+    const company = idM2o(orden.company_id);
+    // El tipo va en la orden (de ahí lo toma la localización) y, por si acaso, como valor por defecto del comprobante.
+    const context = { ...(company && { allowed_company_ids: [company] }), default_l10n_latam_document_type_id: tipo };
+    await ejecutar(ORDEN, "write", [[posId], { l10n_latam_document_type_id: tipo }], { context });
+    await ejecutar(ORDEN, "action_pos_order_invoice", [[posId]], { context });
+    orden = await leer();
+  }
+
+  const moveId = idM2o(orden?.account_move);
+  if (!moveId) throw new ErrorOdoo("Odoo no emitió la nota de venta de la venta de caja. Revísala en el Punto de Venta.");
+  const [move] = await ejecutar<Fila[]>("account.move", "read", [[moveId]], { fields: ["name", "state", "l10n_latam_document_type_id"] });
+  const nombre = texto(move?.name) ?? `#${moveId}`;
+  if (move?.state !== "posted") throw new ErrorOdoo(`La nota de venta ${nombre} no está publicada en Odoo.`);
+  return { id: moveId, nombre };
+}

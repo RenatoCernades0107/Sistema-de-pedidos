@@ -3,8 +3,8 @@
 /**
  * Imprimir el ticket de 80 mm del pedido: la boleta o factura (si ya se emitió
  * en Odoo) o la nota de venta, que va a nombre de "CLIENTES VARIOS" cuando no
- * hay cliente. La nota va en HTML, como la imprime Odoo; la boleta o factura, en
- * PDF. Se carga en un marco oculto y se manda a imprimir: sale
+ * hay cliente. Las dos salen con el ticket que imprime Odoo (PDF); si Odoo no lo
+ * da, la nota la arma la app en HTML. Se carga en un marco oculto y se manda a imprimir: sale
  * el diálogo con la impresora térmica ya a la medida del papel. Si el navegador
  * no deja, se abre el PDF en otra pestaña.
  */
@@ -23,8 +23,7 @@ export function ImprimirTicket({ codigo, comprobante, mostrarNota }: {
   const ruta = `/pedidos/${encodeURIComponent(codigo)}/ticket`;
 
   const imprimir = async (cual: "comprobante" | "nota") => {
-    // La nota la arma la app: va en HTML para que la térmica la imprima como Odoo.
-    // La boleta o factura sigue siendo el PDF que da Odoo.
+    // La nota pide HTML por si Odoo no da su ticket: entonces la arma la app.
     const url = cual === "nota" ? `${ruta}?tipo=nota_venta&formato=html` : ruta;
     setImprimiendo(cual);
     try {
