@@ -62,7 +62,7 @@ const COLUMNAS = `
   id, canal, odoo_partner_id, cliente_nombre, cliente_documento, cliente_telefono,
   odoo_contacto_id, contacto_nombre,
   odoo_order_id, odoo_order_name, sincronizacion, error_sincronizacion,
-  monto_sin_impuestos, monto_impuestos, monto_total, notas, forma_pago, plazo_credito_dias,
+  monto_sin_impuestos, monto_impuestos, monto_total, notas, observaciones, forma_pago, plazo_credito_dias,
   chat_agente_id, creado_en,
   confirmada_en_odoo, error_confirmacion, token_publico, almacen_despacho_id,
   estado, enviada_en, version, reemplaza_a, error_edicion,
@@ -91,6 +91,8 @@ export interface Fila {
   monto_impuestos: number | null;
   monto_total: number | null;
   notas: string | null;
+  /** La foto pública de antes de las observaciones no las trae. */
+  observaciones?: string | null;
   /** La foto pública de antes de la forma de pago no los trae: al contado. */
   forma_pago?: string | null;
   plazo_credito_dias?: number | null;
@@ -163,6 +165,7 @@ export function deFila(f: Fila): Cotizacion {
     montoImpuestos: num(f.monto_impuestos),
     montoTotal: num(f.monto_total),
     notas: f.notas,
+    observaciones: f.observaciones ?? null,
     formaPago: f.forma_pago === "credito" ? "credito" : "contado",
     plazoCreditoDias:
       f.forma_pago === "credito" && PLAZOS.includes(Number(f.plazo_credito_dias) as PlazoCredito)

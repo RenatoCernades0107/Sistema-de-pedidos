@@ -21,7 +21,7 @@ type ParaPdf = Pick<
   Cotizacion,
   "id" | "odooOrderName" | "cliente" | "creadoEn" | "lineas" | "montoTotal" | "montoSinImpuestos" | "montoImpuestos"
 > &
-  Partial<Pick<Cotizacion, "formaPago" | "plazoCreditoDias">>;
+  Partial<Pick<Cotizacion, "formaPago" | "plazoCreditoDias" | "observaciones">>;
 
 /** El modelo 3D que se le comparte al cliente de un producto terminado, por la posición de su línea. */
 export interface Vista3dPdf {
@@ -388,6 +388,29 @@ export async function generarPdfCotizacion(
   escribir(`Forma de pago: ${textoFormaPago(c)}`, MARGEN, y, { fuente: negrita, tamano: 9, color: AZUL });
   y -= 14;
   escribir(textoValidez(c.creadoEn, validezDias), MARGEN, y, { fuente: negrita, tamano: 9, color: AZUL });
+
+  /* Observaciones: texto para el cliente. Cada renglón se revisa solo, para que parta bien entre hojas. */
+  const observaciones = c.observaciones?.trim();
+  if (observaciones) {
+    const renglones = partirEnRenglones(observaciones, normal, 9, A4[0] - 2 * MARGEN);
+    y -= 26;
+    if (y - 16 - 2 * 12 < MARGEN + 10) {
+      pagina = pdf.addPage(A4);
+      y = A4[1] - MARGEN;
+    }
+    escribir("OBSERVACIONES", MARGEN, y, { fuente: negrita, tamano: 8, color: GRIS });
+    y -= 6;
+    raya(y);
+    y -= 14;
+    for (const r of renglones) {
+      if (y < MARGEN + 10) {
+        pagina = pdf.addPage(A4);
+        y = A4[1] - MARGEN;
+      }
+      escribir(r, MARGEN, y, { tamano: 9 });
+      y -= 12;
+    }
+  }
 
   /* Cuentas para depositar. Cada cuenta en un bloque que no se parte entre hojas. */
   if (cuentas.length) {

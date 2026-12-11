@@ -114,7 +114,10 @@ export interface Cotizacion {
   montoSinImpuestos: number | null;
   montoImpuestos: number | null;
   montoTotal: number | null;
+  /** Notas internas: quedan en el sistema y nunca salen al cliente. */
   notas: string | null;
+  /** Texto para el cliente: sale en el PDF y en el texto que se comparte. */
+  observaciones: string | null;
   /** Al contado o al crédito. Lo que no la tiene guardada (la foto vieja) es al contado. */
   formaPago: FormaPago;
   /** Días del crédito. `null` al contado. */

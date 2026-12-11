@@ -146,17 +146,23 @@ export async function registrarCotizacion(v: NuevaCotizacion): Promise<Cotizacio
   });
   if (error || !id) return { ok: false, error: mensajeDeError(error) };
 
-  // Al contado es lo que pone la base: solo se escribe si es al crédito.
-  if (pago.forma_pago === "credito") {
-    const { error: errorPago } = await supabase.from("cotizaciones").update(pago).eq("id", id);
-    if (errorPago) return { ok: false, error: `Se guardó la cotización, pero no la forma de pago: ${mensajeDeError(errorPago)}` };
+  // Al contado y sin observaciones es lo que pone la base: solo se escribe lo que se salga de ahí.
+  const observaciones = v.observaciones || null;
+  if (pago.forma_pago === "credito" || observaciones) {
+    const { error: errorPago } = await supabase
+      .from("cotizaciones")
+      .update({ ...(pago.forma_pago === "credito" ? pago : {}), observaciones })
+      .eq("id", id);
+    if (errorPago) {
+      return { ok: false, error: `Se guardó la cotización, pero no la forma de pago ni las observaciones: ${mensajeDeError(errorPago)}` };
+    }
   }
 
   return { ok: true, id, cliente: p.cliente };
 }
 
 /**
- * Guarda los cambios de un borrador: cliente, líneas y notas, en una sola
+ * Guarda los cambios de un borrador: cliente, líneas, notas y observaciones, en una sola
  * transacción. La base rechaza la edición si ya no es borrador o tiene pedido.
  */
 export async function guardarEdicionCotizacion(
@@ -169,8 +175,11 @@ export async function guardarEdicionCotizacion(
   if (!p.ok) return p;
 
   const supabase = await clienteServidor();
-  // Primero la forma de pago: si la base no deja editarla, no se toca nada más.
-  const { error: errorPago } = await supabase.from("cotizaciones").update(pago).eq("id", id);
+  // Primero la forma de pago y las observaciones: si la base no deja editarlas, no se toca nada más.
+  const { error: errorPago } = await supabase
+    .from("cotizaciones")
+    .update({ ...pago, observaciones: v.observaciones || null })
+    .eq("id", id);
   if (errorPago) return { ok: false, error: mensajeDeError(errorPago) };
 
   const { error } = await supabase.rpc("actualizar_cotizacion", {

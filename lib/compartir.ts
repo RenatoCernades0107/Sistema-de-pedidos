@@ -90,7 +90,8 @@ export function describirLinea(l: LineaParaTexto): { titulo: string; detalle: st
 type ParaCompartir = Pick<
   Cotizacion,
   "id" | "odooOrderName" | "cliente" | "creadoEn" | "lineas" | "montoTotal" | "montoSinImpuestos" | "montoImpuestos"
->;
+> &
+  Partial<Pick<Cotizacion, "observaciones">>;
 
 /** El total que se le dice al cliente: el de Odoo, con impuestos; si aún no hay, la suma. */
 export const totalDe = (c: Pick<Cotizacion, "montoTotal" | "lineas">) => c.montoTotal ?? sumaLineas(c.lineas);
@@ -130,6 +131,8 @@ export function textoCotizacion(c: ParaCompartir, validezDias = VALIDEZ_POR_DEFE
     renglones.push(`TOTAL: ${money(sumaLineas(c.lineas))}`);
   }
   renglones.push("", textoValidez(c.creadoEn, validezDias));
+  const observaciones = c.observaciones?.trim();
+  if (observaciones) renglones.push("", "OBSERVACIONES", observaciones);
   return renglones.join("\n");
 }
 

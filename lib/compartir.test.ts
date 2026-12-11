@@ -40,6 +40,7 @@ const cotizacion = (c: Partial<Cotizacion> = {}): Cotizacion => ({
   montoImpuestos: 61.02,
   montoTotal: 400,
   notas: "No mostrar esto",
+  observaciones: null,
   formaPago: "contado",
   plazoCreditoDias: null,
   chatAgenteId: null,
