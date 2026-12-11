@@ -100,10 +100,21 @@ export function avisosEntre(antes: Map<string, Pedido>, ahora: Pedido[]): AvisoT
   return avisos;
 }
 
-/** "LCL_0142_K7QM" → ["LCL_0142", "_K7QM"]: lo que se lee de lejos y la cola. */
-export function partirCodigo(codigo: string): [string, string] {
-  const i = codigo.lastIndexOf("_");
-  return i > 0 && codigo.indexOf("_") !== i ? [codigo.slice(0, i), codigo.slice(i)] : [codigo, ""];
+/**
+ * Cómo se lee el código de lejos. Los códigos son `P2612-036`: P de pedido,
+ * año y mes, y el correlativo del mes. En la tele basta el correlativo ("036");
+ * el prefijo solo hace falta si el pedido es de otro mes, porque entonces el
+ * mismo número puede repetirse. Devuelve [prefijo, correlativo], con el prefijo
+ * vacío cuando sobra.
+ *
+ * Un código de antes de ese formato no se recorta: va entero, en el prefijo.
+ */
+export function codigoTV(codigo: string, dia = hoy()): [string, string] {
+  const m = /^(P(\d{2})(\d{2})-)(\d{3})$/.exec(codigo);
+  if (!m) return [codigo, ""];
+  const [, prefijo, año, mes, correlativo] = m;
+  const delMes = `${año}${mes}` === dia.slice(2, 4) + dia.slice(5, 7);
+  return [delMes ? "" : prefijo, correlativo];
 }
 
 /** "Jorge Medina" → "JM"; "Ana" → "AN". */

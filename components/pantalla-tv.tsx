@@ -44,7 +44,7 @@ import {
   duracionTexto,
   entroAEstado,
   iniciales,
-  partirCodigo,
+  codigoTV,
   type AvisoTV,
 } from "@/lib/pantalla-tv";
 import logo from "@/public/logo-plexiacril.webp";
@@ -428,7 +428,7 @@ export function PantallaTV() {
                 </p>
                 {detenidos.slice(0, 2).map((p) => (
                   <p key={p.codigo} className="text-[19px] leading-snug">
-                    <b className="tnum font-extrabold">{partirCodigo(p.codigo)[0]}</b>
+                    <Codigo codigo={p.codigo} className="font-extrabold" />
                     {verCliente && <> · {p.cliente}</>}
                     <span className="block truncate text-[#ffb3ad]">
                       {p.motivo?.trim() || "Sin motivo anotado"}
@@ -457,7 +457,7 @@ export function PantallaTV() {
                   <div key={copia} className="flex shrink-0 items-center" aria-hidden={copia === 1}>
                     {entregasHoy.map((p) => (
                       <span key={p.codigo} className="flex items-center">
-                        <b className="tnum font-semibold text-white">{partirCodigo(p.codigo)[0]}</b>
+                        <Codigo codigo={p.codigo} className="font-semibold text-white" />
                         {verCliente && <span className="ml-2">{p.cliente}</span>}
                         <span className="mx-2 text-[#9aa4d6]">·</span>
                         <span className={p.estado === "listo" ? "text-[#f2d40c]" : ""}>
@@ -590,12 +590,19 @@ function Vacio({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** El correlativo grande; el prefijo, si va, más chico para que el número siga mandando. */
 function Codigo({ codigo, className }: { codigo: string; className?: string }) {
-  const [principal, cola] = partirCodigo(codigo);
+  const [prefijo, correlativo] = codigoTV(codigo);
   return (
     <span className={cn("tnum tracking-wide", className)}>
-      {principal}
-      <span className="text-[0.55em] font-bold opacity-50">{cola}</span>
+      {correlativo ? (
+        <>
+          {prefijo && <span className="mr-0.5 text-[0.6em] font-bold opacity-60">{prefijo}</span>}
+          {correlativo}
+        </>
+      ) : (
+        prefijo
+      )}
     </span>
   );
 }

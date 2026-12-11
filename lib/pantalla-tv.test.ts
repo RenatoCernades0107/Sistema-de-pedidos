@@ -9,7 +9,7 @@ import {
   entroAEstado,
   iniciales,
   instanteDeLima,
-  partirCodigo,
+  codigoTV,
 } from "./pantalla-tv";
 
 function pedido(cambios: Partial<Pedido>): Pedido {
@@ -130,10 +130,16 @@ describe("avisosEntre", () => {
   });
 });
 
-describe("partirCodigo e iniciales", () => {
-  it("separa la cola del código", () => {
-    expect(partirCodigo("LCL_0142_K7QM")).toEqual(["LCL_0142", "_K7QM"]);
-    expect(partirCodigo("RARO")).toEqual(["RARO", ""]);
+describe("codigoTV e iniciales", () => {
+  it("deja solo el correlativo si el pedido es de este mes", () => {
+    expect(codigoTV("P2612-036", "2026-12-11")).toEqual(["", "036"]);
+  });
+  it("muestra el código entero si es de otro mes", () => {
+    expect(codigoTV("P2611-142", "2026-12-11")).toEqual(["P2611-", "142"]);
+    expect(codigoTV("P2512-036", "2026-12-11")).toEqual(["P2512-", "036"]);
+  });
+  it("no recorta un código del formato viejo", () => {
+    expect(codigoTV("LCL_0142_K7QM", "2026-12-11")).toEqual(["LCL_0142_K7QM", ""]);
   });
   it("saca dos letras del nombre", () => {
     expect(iniciales("Jorge Medina")).toBe("JM");
