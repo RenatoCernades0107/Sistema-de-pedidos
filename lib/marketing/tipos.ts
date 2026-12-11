@@ -240,10 +240,119 @@ export type EnvioMarketing = {
   contactoId: string;
   contactoNombre: string;
   telefono: string;
+  /** 1 = mensaje inicial; 2, 3… = recordatorios (migración 20270203000100). */
+  paso: number;
   wamid: string | null;
   estado: EstadoEnvio;
   error: string | null;
+  /** Cuándo salió; `null` si sigue pendiente o falló. */
+  enviadoEn: string | null;
   actualizadoEn: string;
+};
+
+/* ── Secuencia y embudo (migración 20270203000100) ─────────────────────────── */
+
+/** Un recordatorio de la campaña: el paso 1 es la plantilla de la campaña. */
+export type PasoCampana = {
+  paso: number;
+  plantillaId: string;
+  /** Días desde que salió el paso anterior. */
+  diasEspera: number;
+};
+
+export const PASO_MAXIMO = 6;
+export const DIAS_ESPERA_MAX = 60;
+
+export const ETAPAS_EMBUDO = [
+  "por_contactar",
+  "contactado",
+  "respondio",
+  "calificado",
+  "cotizado",
+  "ganado",
+  "perdido",
+] as const;
+export type EtapaEmbudo = (typeof ETAPAS_EMBUDO)[number];
+
+export const ETIQUETA_ETAPA: Record<EtapaEmbudo, string> = {
+  por_contactar: "Por contactar",
+  contactado: "Contactado",
+  respondio: "Respondió",
+  calificado: "Calificado",
+  cotizado: "Cotizado",
+  ganado: "Ganado",
+  perdido: "Perdido",
+};
+
+/** Qué significa cada etapa (ayuda en el tablero). */
+export const AYUDA_ETAPA: Record<EtapaEmbudo, string> = {
+  por_contactar: "Aún no le llega ningún mensaje (en cola o falló).",
+  contactado: "Recibió la secuencia y no ha respondido.",
+  respondio: "Escribió algo: lo atiende una persona.",
+  calificado: "Tiene una necesidad concreta: aplicación, medidas, cantidad.",
+  cotizado: "Se le envió una cotización.",
+  ganado: "Hizo el pedido.",
+  perdido: "Se cerró sin venta, con su motivo.",
+};
+
+/** Las que pone una persona; las demás salen de los envíos (aunque también se pueden fijar a mano). */
+export const ETAPAS_MANUALES: readonly EtapaEmbudo[] = ["calificado", "cotizado", "ganado", "perdido"];
+
+export const MOTIVOS_PERDIDA = [
+  "precio",
+  "no_aplica",
+  "acabado_calidad",
+  "tiene_proveedor",
+  "plazo",
+  "sin_respuesta",
+  "pidio_baja",
+  "otro",
+] as const;
+export type MotivoPerdida = (typeof MOTIVOS_PERDIDA)[number];
+
+export const ETIQUETA_MOTIVO: Record<MotivoPerdida, string> = {
+  precio: "Precio",
+  no_aplica: "No usa este material",
+  acabado_calidad: "Acabado o calidad",
+  tiene_proveedor: "Ya tiene proveedor",
+  plazo: "Plazo o stock",
+  sin_respuesta: "Dejó de responder",
+  pidio_baja: "Pidió no recibir más",
+  otro: "Otro",
+};
+
+/** Un contacto de la campaña en el tablero. */
+export type TarjetaSeguimiento = {
+  contactoId: string;
+  nombre: string;
+  empresa: string | null;
+  telefono: string;
+  etapa: EtapaEmbudo;
+  motivoPerdida: MotivoPerdida | null;
+  nota: string | null;
+  /** El último paso que le salió (0 = ninguno todavía). */
+  pasoEnviado: number;
+  /** El estado del último envío (para mostrar entregado / leído / falló). */
+  ultimoEstado: EstadoEnvio;
+  ultimoError: string | null;
+  /** El paso que le toca, si sigue en la secuencia; `null` si ya no recibe más. */
+  siguientePaso: number | null;
+  /** Desde cuándo puede salir el siguiente paso (ISO). */
+  siguienteDesde: string | null;
+  /** Ya cumplió los días de espera: el recordatorio puede salir. */
+  listo: boolean;
+  noContactar: boolean;
+  actualizadoEn: string;
+};
+
+export type TableroSeguimiento = {
+  campana: CampanaMarketing;
+  pasos: PasoCampana[];
+  tarjetas: TarjetaSeguimiento[];
+  /** Cuántos contactos ya pueden recibir su siguiente recordatorio. */
+  listosRecordatorio: number;
+  /** El próximo recordatorio que todavía no cumple los días de espera (ISO), si hay. */
+  proximoRecordatorio: string | null;
 };
 
 export type ResumenCampana = Record<EstadoEnvio, number> & { total: number };

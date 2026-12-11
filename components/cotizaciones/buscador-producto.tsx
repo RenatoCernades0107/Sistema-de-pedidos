@@ -77,6 +77,9 @@ export function BuscadorProducto({
         if (r?.resultados.length === 1) agregar(r.resultados[0].item);
       }}
       inputRef={inputRef}
+      // La pantalla le devuelve el foco tras cada acción (elegir cliente, quitar
+      // una línea, la cantidad…): la lista solo al escribir o al hacer clic.
+      abrirAlEnfocar={false}
     />
   );
 }

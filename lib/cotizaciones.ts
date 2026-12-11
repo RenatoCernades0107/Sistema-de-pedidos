@@ -15,6 +15,7 @@ import {
 } from "./cortes/guardado";
 import { descripcionDeTerminado, tituloTerminado, type TerminadoGuardado } from "./terminados/guardado";
 import type { ReferenciaDiseno } from "./cad/referencia";
+import type { PlazoCredito } from "./dominio";
 
 export type Canal = "tienda" | "whatsapp" | "ecommerce";
 /** Los que elige el personal al cotizar; `ecommerce` solo lo pone la tienda online. */
@@ -81,6 +82,18 @@ export interface LineaGuardada {
   importe: number;
 }
 
+export type FormaPago = "contado" | "credito";
+
+/** La forma de pago tal como se le dice al cliente: «Al contado», «Crédito a 30 días». Sin ella, al contado. */
+export function textoFormaPago(c: { formaPago?: FormaPago; plazoCreditoDias?: number | null }): string {
+  if (c.formaPago !== "credito") return "Al contado";
+  const d = c.plazoCreditoDias;
+  return d ? `Crédito a ${d} ${d === 1 ? "día" : "días"}` : "Crédito";
+}
+
+/** El plazo con que arranca una cotización al crédito. */
+export const PLAZO_CREDITO_POR_DEFECTO: PlazoCredito = 30;
+
 export interface Cotizacion {
   id: string;
   canal: Canal;
@@ -102,6 +115,10 @@ export interface Cotizacion {
   montoImpuestos: number | null;
   montoTotal: number | null;
   notas: string | null;
+  /** Al contado o al crédito. Lo que no la tiene guardada (la foto vieja) es al contado. */
+  formaPago: FormaPago;
+  /** Días del crédito. `null` al contado. */
+  plazoCreditoDias: PlazoCredito | null;
   chatAgenteId: string | null;
   creadoPor: string | null;
   creadoEn: string;

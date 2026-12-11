@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Plus, Search, ShoppingCart } from "lucide-react";
 import { coincide } from "@/lib/busqueda";
@@ -30,6 +31,7 @@ const FILTROS: Record<Filtro, { label: string; estados: EstadoCompra[] | null }>
  * ya llegaron y falta liquidar, y las liquidadas. Arriba, para crear una nueva.
  */
 export function ListaCompras({ compras, odooListo }: { compras: CompraResumen[]; odooListo: boolean }) {
+  const router = useRouter();
   const [consulta, setConsulta] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("abiertas");
   const [desde, setDesde] = useState("");
@@ -133,9 +135,18 @@ export function ListaCompras({ compras, odooListo }: { compras: CompraResumen[];
               </thead>
               <tbody>
                 {visibles.map((c) => (
-                  <tr key={c.id} className="hover:bg-muted/40 relative border-t">
+                  <tr
+                    key={c.id}
+                    className="hover:bg-muted/40 cursor-pointer border-t"
+                    // Sin `::after` absoluto en el enlace: donde `relative` no aplica a la
+                    // fila, ese velo tapaba la página y cualquier clic abría esta compra.
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a, button")) return;
+                      router.push(enlace(c));
+                    }}
+                  >
                     <td className="px-4 py-2.5">
-                      <Link href={enlace(c)} className="text-primary font-medium after:absolute after:inset-0">
+                      <Link href={enlace(c)} className="text-primary font-medium">
                         {codigoVisible(c)}
                       </Link>
                       <EstadoCompraBadge estado={c.estado} className="ml-2" />

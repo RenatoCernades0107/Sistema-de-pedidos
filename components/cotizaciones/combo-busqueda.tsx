@@ -43,9 +43,17 @@ export function ComboBusqueda({
   autoFocus,
   className,
   enLinea,
+  abrirAlEnfocar = true,
 }: {
   /** La lista ocupa su lugar en el flujo en vez de flotar sobre lo de abajo. */
   enLinea?: boolean;
+  /**
+   * Si la lista se abre con solo recibir el foco. `false` para un buscador al
+   * que la pantalla devuelve el foco tras cada acción (el de productos): ahí la
+   * lista se abre al escribir, al hacer clic en él o con ↓, y no tapa el
+   * formulario cada vez que se toca otra cosa.
+   */
+  abrirAlEnfocar?: boolean;
   etiqueta: string;
   placeholder: string;
   consulta: string;
@@ -90,6 +98,12 @@ export function ComboBusqueda({
           setAbierto(false);
           return;
         }
+        // Cerrada, ↓ o ↑ la abren (sin mover todavía la marca).
+        if (!abierto && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          e.preventDefault();
+          setAbierto(true);
+          return;
+        }
         if (e.key === "Enter" && !fresco) {
           e.preventDefault();
           alEnterSinRespuesta?.();
@@ -105,7 +119,7 @@ export function ComboBusqueda({
             alEscribir(q);
             setAbierto(true);
           }}
-          onFocus={() => setAbierto(true)}
+          onFocus={abrirAlEnfocar ? () => setAbierto(true) : undefined}
           onBlur={() => setAbierto(false)}
           onClick={() => setAbierto(true)}
           placeholder={placeholder}

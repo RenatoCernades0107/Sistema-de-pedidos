@@ -846,7 +846,20 @@ export const esquemaNuevaCotizacion = z.object({
     .min(1, "Agrega al menos un producto")
     .max(100, "Son demasiados productos para una cotización"),
   notas: z.string().trim().max(2000, "Las notas son demasiado largas").nullable(),
+  /** Al contado o al crédito. Al crédito pide el plazo (lo revisa `formaPagoDe`). */
+  formaPago: z.enum(["contado", "credito"]).optional(),
+  plazoCreditoDias: plazoCredito.nullish(),
 });
+
+/**
+ * La forma de pago como se guarda: el plazo solo al crédito. `null` si es al
+ * crédito sin plazo, que no se acepta.
+ */
+export function formaPagoDe(v: { formaPago?: "contado" | "credito"; plazoCreditoDias?: PlazoCreditoValido | null }) {
+  if (v.formaPago !== "credito") return { forma_pago: "contado" as const, plazo_credito_dias: null };
+  return v.plazoCreditoDias ? { forma_pago: "credito" as const, plazo_credito_dias: v.plazoCreditoDias } : null;
+}
+type PlazoCreditoValido = z.infer<typeof plazoCredito>;
 
 /**
  * Una línea de la cotización que se queda tal cual está guardada (un corte o un

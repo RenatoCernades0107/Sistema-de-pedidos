@@ -178,6 +178,13 @@ async function uidDe(config: ConfigOdoo): Promise<number> {
   return sesion.uid;
 }
 
+/** El uid del usuario de integración (lo piden algunos métodos antiguos de Odoo). */
+export async function uidOdoo(): Promise<number> {
+  const config = configOdoo();
+  if (!config) throw new ErrorOdoo(ODOO_NO_CONFIGURADO);
+  return uidDe(config);
+}
+
 const alReiniciar: (() => void)[] = [];
 
 /** Para que otros módulos de `lib/odoo/` olviden lo que guardaron de este Odoo. */

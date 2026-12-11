@@ -15,6 +15,9 @@ describe("promptDelSistema", () => {
     expect(p).toContain("NO escribas nada");
     expect(p).toContain("Fotos y PDF del cliente");
     expect(p).toContain("[Asesor humano]");
+    expect(p).toContain("no son del negocio: no contestes");
+    expect(p).toContain("mensaje personal");
+    expect(p).not.toContain("responde amablemente que solo puedes ayudar");
     expect(p).toContain("Los precios incluyen IGV.");
     expect(p).not.toContain("anuncio de Meta\n- ");
   });

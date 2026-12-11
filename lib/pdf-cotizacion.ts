@@ -9,7 +9,7 @@
  */
 
 import { PDFDocument, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "pdf-lib";
-import { referenciaDe, sumaLineas, type Cotizacion } from "./cotizaciones";
+import { referenciaDe, sumaLineas, textoFormaPago, type Cotizacion } from "./cotizaciones";
 import { describirLinea, EMPRESA } from "./compartir";
 import { fechaCompleta, money } from "./formato";
 import { diaEnLima } from "./fecha";
@@ -20,7 +20,8 @@ import { tituloCuenta, type CuentaParaPdf } from "./cuentas-bancarias";
 type ParaPdf = Pick<
   Cotizacion,
   "id" | "odooOrderName" | "cliente" | "creadoEn" | "lineas" | "montoTotal" | "montoSinImpuestos" | "montoImpuestos"
->;
+> &
+  Partial<Pick<Cotizacion, "formaPago" | "plazoCreditoDias">>;
 
 /** El modelo 3D que se le comparte al cliente de un producto terminado, por la posición de su línea. */
 export interface Vista3dPdf {
@@ -378,12 +379,14 @@ export async function generarPdfCotizacion(
     }
   }
 
-  /* Validez, debajo de los totales. */
-  if (y < MARGEN + 40) {
+  /* Forma de pago y validez, debajo de los totales. */
+  if (y < MARGEN + 54) {
     pagina = pdf.addPage(A4);
     y = A4[1] - MARGEN;
   }
   y -= 8;
+  escribir(`Forma de pago: ${textoFormaPago(c)}`, MARGEN, y, { fuente: negrita, tamano: 9, color: AZUL });
+  y -= 14;
   escribir(textoValidez(c.creadoEn, validezDias), MARGEN, y, { fuente: negrita, tamano: 9, color: AZUL });
 
   /* Cuentas para depositar. Cada cuenta en un bloque que no se parte entre hojas. */

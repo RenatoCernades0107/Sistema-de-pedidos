@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Loader2, Plus, Send, Users } from "lucide-react";
+import { ChevronDown, ListOrdered, Loader2, Plus, Send, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   contarAudienciaAccion,
@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BadgeEstadoEnvio, telefonoTexto, Vacio } from "./comun";
+import { DialogoSecuencia } from "./seguimiento";
 
 const SONDEO_MS = 5000;
 
@@ -64,7 +65,8 @@ export function Campanas({ campanas, plantillas }: { campanas: CampanaMarketing[
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-muted-foreground text-sm">
-          No se escribe dos veces al mismo contacto en {DIAS_ENTRE_CAMPANAS} días ni a quien pidió no recibir más.
+          No se escribe dos veces al mismo contacto en {DIAS_ENTRE_CAMPANAS} días ni a quien pidió no recibir más. Los
+          recordatorios de una misma campaña no cuentan para esa regla.
         </p>
         <Button className="ml-auto" onClick={() => setCreando(true)} disabled={aprobadas.length === 0}>
           <Plus />
@@ -82,7 +84,7 @@ export function Campanas({ campanas, plantillas }: { campanas: CampanaMarketing[
       ) : (
         <ul className="flex flex-col gap-3">
           {campanas.map((c) => (
-            <TarjetaCampana key={c.id} campana={c} plantilla={nombrePlantilla(c.plantillaId)} />
+            <TarjetaCampana key={c.id} campana={c} plantilla={nombrePlantilla(c.plantillaId)} plantillas={plantillas} />
           ))}
         </ul>
       )}
@@ -92,8 +94,17 @@ export function Campanas({ campanas, plantillas }: { campanas: CampanaMarketing[
   );
 }
 
-function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarketing; plantilla: string }) {
+function TarjetaCampana({
+  campana: inicial,
+  plantilla,
+  plantillas,
+}: {
+  campana: CampanaMarketing;
+  plantilla: string;
+  plantillas: PlantillaMarketing[];
+}) {
   const router = useRouter();
+  const [secuencia, setSecuencia] = useState(false);
   const [vista, setVista] = useState<EstadoCampanaVista | null>(null);
   const [abierta, setAbierta] = useState(false);
   const [confirmar, setConfirmar] = useState<ConteoAudiencia | null>(null);
@@ -178,6 +189,10 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
           </div>
         </div>
 
+        <Button variant="outline" size="sm" onClick={() => setSecuencia(true)}>
+          <ListOrdered />
+          Secuencia
+        </Button>
         {estado === "borrador" ? (
           <Button onClick={pedirConfirmacion} disabled={contando}>
             {contando ? <Loader2 className="animate-spin" /> : <Send />}
@@ -232,6 +247,7 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
             <TableHeader>
               <TableRow>
                 <TableHead>Contacto</TableHead>
+                <TableHead>Mensaje</TableHead>
                 <TableHead>Teléfono</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead className="text-right">Actualizado</TableHead>
@@ -240,7 +256,7 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
             <TableBody>
               {vista.envios.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground py-6 text-center">
+                  <TableCell colSpan={5} className="text-muted-foreground py-6 text-center">
                     Sin envíos.
                   </TableCell>
                 </TableRow>
@@ -248,6 +264,7 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
               {vista.envios.map((env) => (
                 <TableRow key={env.id}>
                   <TableCell className="max-w-56 truncate">{env.contactoNombre}</TableCell>
+                  <TableCell className="text-muted-foreground tabular-nums">{env.paso}</TableCell>
                   <TableCell className="tabular-nums">{telefonoTexto(env.telefono)}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
@@ -267,6 +284,10 @@ function TarjetaCampana({ campana: inicial, plantilla }: { campana: CampanaMarke
             </TableBody>
           </Table>
         </div>
+      )}
+
+      {secuencia && (
+        <DialogoSecuencia campana={campana} plantillas={plantillas} alCerrar={() => setSecuencia(false)} />
       )}
 
       <AlertDialog open={!!confirmar} onOpenChange={(v) => !v && !lanzando && setConfirmar(null)}>

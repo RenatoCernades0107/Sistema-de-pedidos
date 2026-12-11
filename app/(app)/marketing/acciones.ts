@@ -12,13 +12,19 @@ import { after } from "next/server";
 import { z } from "zod";
 import { exigirMarketing } from "@/lib/sesion";
 import {
+  DIAS_ESPERA_MAX,
+  ETAPAS_EMBUDO,
+  MOTIVOS_PERDIDA,
+  PASO_MAXIMO,
   SEGMENTOS,
   TIPOS_CONTACTO,
   type CampanaMarketing,
   type ContactoMarketing,
   type EnvioMarketing,
+  type PasoCampana,
   type PlantillaMarketing,
   type Resultado,
+  type TableroSeguimiento,
   type ResumenCampana,
   type ResumenImportacion,
 } from "@/lib/marketing/tipos";
@@ -39,6 +45,12 @@ import {
   procesarPendientesCampana,
   resumenCampana,
 } from "@/lib/marketing/campanas-servidor";
+import {
+  encolarRecordatorios,
+  guardarPasosCampana,
+  moverEtapa,
+  tableroSeguimiento,
+} from "@/lib/marketing/seguimiento-servidor";
 
 const RUTA = "/marketing";
 
@@ -285,4 +297,78 @@ export async function estadoCampanaAccion(entrada: unknown): Promise<Resultado<E
   } catch (e) {
     return fallo(mensajeDeError(e));
   }
+}
+
+/* ── Seguimiento: secuencia y embudo ───────────────────────────────────────── */
+
+/** El tablero del embudo de una campaña. */
+export async function tableroSeguimientoAccion(entrada: unknown): Promise<Resultado<TableroSeguimiento>> {
+  await exigirMarketing();
+  const datos = id.safeParse(entrada);
+  if (!datos.success) return fallo(primerError(datos.error));
+  try {
+    const t = await tableroSeguimiento(datos.data);
+    return t ? { ok: true, data: t } : fallo("No existe esa campaña.");
+  } catch (e) {
+    return fallo(mensajeDeError(e));
+  }
+}
+
+const esquemaPasos = z.object({
+  campanaId: id,
+  pasos: z
+    .array(
+      z.object({
+        plantillaId: z.uuid("Elige una plantilla aprobada"),
+        diasEspera: z.coerce
+          .number()
+          .int("Los días deben ser un número entero")
+          .min(1, "Al menos 1 día de espera")
+          .max(DIAS_ESPERA_MAX, `Como máximo ${DIAS_ESPERA_MAX} días de espera`),
+      }),
+    )
+    .max(PASO_MAXIMO - 1, `Como máximo ${PASO_MAXIMO - 1} recordatorios`),
+});
+
+export async function guardarPasosAccion(entrada: unknown): Promise<Resultado<PasoCampana[]>> {
+  await exigirMarketing();
+  const datos = esquemaPasos.safeParse(entrada);
+  if (!datos.success) return fallo(primerError(datos.error));
+  const r = await seguro(() => guardarPasosCampana(datos.data.campanaId, datos.data.pasos));
+  if (r.ok) revalidatePath(RUTA);
+  return r;
+}
+
+/** Encola los recordatorios listos y los manda después de responder, como al lanzar. */
+export async function enviarRecordatoriosAccion(entrada: unknown): Promise<Resultado<{ encolados: number }>> {
+  await exigirMarketing();
+  const datos = id.safeParse(entrada);
+  if (!datos.success) return fallo(primerError(datos.error));
+  const r = await seguro(() => encolarRecordatorios(datos.data));
+  if (r.ok) {
+    after(async () => {
+      try {
+        await procesarPendientesCampana(datos.data);
+      } catch (e) {
+        console.error("[marketing] recordatorios", datos.data, e);
+      }
+    });
+    revalidatePath(RUTA);
+  }
+  return r;
+}
+
+const esquemaMovimiento = z.object({
+  campanaId: id,
+  contactoId: id,
+  etapa: z.enum(ETAPAS_EMBUDO, "Etapa inválida"),
+  motivoPerdida: z.enum(MOTIVOS_PERDIDA).nullish(),
+  nota: textoOpcional(2000),
+});
+
+export async function moverEtapaAccion(entrada: unknown): Promise<Resultado<null>> {
+  await exigirMarketing();
+  const datos = esquemaMovimiento.safeParse(entrada);
+  if (!datos.success) return fallo(primerError(datos.error));
+  return seguro(() => moverEtapa(datos.data));
 }

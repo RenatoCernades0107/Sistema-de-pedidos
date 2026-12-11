@@ -4,7 +4,7 @@
  * si la entrega todavía no bajó, qué falta en su almacén y dónde hay), emitirla
  * y guardar cómo quedó.
  *
- * Quien llama comprueba el rol (`editarEnvio`: Administración y Logística); la
+ * Quien llama comprueba el rol (`emitirGuias`: Administración, Logística y Ventas); la
  * RLS de `guias_remision` lo vuelve a exigir al escribir.
  */
 
@@ -226,9 +226,11 @@ async function ubicacionesDe(almacenes: Almacen[]) {
 /** El pedido y la nota sugerida a partir de los datos de su envío. */
 async function pedidoParaGuia(codigo: string) {
   const supabase = await clienteServidor();
-  const { data } = await supabase.from("pedidos_logistica")
-    .select("id, es_provincia, nombre_agencia, departamento, provincia, distrito, nombre_persona_recoge, tipo_documento, numero_documento, telefono_persona_recoge")
-    .eq("codigo", codigo).maybeSingle();
+  const columnas = "id, es_provincia, nombre_agencia, departamento, provincia, distrito, nombre_persona_recoge, tipo_documento, numero_documento, telefono_persona_recoge";
+  // Administración y Logística leen `pedidos_logistica`; Ventas, `pedidos_ventas`.
+  // Cada vista solo devuelve filas a su rol.
+  const logistica = await supabase.from("pedidos_logistica").select(columnas).eq("codigo", codigo).maybeSingle();
+  const data = logistica.data ?? (await supabase.from("pedidos_ventas").select(columnas).eq("codigo", codigo).maybeSingle()).data;
   if (!data?.id) return null;
   return {
     id: data.id,

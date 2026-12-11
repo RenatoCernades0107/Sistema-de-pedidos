@@ -1796,6 +1796,8 @@ export type Database = {
           monto_sin_impuestos: number | null
           monto_total: number | null
           notas: string | null
+          forma_pago: string
+          plazo_credito_dias: number | null
           odoo_contacto_id: number | null
           odoo_order_id: number | null
           odoo_order_name: string | null
@@ -1837,6 +1839,8 @@ export type Database = {
           monto_sin_impuestos?: number | null
           monto_total?: number | null
           notas?: string | null
+          forma_pago?: string
+          plazo_credito_dias?: number | null
           odoo_contacto_id?: number | null
           odoo_order_id?: number | null
           odoo_order_name?: string | null
@@ -1878,6 +1882,8 @@ export type Database = {
           monto_sin_impuestos?: number | null
           monto_total?: number | null
           notas?: string | null
+          forma_pago?: string
+          plazo_credito_dias?: number | null
           odoo_contacto_id?: number | null
           odoo_order_id?: number | null
           odoo_order_name?: string | null
@@ -4706,6 +4712,13 @@ export type Database = {
           id: string | null
           lugar_entrega: Database["public"]["Enums"]["lugar_entrega"] | null
           monto_flete: number | null
+          monto_pagado: number | null
+          monto_total: number | null
+          numero_comprobante: string | null
+          pagado: boolean | null
+          plazo_credito_dias: number | null
+          saldo: number | null
+          tipo_pago: Database["public"]["Enums"]["tipo_pago"] | null
           motivo: string | null
           nombre_agencia: string | null
           nombre_cliente: string | null

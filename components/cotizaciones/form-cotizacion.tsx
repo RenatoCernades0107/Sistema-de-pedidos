@@ -6,7 +6,14 @@ import { useRouter } from "next/navigation";
 import { Loader2, Package, Scissors, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { actualizarCotizacion, crearCotizacion } from "@/app/(app)/cotizaciones/acciones";
-import { CANALES, type Canal, type LineaGuardada } from "@/lib/cotizaciones";
+import {
+  CANALES,
+  PLAZO_CREDITO_POR_DEFECTO,
+  type Canal,
+  type FormaPago,
+  type LineaGuardada,
+} from "@/lib/cotizaciones";
+import { PLAZOS, type PlazoCredito } from "@/lib/dominio";
 import { money } from "@/lib/formato";
 import {
   actualizarLinea,
@@ -104,6 +111,8 @@ export function FormCotizacion({
     lineas: Linea[];
     conservadas: LineaGuardada[];
     notas: string;
+    formaPago: FormaPago;
+    plazoCreditoDias: PlazoCredito | null;
   } | null;
 }) {
   const router = useRouter();
@@ -131,6 +140,13 @@ export function FormCotizacion({
     setCorte({ clave, borrador });
   };
   const [notas, setNotas] = useState(edicion?.notas ?? previo?.notas ?? "");
+  const [formaPago, setFormaPago] = useState<FormaPago>(edicion?.formaPago ?? previo?.formaPago ?? "contado");
+  const [plazoCredito, setPlazoCredito] = useState<PlazoCredito>(() => {
+    const guardado = edicion?.plazoCreditoDias ?? previo?.plazoCreditoDias;
+    return PLAZOS.includes(guardado as PlazoCredito) ? (guardado as PlazoCredito) : PLAZO_CREDITO_POR_DEFECTO;
+  });
+  /** Lo que viaja a la acción: el plazo, solo al crédito. */
+  const pago = { formaPago, plazoCreditoDias: formaPago === "credito" ? plazoCredito : null };
   const [resaltada, setResaltada] = useState<string | null>(null);
   const [pendiente, iniciar] = useTransition();
   /** Ya se intentó crear: desde ahí, lo que falta se dice junto a su sección. */
@@ -234,6 +250,7 @@ export function FormCotizacion({
       contacto,
       lineas,
       notas,
+      ...pago,
       // Solo las de líneas que siguen en la cotización.
       disenosDeLinea: Object.fromEntries(
         Object.entries(terminadosCad.disenosDeLinea).filter(([clave]) => lineas.some((l) => l.clave === clave)),
@@ -242,7 +259,7 @@ export function FormCotizacion({
     },
     resumen: resumenDe(cliente, lineas, editoresPendientes[0]),
     conContenido: !!borrador || !!cliente || (enConversacion && canal !== "whatsapp") === true ||
-      lineas.length > 0 || notas.trim() !== "" || editoresPendientes.length > 0,
+      lineas.length > 0 || notas.trim() !== "" || formaPago !== "contado" || editoresPendientes.length > 0,
     // Editar una cotización no es llenar una nueva: no hay borrador que guardar.
     activo: !creada && !edicion,
   });
@@ -269,6 +286,7 @@ export function FormCotizacion({
             ...lineas.map(lineaParaEnviar),
           ],
           notas: notas.trim() || null,
+          ...pago,
         });
         if (!r.ok) {
           toast.error("No se guardaron los cambios", { description: r.error });
@@ -289,6 +307,7 @@ export function FormCotizacion({
         contactoId: cliente.esEmpresa ? (contacto?.id ?? null) : null,
         lineas: lineas.map(lineaParaEnviar),
         notas: notas.trim() || null,
+        ...pago,
       });
 
       if (!r.ok) {
@@ -467,7 +486,34 @@ export function FormCotizacion({
           )}
         </Seccion>
 
-        <Seccion n={2} titulo="Notas" nota="Opcional">
+        <Seccion
+          n={2}
+          titulo="Forma de pago"
+          completa
+          nota={formaPago === "credito" ? `Crédito a ${plazoCredito} ${plazoCredito === 1 ? "día" : "días"}` : "Al contado"}
+        >
+          <Campo grupo label="Forma de pago" ayuda="Sale en el PDF de la cotización y va a Odoo como plazo de pago.">
+            <Opciones
+              valores={[formaPago]}
+              onToggle={(v) => setFormaPago(v as FormaPago)}
+              opciones={[
+                { valor: "contado", label: "Al contado" },
+                { valor: "credito", label: "Al crédito" },
+              ]}
+            />
+          </Campo>
+          {formaPago === "credito" && (
+            <Campo grupo label="Plazo del crédito" ayuda="Días desde la emisión del comprobante.">
+              <Opciones
+                valores={[String(plazoCredito)]}
+                onToggle={(v) => setPlazoCredito(Number(v) as PlazoCredito)}
+                opciones={PLAZOS.map((d) => ({ valor: String(d), label: `${d} ${d === 1 ? "día" : "días"}` }))}
+              />
+            </Campo>
+          )}
+        </Seccion>
+
+        <Seccion n={3} titulo="Notas" nota="Opcional">
           <Campo label="Notas internas" ayuda="Quedan en el sistema; no salen en la cotización de Odoo.">
             <Textarea
               rows={2}

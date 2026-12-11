@@ -395,6 +395,21 @@ export async function cambiarEstado(entrada: unknown): Promise<Resultado> {
     return fallo("Explica el motivo: queda en el historial del pedido.");
   }
 
+  const supabaseEstado = await clienteServidor();
+  const { data: actual } = await supabaseEstado
+    .from("pedidos")
+    .select("estado, lugar_entrega, ubicacion_actual")
+    .eq("codigo", codigo)
+    .maybeSingle();
+  if (!actual) return fallo(ERROR_SIN_FILAS);
+  // Ventas solo mueve los de tienda; la base lo vuelve a exigir.
+  if (perfil.rol === "ventas" && actual.lugar_entrega !== "tienda" && actual.ubicacion_actual !== "tienda") {
+    return fallo("Ventas solo mueve el estado de los pedidos en tienda.");
+  }
+  /* Una nota de venta puede saltar de Registrado a Entregado: el stock, que se
+     descuenta al pasar a Listo, se descuenta entonces al entregar. */
+  const saltaAEntregado = estado === "entregado" && actual.estado === "registrado";
+
   if (estado === "listo" && materiales?.length) {
     const anotados = await anotarMateriales(codigo, materiales);
     if (!anotados.ok) return anotados;
@@ -437,7 +452,7 @@ export async function cambiarEstado(entrada: unknown): Promise<Resultado> {
   const movido = await actualizarPedido(codigo, cambios);
   if (!movido.ok) return movido;
 
-  if (estado === "listo") {
+  if (estado === "listo" || saltaAEntregado) {
     const r = await descontarStockDePedido(codigo);
     if (!r.ok) return { ok: true, aviso: `No se descontó el stock en Odoo: ${r.error}` };
   }
@@ -785,7 +800,7 @@ export async function emitirComprobante(
   entrada: unknown,
 ): Promise<Resultado & { nombre?: string; direccionRellenada?: boolean }> {
   const perfil = await exigirSesion();
-  if (!ROLES[perfil.rol].editarTodo) return fallo("Solo Administración emite comprobantes.");
+  if (!ROLES[perfil.rol].emitirComprobantes) return fallo("Tu rol no emite comprobantes.");
 
   const datos = esquemaComprobanteOdoo.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
