@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   flexRender,
@@ -70,6 +71,7 @@ export function PedidosTabla({
   alcance?: Alcance;
   conAño?: boolean;
 }) {
+  const router = useRouter();
   const { permisos } = useStore();
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -82,8 +84,8 @@ export function PedidosTabla({
         cell: ({ row }) => (
           <div className="flex items-center gap-2">
             {/* Enlace real (teclado, lector de pantalla). Como la celda es
-                sticky, su ::after solo cubre la celda; el resto de la fila lo
-                cubre el enlace espejo de la columna Registrado. */}
+                sticky, su ::after solo cubre la celda; el resto de la fila
+                abre el pedido con el onClick de la fila. */}
             <Link
               href={rutaDetalleDesdeLista(row.original.codigo, alcance)}
               className="text-primary after:absolute after:inset-0 text-xs font-medium tracking-tight tabular-nums whitespace-nowrap focus-visible:outline-none"
@@ -110,15 +112,6 @@ export function PedidosTabla({
           const p = row.original;
           return (
             <>
-              {/* Enlace espejo: hace clicable toda la fila, incluido abrir en
-                  pestaña nueva. Fuera del orden de tabulación para no
-                  duplicar el enlace del código. */}
-              <Link
-                href={rutaDetalleDesdeLista(p.codigo, alcance)}
-                tabIndex={-1}
-                aria-hidden
-                className="absolute inset-0"
-              />
               <span
                 className="text-muted-foreground block whitespace-nowrap"
                 title={`Registrado el ${fechaCompleta(p.fechaCreacion)}`}
@@ -370,7 +363,15 @@ export function PedidosTabla({
               {table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
-                  className="group/fila hover:bg-muted/50 focus-within:bg-muted/50 focus-within:ring-ring/40 relative border-b transition-colors last:border-0 focus-within:ring-2 focus-within:ring-inset"
+                  // Sin enlaces absolutos que cubran la fila: donde `relative` no aplica
+                  // a un <tr>, cubrían la página entera y cualquier clic abría un pedido.
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest("a, button, input, label, [role=checkbox]")) return;
+                    const ruta = rutaDetalleDesdeLista(row.original.codigo, alcance);
+                    if (e.ctrlKey || e.metaKey) window.open(ruta, "_blank");
+                    else router.push(ruta);
+                  }}
+                  className="group/fila cursor-pointer hover:bg-muted/50 focus-within:bg-muted/50 focus-within:ring-ring/40 relative border-b transition-colors last:border-0 focus-within:ring-2 focus-within:ring-inset"
                 >
                   {row.getVisibleCells().map((cell) => {
                     const meta = cell.column.columnDef.meta as Meta;
