@@ -325,7 +325,8 @@ El proceso de compras (nacional e importación, con sus costos) está en
   Administración emite la factura o boleta en Odoo con *Emitir comprobante*, en el panel de pago del
   pedido, cuando quiera. Elige el tipo (sugerido por el RUC o DNI del cliente), el plazo de pago (el del
   pedido; se busca el `account.payment.term` de esos días y, si no hay, se pone el vencimiento a mano),
-  el banco y el número de operación, que van en la Referencia de la factura (`ODOO_CAMPO_OPERACION`).
+  la orden de compra, que va sola en la Referencia (`ref`: la columna «ORDEN COMPRA / PEDIDO» del PDF),
+  y los abonos (método, banco, operación y monto), que van en las Notas (`narration`: las «Observaciones»).
   La factura se crea con el asistente de la venta (`sale.advance.payment.inv`), como el botón de
   Odoo, y se publica: la localización peruana la manda a SUNAT. El número que da Odoo queda como
   comprobante del pedido (`anotar_factura_de_pedido()`, migración `20270101000100`). Se puede

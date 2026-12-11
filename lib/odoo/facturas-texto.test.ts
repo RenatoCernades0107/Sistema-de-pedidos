@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   mensajeComprobante,
   nombreArchivoComprobante,
-  textoObservacionesFactura,
   textoOperaciones,
+  textoPagosFactura,
   tituloComprobante,
 } from "./facturas-texto";
 
@@ -49,18 +49,33 @@ describe("textoOperaciones", () => {
   });
 });
 
-describe("textoObservacionesFactura", () => {
-  const bcp = "BCP · Soles · 1941234567";
+describe("textoPagosFactura", () => {
+  const bcp = "BCP · Soles · 1912401358040";
+  const bbva = "BBVA · Soles · 0011-0117";
 
-  it("pone primero la orden de compra y después las operaciones", () => {
-    expect(textoObservacionesFactura("OC-123", [{ cuenta: bcp, operacion: "456" }])).toBe(
-      "Orden de compra: OC-123 | BCP · 456",
-    );
+  it("pone cada abono con su método, banco, operación y monto", () => {
+    expect(
+      textoPagosFactura([
+        { metodo: "efectivo", monto: 200, cuenta: null, operacion: null },
+        { metodo: "transferencia", monto: "158", cuenta: bcp, operacion: "04759085" },
+      ]),
+    ).toBe("Efectivo S/ 200.00 | BCP Op. 04759085 S/ 158.00");
   });
 
-  it("sin orden de compra son solo las operaciones, y sin nada es null", () => {
-    expect(textoObservacionesFactura(null, [{ cuenta: bcp, operacion: "456" }])).toBe("BCP · 456");
-    expect(textoObservacionesFactura("OC-9", [])).toBe("Orden de compra: OC-9");
-    expect(textoObservacionesFactura("  ", [])).toBeNull();
+  it("si la operación ya nombra el banco no lo repite, y sin operación queda el banco", () => {
+    expect(
+      textoPagosFactura([
+        { metodo: "yape_plin", monto: 58, cuenta: bcp, operacion: null },
+        { metodo: "transferencia", monto: 100, cuenta: bbva, operacion: "BBVA" },
+        { metodo: "transferencia", monto: 100, cuenta: bbva, operacion: null },
+        { metodo: "transferencia", monto: 10, cuenta: null, operacion: "123" },
+        { metodo: "tarjeta", monto: 5.5, cuenta: bcp, operacion: null },
+      ]),
+    ).toBe("Yape/Plin S/ 58.00 | BBVA S/ 100.00 | BBVA S/ 100.00 | Op. 123 S/ 10.00 | Tarjeta S/ 5.50");
+  });
+
+  it("sin abonos es null", () => {
+    expect(textoPagosFactura([])).toBeNull();
+    expect(textoPagosFactura([{ metodo: "efectivo", monto: 0, cuenta: null, operacion: null }])).toBeNull();
   });
 });

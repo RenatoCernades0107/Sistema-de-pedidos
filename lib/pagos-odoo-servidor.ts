@@ -11,7 +11,7 @@
 import { mensajeDeError } from "./errores";
 import { METODOS, type MetodoPago } from "./dominio";
 import { actualizarObservacionesFactura, hoyEnLima } from "./odoo/facturas";
-import { textoObservacionesFactura } from "./odoo/facturas-texto";
+import { textoPagosFactura } from "./odoo/facturas-texto";
 import { diariosDeCobro, elegirDiario, registrarPagoDeFactura } from "./odoo/pagos";
 import { ErrorOdoo, odooConfigurado } from "./odoo/rpc";
 import { leerOdooDePedido } from "./pedido-odoo-servidor";
@@ -43,8 +43,8 @@ export async function sincronizarPagosDePedido(codigo: string): Promise<Resultad
 }
 
 /**
- * Copia a la factura (Referencia y Notas) la orden de compra del cliente y el
- * número de operación de cada abono. Corre siempre, no solo con abonos nuevos:
+ * Copia a la factura la orden de compra del cliente (Referencia: la columna
+ * «ORDEN COMPRA / PEDIDO») y cómo se pagó cada abono (Notas: «Observaciones»). Corre siempre, no solo con abonos nuevos:
  * la factura puede haber salido antes que los pagos (al crédito) o después (a
  * cuenta). Devuelve el motivo si falla.
  */
@@ -56,19 +56,28 @@ export async function escribirObservaciones(codigo: string): Promise<string | nu
     const supabase = await clienteServidor();
     const { data: pedido } = await supabase.from("pedidos").select("id, orden_compra").eq("codigo", codigo).maybeSingle();
     if (!pedido) return null;
-    const { data: abonos, error } = await supabase
-      .from("pagos_pedido")
-      .select("cuenta, operacion, fecha")
-      .eq("pedido_id", pedido.id)
-      .order("fecha", { ascending: true });
-    if (error) throw new ErrorOdoo(mensajeDeError(error));
-    const texto = textoObservacionesFactura(pedido.orden_compra, abonos ?? []);
-    if (texto) await actualizarObservacionesFactura(odoo.facturaId, texto);
+    const observaciones = await observacionesDePagos(pedido.id);
+    await actualizarObservacionesFactura(odoo.facturaId, { ordenCompra: pedido.orden_compra, observaciones });
     return null;
   } catch (e) {
     if (!(e instanceof ErrorOdoo)) console.error("[observaciones factura]", codigo, e);
     return `Observaciones de la factura: ${e instanceof ErrorOdoo ? e.message : "algo falló al hablar con Odoo."}`;
   }
+}
+
+/**
+ * Las «Observaciones» de la factura del pedido: sus abonos, en el orden en que
+ * entraron. "Efectivo S/ 200.00 | BCP Op. 04759085 S/ 158.00".
+ */
+export async function observacionesDePagos(pedidoId: string): Promise<string | null> {
+  const supabase = await clienteServidor();
+  const { data: abonos, error } = await supabase
+    .from("pagos_pedido")
+    .select("metodo, monto, cuenta, operacion, fecha")
+    .eq("pedido_id", pedidoId)
+    .order("fecha", { ascending: true });
+  if (error) throw new ErrorOdoo(mensajeDeError(error));
+  return textoPagosFactura(abonos ?? []);
 }
 
 async function registrarPagosPendientes(codigo: string): Promise<ResultadoPagosOdoo> {

@@ -55,6 +55,8 @@ interface Store {
     pagadoVisto: number,
     cuenta?: { id: string; titulo: string } | null,
     operacion?: string | null,
+    /** Los demás métodos de este mismo abono (una parte en efectivo y otra por transferencia…). */
+    adicionales?: AbonoAdicional[],
   ) => Promise<Resultado>;
   /** `alAbrir` es lo que mostraba el formulario: sobre datos que ya cambiaron no se guarda. */
   editarDatos: (codigo: string, cambios: DatosEditables, alAbrir: FotoDatos) => Promise<Resultado>;
@@ -74,6 +76,14 @@ export interface CambioEstadoExtra {
 }
 
 const Ctx = createContext<Store | null>(null);
+
+/** Otro método de un mismo abono. */
+export interface AbonoAdicional {
+  monto: number;
+  metodo: MetodoPago;
+  cuenta: { id: string; titulo: string } | null;
+  operacion: string | null;
+}
 
 /** Un cambio pintado antes de que el servidor conteste. */
 interface Parche {
@@ -279,29 +289,33 @@ export function StoreProvider({
       pagadoVisto: number,
       cuenta?: { id: string; titulo: string } | null,
       operacion?: string | null,
+      adicionales: AbonoAdicional[] = [],
     ) => {
       const actual = buscar(codigo);
       if (!actual) return Promise.resolve(sinCambios());
 
-      const restante = saldoDe(actual) - monto;
+      const todos: AbonoAdicional[] = [{ monto, metodo, cuenta: cuenta ?? null, operacion: operacion ?? null }, ...adicionales];
+      const suma = Math.round(todos.reduce((s, a) => s + a.monto, 0) * 100) / 100;
+      const restante = saldoDe(actual) - suma;
+      const metodos = [...new Set(todos.map((a) => METODOS[a.metodo]))].join(" + ");
       return mutar(
         {
           codigo,
           cambios: {
-            montoPagado: actual.montoPagado + monto,
+            montoPagado: actual.montoPagado + suma,
             abonos: [
               ...actual.abonos,
-              {
-                id: `nuevo-${actual.abonos.length}`,
+              ...todos.map((a, i) => ({
+                id: `nuevo-${actual.abonos.length + i}`,
                 fecha: hoy(),
-                monto,
-                metodo,
+                monto: a.monto,
+                metodo: a.metodo,
                 usuario,
-                cuenta: cuenta?.titulo ?? null,
-                operacion: metodo === "transferencia" ? operacion?.trim() || null : null,
+                cuenta: a.metodo === "efectivo" ? null : (a.cuenta?.titulo ?? null),
+                operacion: a.metodo === "transferencia" ? a.operacion?.trim() || null : null,
                 enOdoo: false,
                 errorOdoo: null,
-              },
+              })),
             ],
           },
         },
@@ -313,13 +327,19 @@ export function StoreProvider({
             pagadoVisto,
             cuentaId: cuenta?.id ?? null,
             operacion: operacion ?? null,
+            adicionales: adicionales.map((a) => ({
+              monto: a.monto,
+              metodo: a.metodo,
+              cuentaId: a.cuenta?.id ?? null,
+              operacion: a.operacion,
+            })),
           }),
         (r) => {
-          toast.success(`Abono de ${soles(monto)} registrado`, {
+          toast.success(`Abono de ${soles(suma)} registrado`, {
             description:
               restante > 0
-                ? `${METODOS[metodo]} · queda un saldo de ${soles(restante)}`
-                : `${METODOS[metodo]} · el pedido queda pagado`,
+                ? `${metodos} · queda un saldo de ${soles(restante)}`
+                : `${metodos} · el pedido queda pagado`,
           });
           if (r.aviso) toast.warning("Odoo", { description: r.aviso, duration: 12_000 });
         },

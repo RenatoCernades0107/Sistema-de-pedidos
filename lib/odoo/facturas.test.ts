@@ -165,29 +165,29 @@ describe("emitirFactura", () => {
     expect(r.vence).toBe(sumarDias(hoyEnLima(), 15));
   });
 
-  it("al emitir no toca la referencia ni las notas: las operaciones llegan con los pagos", async () => {
+  it("sin orden de compra ni pagos, la referencia y las notas quedan vacías", async () => {
     const orderId = await venta();
     await emitirFactura({ orderId, ...datos });
     expect(odoo.estado().facturas[0]).toMatchObject({ ref: false, narration: false });
   });
 
-  it("con orden de compra, la pone en la referencia y en las notas antes de publicar", async () => {
+  it("con orden de compra, pone solo el número en la referencia (columna «ORDEN COMPRA / PEDIDO»)", async () => {
     const orderId = await venta();
     await emitirFactura({ orderId, ...datos, ordenCompra: " OC-4500012345 " });
     expect(odoo.estado().facturas[0]).toMatchObject({
       state: "posted",
-      ref: "Orden de compra: OC-4500012345",
-      narration: "Orden de compra: OC-4500012345",
+      ref: "OC-4500012345",
+      narration: false,
     });
   });
 
-  it("con observaciones, las pone en la referencia y en las notas antes de publicar", async () => {
+  it("pone la orden de compra sola en la referencia y los pagos en las notas, antes de publicar", async () => {
     const orderId = await venta();
-    await emitirFactura({ orderId, ...datos, ordenCompra: "OC-1", observaciones: "Orden de compra: OC-1 | BCP · 123456" });
+    await emitirFactura({ orderId, ...datos, ordenCompra: "OC-1", observaciones: "Efectivo S/ 10.00 | BCP Op. 123456 S/ 20.00" });
     expect(odoo.estado().facturas[0]).toMatchObject({
       state: "posted",
-      ref: "Orden de compra: OC-1 | BCP · 123456",
-      narration: "Orden de compra: OC-1 | BCP · 123456",
+      ref: "OC-1",
+      narration: "Efectivo S/ 10.00 | BCP Op. 123456 S/ 20.00",
     });
   });
 
@@ -205,14 +205,14 @@ describe("emitirFactura", () => {
 });
 
 describe("actualizarObservacionesFactura", () => {
-  it("escribe las operaciones en la referencia y en las notas, también con la factura ya publicada", async () => {
+  it("reescribe la orden de compra y los pagos, también con la factura ya publicada", async () => {
     const orderId = await venta();
-    const f = await emitirFactura({ orderId, ...datos });
-    await actualizarObservacionesFactura(f.id, "BCP · 123456 | BBVA");
-    expect(odoo.estado().facturas[0]).toMatchObject({ state: "posted", ref: "BCP · 123456 | BBVA", narration: "BCP · 123456 | BBVA" });
+    const f = await emitirFactura({ orderId, ...datos, ordenCompra: "OC-1" });
+    await actualizarObservacionesFactura(f.id, { ordenCompra: "OC-1", observaciones: "BCP Op. 123456 S/ 20.00" });
+    expect(odoo.estado().facturas[0]).toMatchObject({ state: "posted", ref: "OC-1", narration: "BCP Op. 123456 S/ 20.00" });
 
-    await actualizarObservacionesFactura(f.id, "BCP · 123456 | BBVA | BCP · 777");
-    expect(odoo.estado().facturas[0].ref).toBe("BCP · 123456 | BBVA | BCP · 777");
+    await actualizarObservacionesFactura(f.id, { ordenCompra: null, observaciones: "BCP Op. 123456 S/ 20.00 | Efectivo S/ 5.00" });
+    expect(odoo.estado().facturas[0]).toMatchObject({ ref: false, narration: "BCP Op. 123456 S/ 20.00 | Efectivo S/ 5.00" });
   });
 });
 

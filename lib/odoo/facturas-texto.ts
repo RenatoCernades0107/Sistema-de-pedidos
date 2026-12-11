@@ -60,21 +60,41 @@ export function textoOperaciones(abonos: readonly AbonoConOperacion[]): string |
   return partes.length ? partes.join(" | ") : null;
 }
 
-/** "Orden de compra: OC-4500012345", o `null` si el pedido no tiene una. */
-export function textoOrdenCompra(ordenCompra: string | null | undefined): string | null {
-  const oc = ordenCompra?.trim();
-  return oc ? `Orden de compra: ${oc}` : null;
+/** Un abono como sale en las observaciones de la factura. */
+export interface AbonoParaFactura extends AbonoConOperacion {
+  metodo: string | null;
+  monto: number | string | null;
+}
+
+const NOMBRE_METODO: Record<string, string> = {
+  efectivo: "Efectivo",
+  yape_plin: "Yape/Plin",
+  transferencia: "Transferencia",
+  tarjeta: "Tarjeta",
+  otro: "Otro",
+};
+
+/** "BCP Op. 04759085", "BBVA", "Efectivo"… lo que dice cómo entró un abono. */
+function comoEntro(a: AbonoParaFactura): string {
+  const banco = a.cuenta?.split(" · ")[0]?.trim() || null;
+  const operacion = a.operacion?.trim() || null;
+  if (a.metodo === "transferencia") {
+    if (!operacion) return banco ?? NOMBRE_METODO.transferencia;
+    // BBVA no da número: ahí escriben solo el banco, y no se repite.
+    if (banco && operacion.toLowerCase().includes(banco.toLowerCase())) return operacion;
+    return banco ? `${banco} Op. ${operacion}` : `Op. ${operacion}`;
+  }
+  return (a.metodo && NOMBRE_METODO[a.metodo]) || a.metodo || banco || "Pago";
 }
 
 /**
- * Lo que va en las observaciones de la factura (Referencia y Notas): la orden
- * de compra del cliente, si hay, y las operaciones de los abonos.
- * "Orden de compra: OC-123 | BCP · 123456". `null` si no hay nada.
+ * Las observaciones de la factura: cómo se pagó, abono por abono y en el orden
+ * en que entraron. "Efectivo S/ 200.00 | BCP Op. 04759085 S/ 158.00". `null` si
+ * no hay abonos. La orden de compra no va aquí: tiene su propia columna.
  */
-export function textoObservacionesFactura(
-  ordenCompra: string | null | undefined,
-  abonos: readonly AbonoConOperacion[],
-): string | null {
-  const partes = [textoOrdenCompra(ordenCompra), textoOperaciones(abonos)].filter((t): t is string => !!t);
+export function textoPagosFactura(abonos: readonly AbonoParaFactura[]): string | null {
+  const partes = abonos
+    .filter((a) => Number(a.monto) > 0)
+    .map((a) => `${comoEntro(a)} S/ ${Number(a.monto).toFixed(2)}`);
   return partes.length ? partes.join(" | ") : null;
 }

@@ -53,12 +53,12 @@ import { totalPiezas } from "@/lib/cortes/guardado";
 import { etiquetaDeTipo } from "@/lib/terminados/catalogo";
 import { ODOO_NO_CONFIGURADO, odooConfigurado } from "@/lib/odoo/rpc";
 import { exigirCrearPedido, exigirSesion, type Perfil } from "@/lib/sesion";
-import { ROLES, admiteDecimales, ofreceComprobante, requiereMotivo, tiposDeLineas } from "@/lib/dominio";
+import { ROLES, admiteDecimales, ofreceComprobante, requiereMotivo, tiposDeLineas, type MetodoPago } from "@/lib/dominio";
+import { money } from "@/lib/formato";
 import { ERROR_SIN_FILAS, mensajeDeError } from "@/lib/errores";
 import { leerParaEditar } from "@/lib/pedidos-servidor";
 import { avisoDeCambioAjeno, camposCambiados, esquemaFotoDatos, esquemaFotoEnvio } from "@/lib/version-edicion";
-import { avisoDePagos, escribirObservaciones, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
-import { textoObservacionesFactura } from "@/lib/odoo/facturas-texto";
+import { avisoDePagos, escribirObservaciones, observacionesDePagos, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
 import {
   esquemaAbono,
   esquemaCambioEstado,
@@ -264,12 +264,19 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
      al crédito no entra nada todavía. Si el cliente pide el comprobante antes de
      pagar (`cobrarDespues`), tampoco entra nada: el pago se registra después. Lo decide el servidor: el importe cobrado no
      es algo que deba llegar del navegador. */
+  const adicionales = v.cobrarDespues || v.tipoPago === "credito" ? [] : v.pagosAdicionales;
+  const sumaAdicionales = redondear2(adicionales.reduce((s, p) => s + p.monto, 0));
+  /* Con varios métodos, el primero se lleva lo que falta: al contado, hasta el
+     total; a cuenta, lo que se haya escrito, sin pasarse. */
+  if (adicionales.length && sumaAdicionales >= total) {
+    return fallo(`Los demás métodos de pago suman ${money(sumaAdicionales)}: tienen que quedar por debajo del total (${money(total)}).`);
+  }
   const abono = v.cobrarDespues
     ? 0
     : v.tipoPago === "contado"
-      ? total
+      ? redondear2(total - sumaAdicionales)
       : v.tipoPago === "a_cuenta"
-        ? Math.min(v.abonoInicial, total)
+        ? Math.min(v.abonoInicial, redondear2(total - sumaAdicionales))
         : 0;
 
   /* Los argumentos opcionales de `crear_pedido` van sin `null`: los tipos generados
@@ -318,6 +325,7 @@ export async function registrarPedido(entrada: unknown): Promise<Resultado> {
     p_orden_compra: sinValor(v.ordenCompra || null),
     p_cuenta_bancaria_id: sinValor(esNota || v.metodoPago === "efectivo" ? null : v.cuentaAbono),
     p_operacion_abono: sinValor(v.metodoPago === "transferencia" ? v.operacionAbono : null),
+    p_pagos_adicionales: adicionales.length ? pagosParaRpc(adicionales) : undefined,
   });
 
   if (error) {
@@ -746,6 +754,16 @@ export async function editarEnvio(
 
 /* ── Abonos ─────────────────────────────────────────────────────────────────── */
 
+/** Los pagos como los lee `insertar_pagos` en la base. */
+function pagosParaRpc(pagos: readonly { monto: number; metodo: MetodoPago; cuentaId: string | null; operacion: string | null }[]) {
+  return pagos.map((p) => ({
+    monto: p.monto,
+    metodo: p.metodo,
+    cuenta_bancaria_id: p.metodo === "efectivo" ? null : p.cuentaId,
+    operacion: p.metodo === "transferencia" ? p.operacion : null,
+  }));
+}
+
 /**
  * El sobrepago no lo rechaza `pagos`, lo rechaza `pedidos`: el trigger recalcula
  * `monto_pagado` y ahí choca contra `monto_pagado <= monto_total`. Llega como un
@@ -761,21 +779,28 @@ export async function registrarAbono(entrada: unknown): Promise<Resultado> {
 
   const datos = esquemaAbono.safeParse(entrada);
   if (!datos.success) return falloDeEsquema(datos.error);
-  const { codigo, monto, metodo, cuentaId, operacion, pagadoVisto } = datos.data;
+  const { codigo, monto, metodo, cuentaId, operacion, pagadoVisto, adicionales } = datos.data;
 
   const pedidoId = await idDePedido(codigo);
   if (!pedidoId) return fallo(ERROR_SIN_FILAS);
 
   const supabase = await clienteServidor();
-  const { error } = await supabase.from("pagos").insert({
-    pedido_id: pedidoId,
-    monto,
-    metodo,
-    registrado_por: perfil.id,
-    cuenta_bancaria_id: metodo === "efectivo" ? null : cuentaId,
-    operacion: metodo === "transferencia" ? operacion : null,
-    pagado_previo: pagadoVisto,
-  });
+  // Con varios métodos van todos en una transacción: entran todos o ninguno.
+  const { error } = adicionales.length
+    ? await supabase.rpc("registrar_abonos", {
+        p_pedido_id: pedidoId,
+        p_pagado_visto: pagadoVisto,
+        p_pagos: pagosParaRpc([{ monto, metodo, cuentaId, operacion }, ...adicionales]),
+      })
+    : await supabase.from("pagos").insert({
+        pedido_id: pedidoId,
+        monto,
+        metodo,
+        registrado_por: perfil.id,
+        cuenta_bancaria_id: metodo === "efectivo" ? null : cuentaId,
+        operacion: metodo === "transferencia" ? operacion : null,
+        pagado_previo: pagadoVisto,
+      });
 
   if (error) {
     // Un rechazo suele ser pantalla vieja: se devuelve ya con los datos al día.
@@ -816,13 +841,13 @@ export async function emitirComprobante(
   if (data.estado === "anulado") return fallo("Un pedido anulado no se factura.");
   if (data.tipo_documento_venta === "nota_venta") return fallo("Este pedido se registró como nota de venta.");
 
-  // Las operaciones de los abonos de antes salen ya en el PDF de SUNAT: se escriben antes de publicar.
-  const { data: abonos } = await supabase
-    .from("pagos_pedido")
-    .select("cuenta, operacion, fecha")
-    .eq("pedido_id", data.id)
-    .order("fecha", { ascending: true });
-  const observaciones = textoObservacionesFactura(data.orden_compra, abonos ?? []);
+  // Los abonos de antes salen ya en el PDF de SUNAT (Observaciones): se escriben antes de publicar.
+  let observaciones: string | null = null;
+  try {
+    observaciones = await observacionesDePagos(data.id);
+  } catch (e) {
+    console.error("[emitir comprobante] observaciones", datos.data.codigo, e);
+  }
 
   const r = await facturarPedido({ ...datos.data, ordenCompra: data.orden_compra, observaciones });
   if (!r.ok) {
