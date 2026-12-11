@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Check, PenTool } from "lucide-react";
 import { servicios } from "@/lib/servicios";
+import { fotoDeAccesorio } from "@/lib/config/fotos";
 import { MODULOS } from "@/lib/config/modulos";
 import { soles } from "@/lib/formato";
 import { Migas } from "@/components/catalogo/migas";
@@ -25,16 +27,23 @@ export default async function Pagina({ params }: PageProps<"/producto/[slug]">) 
   if (p.tipo !== "estandar") redirect(rutaProducto(p));
   const [categoria, relacionados] = await Promise.all([servicios.catalogo.categoria(p.categoriaId), servicios.catalogo.productos({ categoria: p.categoriaId })]);
   const aMedida = MODULOS.terminados ? A_MEDIDA[p.categoriaId] : undefined;
+  const foto = fotoDeAccesorio(p);
 
   return (
     <>
       <Migas items={[{ href: "/catalogo", etiqueta: "Catálogo" }, ...(categoria ? [{ href: `/catalogo/${categoria.slug}`, etiqueta: categoria.nombre }] : []), { etiqueta: p.nombre }]} />
       <div className="contenedor grid grid-cols-1 gap-8 pt-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
         <div className="flex flex-col gap-3">
-          <div className="grid aspect-square place-items-center rounded-3xl border border-border bg-gradient-to-b from-card to-primary-soft/50 reticula p-10 sm:aspect-[4/3]">
-            <Ilustracion id={p.ilustracion} tono={p.tono} className="h-full max-h-80 w-auto" />
-          </div>
-          <p className="text-xs text-muted-foreground">Ilustración referencial. En producción se mostrarán las fotografías del producto gestionadas desde el sistema.</p>
+          {foto ? (
+            <div className="relative aspect-square overflow-hidden rounded-3xl border border-border bg-muted sm:aspect-[4/3]">
+              <Image src={foto} alt={p.nombre} fill priority sizes="(min-width: 1024px) 55vw, 100vw" className="object-cover" />
+            </div>
+          ) : (
+            <div className="grid aspect-square place-items-center rounded-3xl border border-border bg-gradient-to-b from-card to-primary-soft/50 reticula p-10 sm:aspect-[4/3]">
+              <Ilustracion id={p.ilustracion} tono={p.tono} className="h-full max-h-80 w-auto" />
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">{foto ? "Foto referencial: la marca y el modelo pueden variar según la presentación que elijas." : "Ilustración referencial. En producción se mostrarán las fotografías del producto gestionadas desde el sistema."}</p>
         </div>
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">
