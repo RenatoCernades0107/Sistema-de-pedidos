@@ -238,6 +238,7 @@ export const VENTAS: DetalleProceso = {
           detalle:
             "«Crear pedido» trae todo lo cotizado. Completa: si va al taller o a la tienda, fecha de entrega, cómo se entrega (tienda, taller, domicilio o agencia a provincia), tipo y método de pago y el abono.",
           sistema: { nombre: "Nuevo pedido", href: "/pedidos/nuevo" },
+          guia: "crear-pedido",
           registro: "Pedido P{AAMM}-{NNN} en estado «Registrado».",
           control: "Fecha de entrega acordada con el cliente y, para provincia, agencia y datos de quien recoge.",
         },
@@ -253,6 +254,7 @@ export const VENTAS: DetalleProceso = {
           accion: "Emite el comprobante",
           detalle: "Boleta o factura electrónica según lo que pidió el cliente; el número queda en el pedido.",
           registro: "Boleta (B…) o factura (F…) electrónica.",
+          guia: "emitir-comprobante",
           porValidar: "Confirmar en qué momento se emite: al pagar, al registrar el pedido o al entregar.",
         },
         {

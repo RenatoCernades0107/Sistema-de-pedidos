@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, Clock, ListChecks, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock, FileText, ListChecks, Users } from "lucide-react";
 import { GUIAS, guiaPorSlug, ubicacionDeGuia } from "@/lib/biblioteca/guias";
 import { fechaCorta } from "@/lib/biblioteca/consultas";
 import { CabeceraBiblioteca, EnlacePuesto, SeccionFicha } from "@/components/procesos/comun";
 import { ConNegritas, PartesGuia } from "@/components/procesos/guia-uso";
 import { BotonImprimir } from "@/components/procesos/imprimir";
+import { Button } from "@/components/ui/button";
 
 export function generateStaticParams() {
   return GUIAS.map((g) => ({ slug: g.slug }));
@@ -50,7 +51,21 @@ export default async function Page({ params }: PageProps<"/procesos/guias/[slug]
           )
         }
         titulo={guia.titulo}
-        acciones={<BotonImprimir />}
+        acciones={
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              render={<Link href={`/procesos/guias/${guia.slug}/hoja`} />}
+              nativeButton={false}
+            >
+              <FileText />
+              Hoja rápida para imprimir
+            </Button>
+            <BotonImprimir />
+          </div>
+        }
       >
         {guia.resumen}
       </CabeceraBiblioteca>

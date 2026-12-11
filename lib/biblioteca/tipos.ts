@@ -241,6 +241,10 @@ export interface PasoGuia {
   titulo: string;
   /** Qué tocar y qué escribir. Admite **negritas** para los nombres de botones y campos. */
   texto: string;
+  /** El paso en una línea, para la hoja rápida que se imprime. Admite **negritas**. */
+  corto: string;
+  /** Si su captura va también en la hoja rápida (pocas, para que quepa en 1 o 2 hojas). */
+  enHoja?: boolean;
   /** Archivo en `public/guias/<slug>/`, sin la carpeta. */
   captura?: string;
   /** Qué muestra la captura, para quien no la ve. */
