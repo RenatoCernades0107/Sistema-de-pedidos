@@ -41,6 +41,8 @@ export interface DatosTicket {
   pedido: string;
   /** La orden de compra del cliente, si mandó una. */
   ordenCompra?: string | null;
+  /** Las operaciones de los abonos ("BCP · 123456 | BBVA"), si hay: salen como observaciones. */
+  operaciones?: string | null;
   /** Sin cliente (o `null`): "CLIENTES VARIOS". */
   cliente?: string | null;
   /** DNI o RUC. Sin él, el de clientes varios. */
@@ -118,6 +120,7 @@ export async function generarPdfTicket(d: DatosTicket): Promise<Uint8Array> {
   if (d.ordenCompra?.trim()) texto(`Orden de compra: ${d.ordenCompra.trim()}`);
   texto(`Cliente: ${cliente.nombre}`);
   texto(`${etiquetaDoc}: ${cliente.documento}`);
+  if (d.operaciones?.trim()) texto(`Observaciones: ${d.operaciones.trim()}`);
   espacio();
 
   /* Productos. */

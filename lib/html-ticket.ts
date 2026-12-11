@@ -57,6 +57,7 @@ ${par("Pedido:", d.pedido)}
 ${d.ordenCompra?.trim() ? `<div>Orden de compra: ${esc(d.ordenCompra.trim())}</div>` : ""}
 <div>Cliente: ${esc(cliente.nombre)}</div>
 <div>${etiquetaDoc}: ${esc(cliente.documento)}</div>
+${d.operaciones?.trim() ? `<div>Observaciones: ${esc(d.operaciones.trim())}</div>` : ""}
 <hr>
 ${par("DESCRIPCIÓN", "IMPORTE", "b chico")}
 <hr>

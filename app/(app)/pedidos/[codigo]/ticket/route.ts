@@ -13,7 +13,7 @@
 
 import { ROLES } from "@/lib/dominio";
 import { datosEmpresaParaPdf } from "@/lib/empresa-pdf-servidor";
-import { comprobanteDeOdoo } from "@/lib/odoo/facturas-texto";
+import { comprobanteDeOdoo, textoOperaciones } from "@/lib/odoo/facturas-texto";
 import { generarHtmlTicket } from "@/lib/html-ticket";
 import { generarPdfTicket, type DatosTicket, type TipoTicket } from "@/lib/pdf-ticket";
 import { leerLineasDePedido, leerOdooDePedido, pdfTicketDePedido } from "@/lib/pedido-odoo-servidor";
@@ -29,13 +29,13 @@ async function leerPedido(codigo: string) {
   const supabase = await clienteServidor();
   const { data: a } = await supabase
     .from("pedidos_admin")
-    .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra, tipo_documento_venta")
+    .select("id, codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra, tipo_documento_venta")
     .eq("codigo", codigo)
     .maybeSingle();
   if (a) return a;
   const { data: v } = await supabase
     .from("pedidos_ventas")
-    .select("codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra, tipo_documento_venta")
+    .select("id, codigo, nombre_cliente, monto_total, monto_pagado, numero_comprobante, fecha_creacion, orden_compra, tipo_documento_venta")
     .eq("codigo", codigo)
     .maybeSingle();
   return v;
@@ -97,11 +97,18 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     if (deOdoo) return new Response(deOdoo.pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, deOdoo.pdf) });
   }
 
+  const { data: abonos } = await supabase
+    .from("pagos_pedido")
+    .select("cuenta, operacion, fecha")
+    .eq("pedido_id", pedido.id)
+    .order("fecha", { ascending: true });
+
   const datos: DatosTicket = {
     tipo,
     numero,
     pedido: pedido.codigo ?? codigo,
     ordenCompra: pedido.orden_compra,
+    operaciones: textoOperaciones(abonos ?? []),
     fecha: momentoEnLima(pedido.fecha_creacion).replace("T", " ").slice(0, 16),
     cliente: pedido.nombre_cliente,
     documento: cliente?.[0]?.documento ?? null,
