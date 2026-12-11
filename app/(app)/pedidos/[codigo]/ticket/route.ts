@@ -7,8 +7,9 @@
  * `?descargar` lo baja como archivo.
  *
  * Una boleta o factura emitida en Odoo sale con el ticket que imprime el propio
- * Odoo (el angosto, con el QR de SUNAT): es el que la empresa ya usa. Si Odoo no
- * lo da, o es una nota de venta, lo arma la app (`pdf-ticket`).
+ * Odoo (el angosto, con el QR de SUNAT): es el que la empresa ya usa. Una nota de
+ * venta cobrada en la caja de Odoo sale igual: con el ticket de su NV01-… (se
+ * emite si aún no la tiene). Si Odoo no lo da, lo arma la app (`pdf-ticket`).
  */
 
 import { ROLES } from "@/lib/dominio";
@@ -16,7 +17,7 @@ import { datosEmpresaParaPdf } from "@/lib/empresa-pdf-servidor";
 import { comprobanteDeOdoo } from "@/lib/odoo/facturas-texto";
 import { generarHtmlTicket } from "@/lib/html-ticket";
 import { generarPdfTicket, type DatosTicket, type TipoTicket } from "@/lib/pdf-ticket";
-import { leerLineasDePedido, leerOdooDePedido, pdfTicketDePedido } from "@/lib/pedido-odoo-servidor";
+import { leerLineasDePedido, leerOdooDePedido, pdfTicketDeNotaPos, pdfTicketDePedido } from "@/lib/pedido-odoo-servidor";
 import { bienvenidaPendiente, perfilActual } from "@/lib/sesion";
 import { momentoEnLima } from "@/lib/fecha";
 import { clienteServidor } from "@/lib/supabase-servidor";
@@ -91,10 +92,13 @@ export async function GET(request: Request, ctx: RouteContext<"/pedidos/[codigo]
     "X-Robots-Tag": "noindex",
   });
 
-  // El de Odoo, solo para el comprobante que Odoo emitió: una nota de venta no es de Odoo.
-  if (tipo !== "nota_venta" && comprobanteDeOdoo(odoo?.facturaNombre)) {
-    const deOdoo = await pdfTicketDePedido(odoo?.facturaId);
-    if (deOdoo) return new Response(deOdoo.pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(numero, deOdoo.pdf) });
+  // El de Odoo: el del comprobante que Odoo emitió o, en una nota de venta, el de su NV01-… de la caja.
+  const deOdoo = tipo === "nota_venta"
+    ? await pdfTicketDeNotaPos(odoo?.pos?.id)
+    : comprobanteDeOdoo(odoo?.facturaNombre) ? await pdfTicketDePedido(odoo?.facturaId) : null;
+  if (deOdoo) {
+    const nombre = tipo === "nota_venta" ? (deOdoo.nombre.split(" ").pop() ?? numero) : numero;
+    return new Response(deOdoo.pdf as Uint8Array<ArrayBuffer>, { headers: cabeceras(nombre, deOdoo.pdf) });
   }
 
   const datos: DatosTicket = {

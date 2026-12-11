@@ -15,6 +15,7 @@ import { confirmarEnOdoo } from "./cotizaciones-servidor";
 import { mensajeDeError } from "./errores";
 import { cancelarPedidoDeVenta, validarEntrega } from "./odoo/entregas";
 import { emitirFactura, pdfDeFactura, pdfTicketDeFactura, type PdfFactura, type TipoComprobanteOdoo } from "./odoo/facturas";
+import { emitirNotaVentaPos } from "./odoo/punto-de-venta";
 import { enlaceOdoo, ErrorOdoo, ODOO_NO_CONFIGURADO, odooConfigurado } from "./odoo/rpc";
 import { cantidadesParaDescontar, type LineaDePedido, type OdooDePedido } from "./pedido-lineas";
 import {
@@ -330,6 +331,22 @@ export async function pdfTicketDePedido(facturaId: number | null | undefined): P
     return await pdfTicketDeFactura(facturaId);
   } catch (e) {
     console.error("[odoo] ticket del comprobante", facturaId, mensaje(e, "ticket comprobante"));
+    return null;
+  }
+}
+
+/**
+ * El ticket de la nota de venta tal como lo imprime Odoo: el de su comprobante
+ * NV01-… (si la venta de caja todavía no lo tiene, se emite ahora). `null` si no
+ * se puede; quien llama arma entonces el ticket de la app.
+ */
+export async function pdfTicketDeNotaPos(posId: number | null | undefined): Promise<PdfFactura | null> {
+  if (!posId || !odooConfigurado()) return null;
+  try {
+    const nota = await emitirNotaVentaPos(posId);
+    return nota ? await pdfTicketDeFactura(nota.id) : null;
+  } catch (e) {
+    console.error("[odoo] ticket de la nota de venta", posId, mensaje(e, "ticket nota de venta"));
     return null;
   }
 }

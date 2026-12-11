@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, CLAVE, USUARIO, crearOdooFalso } from "../../e2e/odoo-falso.mjs";
-import { cobrarNotaPos, prepararNotaPos, recuperarNotaPos } from "./punto-de-venta";
+import { pdfTicketDeFactura } from "./facturas";
+import { cobrarNotaPos, emitirNotaVentaPos, prepararNotaPos, recuperarNotaPos } from "./punto-de-venta";
 import { reiniciarCacheOdoo } from "./rpc";
 
 const datos = {
@@ -74,5 +75,47 @@ describe("notas de venta en el Punto de Venta", () => {
     expect(odoo.estado().cobrosPos).toHaveLength(1);
     expect(odoo.estado().cobrosPos[0].name).toBe("Yape/Plin · Clever");
     expect(odoo.estado().productos.find((p) => p.id === 20)?.qty_available).toBe(8);
+  });
+});
+
+describe("la nota de venta de Odoo (NV01-…)", () => {
+  const texto = (pdf: Uint8Array) => Buffer.from(pdf).toString();
+
+  it("factura la venta de caja con el tipo «(00) Otros», como la caja, e imprime su ticket", async () => {
+    const cobrada = await cobrarNotaPos(await prepararNotaPos(datos), "P2612-010");
+    const nota = await emitirNotaVentaPos(cobrada.id);
+
+    expect(nota).toMatchObject({ nombre: "N NV01-00000001" });
+    expect(odoo.estado().notasPos[0]).toMatchObject({ state: "invoiced", l10n_latam_document_type_id: [16, ""] });
+    expect(odoo.estado().facturas).toHaveLength(1);
+    expect(odoo.estado().facturas[0]).toMatchObject({ id: nota!.id, state: "posted", l10n_latam_document_type_id: [16, "Otros"] });
+    const llamada = odoo.estado().llamadas.find((l) => l.metodo === "action_pos_order_invoice");
+    expect(llamada?.kwargs?.context).toMatchObject({ default_l10n_latam_document_type_id: 16 });
+
+    // El ticket es el mismo reporte «Ticket» que Odoo usa para boletas y facturas.
+    expect(texto((await pdfTicketDeFactura(nota!.id))!.pdf)).toBe("%PDF-1.4 ticket N NV01-00000001");
+  });
+
+  it("no emite otra nota si ya la tiene", async () => {
+    const cobrada = await cobrarNotaPos(await prepararNotaPos(datos), "P2612-011");
+    const primera = await emitirNotaVentaPos(cobrada.id);
+    expect(await emitirNotaVentaPos(cobrada.id)).toEqual(primera);
+    expect(odoo.estado().facturas).toHaveLength(1);
+    expect(odoo.estado().llamadas.filter((l) => l.metodo === "action_pos_order_invoice")).toHaveLength(1);
+  });
+
+  it("sin el tipo «(00) Otros» en Odoo, null: la app arma su ticket", async () => {
+    const cobrada = await cobrarNotaPos(await prepararNotaPos(datos), "P2612-012");
+    const tipos = odoo.estado().tiposDocumento;
+    tipos.splice(0, tipos.length, ...tipos.filter((t) => t.code !== "00"));
+    expect(await emitirNotaVentaPos(cobrada.id)).toBeNull();
+    expect(odoo.estado().facturas).toHaveLength(0);
+  });
+
+  it("una venta de caja sin cobrar no se factura", async () => {
+    const cobrada = await cobrarNotaPos(await prepararNotaPos(datos), "P2612-013");
+    odoo.estado().notasPos[0].state = "draft";
+    await expect(emitirNotaVentaPos(cobrada.id)).rejects.toThrow(/no está cobrada/);
+    expect(odoo.estado().facturas).toHaveLength(0);
   });
 });
