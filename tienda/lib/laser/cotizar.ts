@@ -71,3 +71,39 @@ export function aOptimizacion(c: CotizacionCorteApi, ids: string[]): Optimizacio
     estimado: false,
   };
 }
+
+/** Inicios de corte que admite la API del sistema por pieza. */
+export const MAX_INICIOS = 500;
+/** Longitud de corte máxima por pieza que admite la API del sistema (mm). */
+const MAX_PERIMETRO_MM = 1_000_000;
+
+/**
+ * Las medidas de un diseño subido (DXF, SVG o PDF), redondeadas como se guardan
+ * en la línea del carrito: el navegador cotiza con estas mismas cifras y el
+ * servidor revalida con ellas, así el precio coincide.
+ */
+export function medidasDeArchivo(m: { ancho: number; alto: number; perimetro: number; contornos: number }) {
+  return {
+    anchoMm: Math.round(m.ancho * 10) / 10,
+    altoMm: Math.round(m.alto * 10) / 10,
+    perimetroMm: Math.min(MAX_PERIMETRO_MM, Math.max(1, Math.round(m.perimetro))),
+    inicios: Math.min(MAX_INICIOS, Math.max(1, Math.floor(m.contornos))),
+  };
+}
+
+/** Un diseño subido se cotiza por su caja envolvente y su contorno real (en cm, como el sistema). */
+export function piezasDeArchivo(v: Record<string, unknown>, cantidad: number): PiezaCorteApi[] | null {
+  const ancho = Number(v.anchoMm), alto = Number(v.altoMm);
+  if (!(ancho > 0 && alto > 0)) return null;
+  const perimetro = Number(v.perimetroMm);
+  const inicios = Number(v.inicios);
+  return [
+    {
+      ancho: ancho / 10,
+      alto: alto / 10,
+      cantidad,
+      ...(perimetro > 0 ? { perimetroMm: Math.min(MAX_PERIMETRO_MM, perimetro) } : {}),
+      ...(inicios >= 1 ? { inicios: Math.min(MAX_INICIOS, Math.floor(inicios)) } : {}),
+    },
+  ];
+}

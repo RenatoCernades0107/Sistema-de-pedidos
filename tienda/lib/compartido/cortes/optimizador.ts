@@ -60,12 +60,29 @@ export interface PlanchaCortada {
   areaUsada: number;
   /** Porcentaje del área ocupado por piezas. */
   usoPct: number;
+  /** Las piezas que se pusieron a mano en esta plancha (con `plancha` 0). */
+  fijas?: Fija[];
 }
 
 export interface ResultadoCorte {
   planchas: PlanchaCortada[];
   /** Las que no entran en ninguna plancha, en ninguna orientación. */
   noCaben: Pieza[];
+  /** Si las piezas fijas no se pudieron respetar, por qué (y se acomodó sin ellas). */
+  problema?: string;
+}
+
+/**
+ * Una pieza puesta a mano: en qué plancha nueva (desde 0, en el orden del
+ * resultado) y dónde, en cm de la plancha real, por la esquina de arriba a la
+ * izquierda de su caja (sin kerf). Las demás se acomodan alrededor.
+ */
+export interface Fija {
+  id: string;
+  plancha: number;
+  x: number;
+  y: number;
+  rotada: boolean;
 }
 
 /** Una pieza del almacén que se intenta usar antes de abrir una plancha nueva. */
@@ -93,6 +110,8 @@ export interface OpcionesCorte {
    * las piezas donde sale más barato.
    */
   costo?: (r: ResultadoCorte) => number;
+  /** Piezas puestas a mano. Con ellas no se usan `previos`. */
+  fijas?: Fija[];
 }
 
 /** Dos medidas se consideran iguales por debajo de esto (cm). */
@@ -318,6 +337,7 @@ interface Abierta {
   origen: Origen;
   raiz: Nodo;
   piezas: number;
+  fijas?: Fija[];
 }
 
 const area = (p: Pick<Pieza, "ancho" | "alto">) => p.ancho * p.alto;
@@ -373,6 +393,7 @@ function unaPasada(
   previos: Contenedor[],
   preferencia: Preferencia,
   estilo: Estilo,
+  fijas: FijasPreparadas | null = null,
 ): ResultadoCorte {
   // El área útil: sin los bordes, y con un kerf de más porque la última pieza
   // de cada fila no necesita el corte que la separaría de la siguiente.
@@ -382,10 +403,22 @@ function unaPasada(
   const noCaben: Pieza[] = [];
 
   const abrir = (ancho: number, alto: number, origen: Origen): Abierta => {
-    const nueva = { ancho, alto, origen, raiz: new Hoja(0, 0, util(ancho), util(alto), estilo), piezas: 0 };
+    const nueva = { ancho, alto, origen, raiz: new Hoja(0, 0, util(ancho), util(alto), estilo) as Nodo, piezas: 0 };
     abiertas.push(nueva);
     return nueva;
   };
+
+  // Las planchas con piezas fijas se abren primero, en su orden, ya con ellas puestas.
+  if (fijas) {
+    for (let k = 0; k < fijas.porPlancha.length; k++) {
+      const nueva = abrir(anchoPlancha, altoPlancha, { tipo: "plancha" });
+      const delaPlancha = fijas.porPlancha[k];
+      if (!delaPlancha.length) continue;
+      nueva.raiz = arbolConFijas(util(anchoPlancha), util(altoPlancha), delaPlancha, estilo)!;
+      nueva.piezas = delaPlancha.length;
+      nueva.fijas = delaPlancha.map((r) => r.fija);
+    }
+  }
 
   for (const pieza of piezas) {
     const candidatas = orientaciones(pieza, rotar, kerf, preferencia);
@@ -445,6 +478,134 @@ function unaPasada(
   return { planchas: abiertas.map((p) => cerrar(p, kerf, margen)), noCaben };
 }
 
+/* ── Piezas fijas ──────────────────────────────────────────────────────────── */
+
+/** Una fija en coordenadas del árbol (área útil, kerf pegado a la derecha y abajo). */
+interface Rect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  c: Colocable;
+  fija: Fija;
+}
+
+interface FijasPreparadas {
+  /** Por plancha (índice = `Fija.plancha`), sus rectángulos. */
+  porPlancha: Rect[][];
+  ids: Set<string>;
+}
+
+/**
+ * El árbol de una región con piezas fijas: se parte con cortes de guillotina que
+ * no atraviesen ninguna, hasta que cada hoja es libre o es una pieza. Con la
+ * regla perezosa, cuando se puede empezar por un corte horizontal o por uno
+ * vertical, se guardan las dos opciones en un nodo O. `null` si no se puede
+ * partir (las fijas no se pueden separar con cortes rectos de lado a lado).
+ */
+function arbolConFijas(ancho: number, alto: number, rects: Rect[], estilo: Estilo): Nodo | null {
+  const partir = (x1: number, y1: number, x2: number, y2: number, rs: Rect[]): Nodo | null => {
+    if (rs.length === 0) return new Hoja(x1, y1, x2, y2, estilo);
+    if (
+      rs.length === 1 &&
+      Math.abs(rs[0].x1 - x1) <= EPS &&
+      Math.abs(rs[0].y1 - y1) <= EPS &&
+      Math.abs(rs[0].x2 - x2) <= EPS &&
+      Math.abs(rs[0].y2 - y2) <= EPS
+    ) {
+      return new Hoja(x1, y1, x2, y2, estilo, rs[0].c);
+    }
+    const corte = (eje: "x" | "y"): Nodo | null => {
+      const [a, b] = eje === "x" ? [x1, x2] : [y1, y2];
+      const bordes = [...new Set(rs.flatMap((r) => (eje === "x" ? [r.x1, r.x2] : [r.y1, r.y2])))].sort((p, q) => p - q);
+      for (const c of bordes) {
+        if (c <= a + EPS || c >= b - EPS) continue;
+        const cruza = rs.some((r) => (eje === "x" ? r.x1 < c - EPS && r.x2 > c + EPS : r.y1 < c - EPS && r.y2 > c + EPS));
+        if (cruza) continue;
+        const antes = rs.filter((r) => (eje === "x" ? r.x2 : r.y2) <= c + EPS);
+        const despues = rs.filter((r) => (eje === "x" ? r.x1 : r.y1) >= c - EPS);
+        const na = eje === "x" ? partir(x1, y1, c, y2, antes) : partir(x1, y1, x2, c, antes);
+        const nb = eje === "x" ? partir(c, y1, x2, y2, despues) : partir(x1, c, x2, y2, despues);
+        if (na && nb) return new Y(na, nb);
+      }
+      return null;
+    };
+    // Con pocas fijas se dejan abiertas las dos maneras; con muchas, la primera
+    // que sirva (guardar las dos en cada nivel crecería sin freno).
+    const ambas = estilo.regla === "perezosa" && rs.length <= 3;
+    const primero = estilo.regla === "vertical" ? "x" : "y";
+    const segundo = primero === "x" ? "y" : "x";
+    const a = corte(primero);
+    if (a && !ambas) return a;
+    const b = corte(segundo);
+    if (a && b) return new O(a, b);
+    return a ?? b;
+  };
+  return partir(0, 0, ancho, alto, rects);
+}
+
+/**
+ * Las fijas, revisadas y en coordenadas del árbol; o el problema, en palabras.
+ * `piezas` son todas las del corte (las fijas se buscan entre ellas por id).
+ */
+function prepararFijas(
+  ancho: number,
+  alto: number,
+  piezas: Pieza[],
+  fijas: Fija[],
+  rotar: boolean,
+  kerf: number,
+  margen: number,
+): FijasPreparadas | string {
+  const porId = new Map(piezas.map((p) => [p.id, p]));
+  const porPlancha: Rect[][] = [];
+  const ids = new Set<string>();
+  const n = (x: number) => String(+x.toFixed(1));
+  for (const f of fijas) {
+    const p = porId.get(f.id);
+    if (!p || ids.has(f.id)) continue;
+    if (!Number.isInteger(f.plancha) || f.plancha < 0 || f.plancha > 200) return "Una pieza fija está en una plancha que no existe.";
+    if (f.rotada && (!rotar || p.rotable === false)) return "Este material no deja girar las piezas.";
+    const w = f.rotada ? p.alto : p.ancho;
+    const h = f.rotada ? p.ancho : p.alto;
+    if (
+      f.x < margen - 1e-3 ||
+      f.y < margen - 1e-3 ||
+      f.x + w > ancho - margen + 1e-3 ||
+      f.y + h > alto - margen + 1e-3
+    ) {
+      return `La pieza ${f.id.replace(/^f(\d+)#.*/, "$1")} se sale de la plancha${margen > 0 ? ` (o del borde de ${n(margen)} cm)` : ""}.`;
+    }
+    const x1 = Math.max(0, f.x - margen);
+    const y1 = Math.max(0, f.y - margen);
+    const r: Rect = {
+      x1,
+      y1,
+      x2: x1 + w + kerf,
+      y2: y1 + h + kerf,
+      c: { id: p.id, w: w + kerf, h: h + kerf, rotada: f.rotada },
+      fija: f,
+    };
+    // El kerf de la última fila/columna no hace falta: el área útil ya lo suma.
+    while (porPlancha.length <= f.plancha) porPlancha.push([]);
+    const otras = porPlancha[f.plancha];
+    const pisa = otras.find((o) => r.x1 < o.x2 - 1e-3 && o.x1 < r.x2 - 1e-3 && r.y1 < o.y2 - 1e-3 && o.y1 < r.y2 - 1e-3);
+    if (pisa) {
+      const num = (id: string) => id.replace(/^f(\d+)#.*/, "$1");
+      return `La pieza ${num(f.id)} se cruza con la pieza ${num(pisa.c.id)} (cuenta el ancho del corte, ${n(kerf * 10)} mm).`;
+    }
+    otras.push(r);
+    ids.add(f.id);
+  }
+  const util = (lado: number) => lado - 2 * margen + kerf;
+  for (const rs of porPlancha) {
+    if (rs.length && !arbolConFijas(util(ancho), util(alto), rs, { regla: "perezosa", alineado: false })) {
+      return "Las piezas fijas no se pueden separar con cortes rectos de lado a lado: mueve alguna.";
+    }
+  }
+  return { porPlancha, ids };
+}
+
 /** Del árbol a los paneles en coordenadas de la plancha real. */
 function cerrar(p: Abierta, kerf: number, margen: number): PlanchaCortada {
   const crudos: Panel[] = [];
@@ -471,6 +632,7 @@ function cerrar(p: Abierta, kerf: number, margen: number): PlanchaCortada {
     piezas: p.piezas,
     areaUsada,
     usoPct: (areaUsada / (p.ancho * p.alto)) * 100,
+    ...(p.fijas?.length ? { fijas: p.fijas.map((f) => ({ ...f, plancha: 0 })) } : {}),
   };
 }
 
@@ -495,9 +657,23 @@ export function empaquetar(
   piezas: Pieza[],
   opciones: OpcionesCorte = {},
 ): ResultadoCorte {
-  const { rotar = true, kerf = 0, margen = 0, previos = [], costo } = opciones;
-  const validas = piezas.filter((p) => p.ancho > 0 && p.alto > 0);
+  const { rotar = true, kerf = 0, margen = 0, costo } = opciones;
+  let { previos = [] } = opciones;
+  let validas = piezas.filter((p) => p.ancho > 0 && p.alto > 0);
   if (!(ancho > 0) || !(alto > 0)) return { planchas: [], noCaben: validas };
+
+  let fijas: FijasPreparadas | null = null;
+  let problema: string | undefined;
+  if (opciones.fijas?.length) {
+    const r = prepararFijas(ancho, alto, validas, opciones.fijas, rotar, kerf, margen);
+    if (typeof r === "string") problema = r;
+    else {
+      fijas = r;
+      validas = validas.filter((p) => !r.ids.has(p.id));
+      // Las fijas van en planchas nuevas: los sobrantes del almacén no entran.
+      previos = [];
+    }
+  }
 
   const usoMinimo = (r: ResultadoCorte) => Math.min(Infinity, ...r.planchas.map((p) => p.usoPct));
   const clave = (r: ResultadoCorte) => [r.noCaben.length, planchasNuevas(r), costo ? costo(r) : 0, usoMinimo(r)];
@@ -520,7 +696,7 @@ export function empaquetar(
       for (const orden of ORDENES) {
         const ordenadas = [...validas].sort(orden);
         for (const preferencia of PREFERENCIAS) {
-          const r = unaPasada(ancho, alto, ordenadas, rotar, kerf, margen, previos, preferencia, { regla, alineado });
+          const r = unaPasada(ancho, alto, ordenadas, rotar, kerf, margen, previos, preferencia, { regla, alineado }, fijas);
           const k = clave(r);
           if (!mejor || gana(k, mejor.clave)) mejor = { r, clave: k };
         }
@@ -534,7 +710,7 @@ export function empaquetar(
   const areaPrevios = previos.reduce((s, c) => s + c.ancho * c.alto, 0);
   const cota = Math.ceil(Math.max(0, areaPiezas - areaPrevios) / (ancho * alto) - 1e-9);
   if (planchasNuevas(mejor!.r) > cota) probar(true);
-  return mejor!.r;
+  return problema ? { ...mejor!.r, problema } : mejor!.r;
 }
 
 /** Si la pieza entra sola en `ancho × alto`, en alguna orientación permitida. */

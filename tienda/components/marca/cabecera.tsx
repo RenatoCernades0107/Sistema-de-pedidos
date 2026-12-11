@@ -41,7 +41,7 @@ function Buscador({ className, alBuscar }: { className?: string; alBuscar?: () =
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Buscar acrílico 3 mm, MDF, separadores…"
+        placeholder="Buscar acrílico 3 mm, separadores…"
         aria-label="Buscar productos"
         className="h-10 w-full rounded-full border border-border bg-muted/60 pr-4 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-ring focus:bg-card"
       />

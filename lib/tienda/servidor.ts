@@ -18,7 +18,7 @@ import { leerConfigCortes, type ConfigCortes } from "../cortes/config";
 import type { GrupoPlancha } from "../cortes/catalogo";
 import { productosPorCodigo } from "../odoo/catalogos";
 import { stockPorAlmacen } from "../odoo/almacenes";
-import { aMaterialPublico, type MaterialPublico } from "./publico";
+import { aAccesorioPublico, aMaterialPublico, type AccesorioPublico, type MaterialPublico } from "./publico";
 
 /* ── Acceso ───────────────────────────────────────────────────────────────── */
 
@@ -165,4 +165,65 @@ export async function catalogoPublico(): Promise<MaterialPublico[]> {
     `[tienda] Catálogo: ${grupos.length} grupos marcados, ${publicos.length} con precio en Odoo, ${publicos.filter((m) => m.laser).length} con láser.`,
   );
   return publicos;
+}
+
+/* ── Accesorios ───────────────────────────────────────────────────────────── */
+
+/** Un accesorio activo del Almacén, con el nombre de su categoría. */
+export interface AccesorioDeTienda {
+  id: string;
+  codigo: string;
+  activo: boolean;
+  categoria: string;
+}
+
+interface FilaAccesorioTienda {
+  id: string;
+  codigo_odoo: string;
+  activo: boolean;
+  categorias_accesorio: { nombre: string; orden: number } | null;
+}
+
+/** Los accesorios activos del Almacén (`/almacen`) marcados «En tienda online», en el orden de sus categorías. */
+export async function accesoriosActivos(): Promise<AccesorioDeTienda[]> {
+  const { data, error } = await servicio()
+    .from("accesorios")
+    .select("id, codigo_odoo, activo, categorias_accesorio ( nombre, orden )")
+    .eq("activo", true)
+    .eq("publicar_en_tienda", true)
+    .order("codigo_odoo");
+  if (error) throw new Error(`No se pudieron leer los accesorios: ${error.message}`);
+  return ((data ?? []) as unknown as FilaAccesorioTienda[])
+    .filter((a) => a.categorias_accesorio)
+    .sort((a, b) => a.categorias_accesorio!.orden - b.categorias_accesorio!.orden)
+    .map((a) => ({ id: a.id, codigo: a.codigo_odoo, activo: a.activo, categoria: a.categorias_accesorio!.nombre }));
+}
+
+/**
+ * Los accesorios que vende la tienda: los activos del Almacén marcados «En
+ * tienda online» y con precio de venta en Odoo, y si hay stock libre entre la tienda y el taller.
+ */
+export async function accesoriosPublicos(): Promise<AccesorioPublico[]> {
+  const accesorios = await accesoriosActivos();
+  if (!accesorios.length) return [];
+  const productos = await productosPorCodigo(accesorios.map((a) => a.codigo));
+  let stock = new Map<number, number>();
+  try {
+    stock = await stockLibre([...productos.values()].map((p) => p.id));
+  } catch {
+    // Sin stock no se caen los accesorios: la disponibilidad queda "desconocida".
+  }
+  const publicos = accesorios.map((a) => aAccesorioPublico(a, productos, stock)).filter((x): x is AccesorioPublico => x !== null);
+  // Solo cuentas, sin nombres ni precios.
+  console.info(`[tienda] Accesorios: ${accesorios.length} activos, ${publicos.length} con precio en Odoo.`);
+  return publicos;
+}
+
+/** Un accesorio que la tienda vende hoy, con su producto y precio de Odoo (para registrar la línea). */
+export async function accesorioPublicado(id: string): Promise<{ productoId: number; precio: number } | null> {
+  const a = (await accesoriosActivos()).find((x) => x.id === id);
+  if (!a) return null;
+  const p = (await productosPorCodigo([a.codigo])).get(a.codigo);
+  if (!p || !(p.precio > 0)) return null;
+  return { productoId: p.id, precio: p.precio };
 }

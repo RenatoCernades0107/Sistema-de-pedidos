@@ -75,6 +75,43 @@ export function aMaterialPublico(
   };
 }
 
+/** Un accesorio del Almacén como lo ve la tienda: nombre y precio de venta de Odoo. */
+export interface AccesorioPublico {
+  /** El id del accesorio en el sistema (no el código de Odoo). */
+  id: string;
+  /** La categoría del Almacén (Bisagras, Adhesivos…). */
+  categoria: string;
+  nombre: string;
+  /** Precio de venta de Odoo (con IGV), por unidad de venta. */
+  precio: number;
+  /** Unidad de venta de Odoo ("Unidades", "ml"…), si la hay. */
+  unidad: string | null;
+  disponibilidad: Disponibilidad;
+}
+
+/**
+ * Un accesorio activo como lo ve la tienda. Sin precio de venta en Odoo no se
+ * vende: no se publica. El código de Odoo y el id del producto no salen.
+ */
+export function aAccesorioPublico(
+  a: { id: string; codigo: string; activo: boolean; categoria: string },
+  productos: Map<string, { id: number; nombre: string; precio: number; unidad: string | null }>,
+  stockLibre: Map<number, number>,
+): AccesorioPublico | null {
+  const p = productos.get(a.codigo);
+  if (!a.activo || !p || !(p.precio > 0)) return null;
+  // Odoo a veces guarda el nombre con la referencia delante: "[ACC003] Bisagra…".
+  const nombre = p.nombre.replace(/^\s*\[[^\]]*\]\s*/, "").trim() || a.categoria;
+  return {
+    id: a.id,
+    categoria: a.categoria,
+    nombre,
+    precio: p.precio,
+    unidad: p.unidad,
+    disponibilidad: disponibilidadDe(stockLibre.get(p.id)),
+  };
+}
+
 export interface PanelPublico {
   x1: number;
   y1: number;

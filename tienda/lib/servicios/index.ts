@@ -16,7 +16,7 @@ import { CATEGORIAS_VISIBLES, PEDIDOS_REALES } from "@/lib/config/modulos";
 import type { ServicioCatalogo, Servicios } from "./tipos";
 import { catalogoMock, materialesMock } from "./mock/catalogo";
 import { cotizacionesDemo, cotizacionesMock, pedidosDemo, pedidosMock, preciosMock } from "./mock/comercial";
-import { cortesApi, materialesApi, preciosApi } from "./api";
+import { catalogoApi, cortesApi, materialesApi, preciosApi } from "./api";
 import { cotizacionesReales, pedidosReales } from "./api/comercial";
 
 /** Filtra el catálogo según los módulos visibles (ver `lib/config/modulos.ts`). */
@@ -51,8 +51,8 @@ function crear(): Servicios {
   const fuente = fuenteDatos();
   if (fuente === "api") {
     return {
-      // Lo que no viene del sistema (terminados, accesorios) está oculto en esta etapa.
-      catalogo: soloVisibles(catalogoMock),
+      // Planchas y accesorios vienen del sistema; los terminados (demo) están ocultos en esta etapa.
+      catalogo: soloVisibles(catalogoApi),
       materiales: materialesApi,
       precios: preciosApi,
       pedidos: PEDIDOS_REALES ? pedidosReales : pedidosDemo(preciosApi),

@@ -299,6 +299,7 @@ export type Database = {
           codigo_odoo: string
           creado_en: string
           id: string
+          publicar_en_tienda: boolean
         }
         Insert: {
           activo?: boolean
@@ -306,6 +307,7 @@ export type Database = {
           codigo_odoo: string
           creado_en?: string
           id?: string
+          publicar_en_tienda?: boolean
         }
         Update: {
           activo?: boolean
@@ -313,6 +315,7 @@ export type Database = {
           codigo_odoo?: string
           creado_en?: string
           id?: string
+          publicar_en_tienda?: boolean
         }
         Relationships: [
           {

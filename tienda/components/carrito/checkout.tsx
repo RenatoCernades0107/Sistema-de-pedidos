@@ -242,15 +242,7 @@ export function Checkout() {
         <Seccion n={4} titulo="Pago" icono={CreditCard}>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Opcion sel={pago === "transferencia"} onClick={() => setPago("transferencia")} icono={Landmark} titulo="Transferencia bancaria" texto="Te mostraremos los datos al confirmar" />
-            {!PEDIDOS_REALES && (
-              <Opcion sel={pago === "pasarela"} onClick={() => setPago("pasarela")} icono={CreditCard} titulo="Tarjeta / billetera digital" texto="Pasarela por definir · en la demo se simula" />
-            )}
           </div>
-          {pago === "pasarela" && (
-            <p className="mt-4 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary">
-              Demo: no se solicitarán datos de tarjeta. La pasarela de pago (por definir según requisitos comerciales) se integrará en una fase posterior, con confirmación validada por el servidor.
-            </p>
-          )}
           <Campo etiqueta="Notas para el pedido" htmlFor="notas" opcional className="mt-4">
             <AreaTexto id="notas" value={notas} maxLength={500} onChange={(e) => setNotas(e.target.value)} placeholder="Horario de entrega, indicaciones…" />
           </Campo>

@@ -91,7 +91,7 @@ export const esquemaSolicitudPedido = z.object({
       referencia: z.string().max(200).optional(),
     }),
   ]),
-  pago: z.enum(["transferencia", "pasarela"]),
+  pago: z.enum(["transferencia"]),
   lineas: esquemaLineas,
   notas: z.string().max(1000).optional(),
 });
@@ -242,7 +242,7 @@ export const pedidosDemo = (precios: ServicioPrecios): ServicioPedidos => ({
     const total = redondear(subtotal + envio);
     const baseImponible = redondear(total / (1 + IGV));
     const ahora = new Date().toISOString();
-    const estado: EstadoPedido = s.pago === "transferencia" ? "pago-pendiente" : "pago-confirmado";
+    const estado: EstadoPedido = "pago-pendiente";
     const pedido: Pedido = {
       codigo: codigo("P"),
       canal: "e-commerce",
@@ -257,7 +257,7 @@ export const pedidosDemo = (precios: ServicioPrecios): ServicioPedidos => ({
       estado,
       seguimiento: [
         { estado: "recibido", fecha: ahora, nota: "Pedido de demostración registrado (no se generó un pedido real)." },
-        { estado, fecha: ahora, nota: s.pago === "transferencia" ? "Esperando la transferencia (simulado)." : "Pago simulado confirmado." },
+        { estado, fecha: ahora, nota: "Esperando la transferencia (simulado)." },
       ],
     };
     procesadas.set(s.claveIdempotencia, pedido);

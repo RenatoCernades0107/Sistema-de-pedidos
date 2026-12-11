@@ -160,6 +160,15 @@ export async function cambiarCategoriaDeAccesorio(id: unknown, categoriaId: unkn
   return r;
 }
 
+export async function publicarAccesorioEnTienda(id: unknown, publicar: unknown): Promise<ResultadoAlmacen> {
+  const no = await puede("gestionarStock");
+  if (no) return no;
+  if (typeof id !== "string" || typeof publicar !== "boolean") return { ok: false, error: "Faltan datos." };
+  const r = await stock.cambiarAccesorio(id, { publicarEnTienda: publicar });
+  refresh();
+  return r;
+}
+
 /* ── Almacenes ─────────────────────────────────────────────────────────────── */
 
 export async function guardarAlmacen(entrada: unknown) {

@@ -17,6 +17,7 @@
     "geist": "^1.7.2",
     "lucide-react": "^1.35.0",
     "next": "^16.4.5",
+    "pdfjs-dist": "^5.7.284",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "server-only": "^0.0.1",

@@ -105,7 +105,7 @@ export async function cargarAccesorios() {
   const supabase = await clienteServidor();
   const { data, error } = await supabase
     .from("accesorios")
-    .select("id, codigo_odoo, categoria_id, activo")
+    .select("id, codigo_odoo, categoria_id, activo, publicar_en_tienda")
     .order("codigo_odoo");
   if (error) throw new Error(`No se pudieron leer los accesorios: ${error.message}`);
   return data ?? [];
@@ -192,6 +192,7 @@ export async function cargarInventario(opciones: { verPrecios: boolean; gestiona
       categoriaId: a.categoria_id,
       categoria: nombreCategoria.get(a.categoria_id) ?? "(sin categoría)",
       activo: a.activo,
+      publicarEnTienda: a.publicar_en_tienda,
       ...deOdoo(a.codigo_odoo),
     })),
     categorias,
@@ -539,12 +540,16 @@ export async function guardarCategoria(v: { id: string | null; nombre: string; p
   return { ok: true };
 }
 
-/** Cambia la categoría de un accesorio, o lo saca del almacén (sin tocar Odoo). */
-export async function cambiarAccesorio(id: string, cambios: { categoriaId?: string; activo?: boolean }): Promise<Resultado> {
+/** Cambia la categoría de un accesorio, si se vende en la tienda online, o lo saca del almacén (sin tocar Odoo). */
+export async function cambiarAccesorio(
+  id: string,
+  cambios: { categoriaId?: string; activo?: boolean; publicarEnTienda?: boolean },
+): Promise<Resultado> {
   const supabase = await clienteServidor();
-  const fila: { categoria_id?: string; activo?: boolean } = {};
+  const fila: { categoria_id?: string; activo?: boolean; publicar_en_tienda?: boolean } = {};
   if (cambios.categoriaId) fila.categoria_id = cambios.categoriaId;
   if (cambios.activo !== undefined) fila.activo = cambios.activo;
+  if (cambios.publicarEnTienda !== undefined) fila.publicar_en_tienda = cambios.publicarEnTienda;
   const { data, error } = await supabase.from("accesorios").update(fila).eq("id", id).select("id");
   if (error) return { ok: false, error: mensajeDeError(error) };
   if (!data?.length) return { ok: false, error: "Ese accesorio ya no existe." };

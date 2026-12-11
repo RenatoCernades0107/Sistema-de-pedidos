@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronRight, FileQuestion, Package, Trash2, UserRound } from "lucide-react";
 import { borrarHistorial, useHistorial, useHistorialListo } from "@/lib/carrito/carrito";
 import { fecha, soles } from "@/lib/formato";
+import { RUTA_A_MEDIDA } from "@/lib/config/rutas";
 import { Insignia } from "@/components/ui/insignia";
 import { BotonEnlace } from "@/components/ui/boton";
 import { PASOS_COTIZACION, PASOS_PEDIDO } from "./seguimiento";
@@ -62,7 +63,7 @@ export function Cuenta() {
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border p-6">
               <p className="text-sm text-muted-foreground">Aún no tienes pedidos de demostración.</p>
-              <BotonEnlace href="/personalizar" tamano="sm">
+              <BotonEnlace href={RUTA_A_MEDIDA} tamano="sm">
                 Diseñar un producto
               </BotonEnlace>
             </div>

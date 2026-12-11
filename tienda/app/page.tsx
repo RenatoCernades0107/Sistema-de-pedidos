@@ -3,7 +3,7 @@ import { ArrowRight, Ban, Calculator, FileUp, Layers3, ListPlus, PenTool, Ruler,
 import { servicios } from "@/lib/servicios";
 import { MODULOS } from "@/lib/config/modulos";
 import { FIGURAS } from "@/lib/configurador/plantillas/pieza-laser";
-import { soles } from "@/lib/formato";
+import { enumerar, soles } from "@/lib/formato";
 import { BotonEnlace } from "@/components/ui/boton";
 import { Ilustracion } from "@/components/catalogo/ilustracion";
 import { TarjetaProducto } from "@/components/catalogo/tarjeta-producto";
@@ -12,7 +12,7 @@ import { Muestra } from "@/components/configurador/controles";
 import { HeroLista } from "@/components/inicio/hero-lista";
 
 const PASOS = [
-  { icono: Layers3, titulo: "Elige el material", texto: "Acrílico o MDF, espesor y color. Solo te mostramos lo que nuestras máquinas cortan." },
+  { icono: Layers3, titulo: "Elige el material", texto: "Material, espesor y color. Solo te mostramos lo que nuestras máquinas cortan." },
   { icono: ListPlus, titulo: "Agrega tus piezas", texto: "Círculos, rectángulos, polígonos… cada una con sus medidas y cantidad." },
   { icono: Calculator, titulo: "Precio al instante", texto: "Por pieza y total, con descuento por volumen. Sin esperar una cotización." },
   { icono: Truck, titulo: "Cortamos y entregamos", texto: "En pocos días hábiles, con envío o recojo en tienda." },
@@ -55,7 +55,7 @@ export default async function Inicio() {
                 <Zap className="size-4 text-brand" /> Precio al instante
               </li>
               <li className="flex items-center gap-2">
-                <FileUp className="size-4 text-brand" /> O sube tu DXF/SVG
+                <FileUp className="size-4 text-brand" /> O sube tu DXF, SVG o PDF
               </li>
             </ul>
           </div>
@@ -68,7 +68,7 @@ export default async function Inicio() {
         <div className={MODULOS.accesorios ? "grid grid-cols-1 gap-4 md:grid-cols-3" : "grid grid-cols-1 gap-4 md:grid-cols-2"}>
           {[
             { href: "/corte-laser", t: "Corte láser a medida", d: "Piezas con tus medidas, desde tu lista o tu archivo.", il: "laser" as const, cta: "Cortar piezas", destacado: true },
-            { href: "/materiales", t: "Planchas enteras", d: "Acrílico, policarbonato, PETG, PVC y MDF en varios espesores y colores.", il: "planchas" as const, cta: "Ver planchas" },
+            { href: "/materiales", t: "Planchas enteras", d: materiales.length ? `${enumerar(materiales.map((m) => m.nombre))} en varios espesores y colores.` : "En varios espesores y colores.", il: "planchas" as const, cta: "Ver planchas" },
             ...(MODULOS.accesorios ? [{ href: "/catalogo/accesorios", t: "Accesorios", d: "Separadores, adhesivos, bisagras, cintas y más para instalar y armar.", il: "accesorios" as const, cta: "Ver accesorios" }] : []),
           ].map((a) => (
             <Link key={a.href} href={a.href} className={"group flex flex-col gap-3 rounded-2xl border p-5 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-float " + (a.destacado ? "border-primary bg-primary text-white" : "border-border bg-card hover:border-primary/40")}>
@@ -117,7 +117,7 @@ export default async function Inicio() {
             </div>
             {MODULOS.archivos && <div className="mt-2 flex flex-wrap justify-center gap-2 text-sm">
               <Link href="/corte-laser/archivo" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
-                <FileUp className="size-4" /> ¿Tienes tu diseño? Súbelo en DXF o SVG
+                <FileUp className="size-4" /> ¿Tienes tu diseño? Súbelo en DXF, SVG o PDF vectorial
               </Link>
               <span className="text-muted-foreground">·</span>
               <Link href="/corte-laser/especial" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">

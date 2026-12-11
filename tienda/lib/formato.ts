@@ -1,6 +1,12 @@
 const pen = new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN", minimumFractionDigits: 2 });
 
 /** S/ 1 234,50 — siempre en soles peruanos. */
+/** «A», «A y B», «A, B y C»: para nombrar en un texto los materiales que se venden. */
+export function enumerar(nombres: string[]): string {
+  if (nombres.length <= 1) return nombres[0] ?? "";
+  return `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
+}
+
 export const soles = (x: number) => pen.format(x);
 
 export const mm = (x: number) => `${Number.isInteger(x) ? x : x.toFixed(1).replace(".", ",")} mm`;
