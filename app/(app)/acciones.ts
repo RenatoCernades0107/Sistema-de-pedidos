@@ -58,6 +58,7 @@ import { ERROR_SIN_FILAS, mensajeDeError } from "@/lib/errores";
 import { leerParaEditar } from "@/lib/pedidos-servidor";
 import { avisoDeCambioAjeno, camposCambiados, esquemaFotoDatos, esquemaFotoEnvio } from "@/lib/version-edicion";
 import { avisoDePagos, escribirObservaciones, sincronizarPagosDePedido } from "@/lib/pagos-odoo-servidor";
+import { textoObservacionesFactura } from "@/lib/odoo/facturas-texto";
 import {
   esquemaAbono,
   esquemaCambioEstado,
@@ -808,14 +809,22 @@ export async function emitirComprobante(
   const supabase = await clienteServidor();
   const { data } = await supabase
     .from("pedidos")
-    .select("estado, orden_compra, tipo_documento_venta")
+    .select("id, estado, orden_compra, tipo_documento_venta")
     .eq("codigo", datos.data.codigo)
     .maybeSingle();
   if (!data) return fallo(ERROR_SIN_FILAS);
   if (data.estado === "anulado") return fallo("Un pedido anulado no se factura.");
   if (data.tipo_documento_venta === "nota_venta") return fallo("Este pedido se registró como nota de venta.");
 
-  const r = await facturarPedido({ ...datos.data, ordenCompra: data.orden_compra });
+  // Las operaciones de los abonos de antes salen ya en el PDF de SUNAT: se escriben antes de publicar.
+  const { data: abonos } = await supabase
+    .from("pagos_pedido")
+    .select("cuenta, operacion, fecha")
+    .eq("pedido_id", data.id)
+    .order("fecha", { ascending: true });
+  const observaciones = textoObservacionesFactura(data.orden_compra, abonos ?? []);
+
+  const r = await facturarPedido({ ...datos.data, ordenCompra: data.orden_compra, observaciones });
   if (!r.ok) {
     refresh();
     return fallo(r.error);
